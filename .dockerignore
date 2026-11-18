@@ -1,0 +1,8 @@
+node_modules
+certs
+docs
+test
+scripts
+.git
+.workbuddy
+*.log
