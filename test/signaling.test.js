@@ -1,0 +1,359 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { SignalingHub, CLIENT_STATE } = require('../lib/signaling');
+
+class FakeSocket {
+  constructor() {
+    this.messages = [];
+    this.readyState = 1;
+  }
+  send(raw) {
+    this.messages.push(JSON.parse(raw));
+  }
+  types() {
+    return this.messages.map((m) => m.type);
+  }
+  last(type) {
+    return [...this.messages].reverse().find((m) => m.type === type);
+  }
+  count(type) {
+    return this.messages.filter((m) => m.type === type).length;
+  }
+}
+
+function setup(count = 3, options = {}) {
+  const hub = new SignalingHub(options);
+  const sockets = Array.from({ length: count }, () => new FakeSocket());
+  sockets.forEach((socket) => hub.attach(socket));
+  const ids = sockets.map((socket) => socket.last('welcome').id);
+  return { hub, sockets, ids };
+}
+
+test('接入时自动分配唯一 6 位编号，并携带在线列表', () => {
+  const { sockets, ids } = setup();
+  assert.equal(ids.length, 3);
+  for (const id of ids) {
+    assert.match(id, /^\d{6}$/);
+  }
+  assert.equal(new Set(ids).size, 3);
+  assert.deepEqual(sockets[0].last('welcome').peers, []); // 第一个接入时没有其他终端
+  const welcome = sockets[2].last('welcome');
+  assert.equal(welcome.id, ids[2]);
+  assert.deepEqual(welcome.peers.map((p) => p.id).sort(), [ids[0], ids[1]].sort());
+  assert.ok(welcome.peers.every((p) => p.awake === true && p.busy === false));
+});
+
+test('上线与离线广播：上线通知在线，掉线先进入休眠而非直接离线', () => {
+  const hub = new SignalingHub();
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a);
+  hub.attach(b);
+  const c = new FakeSocket();
+  hub.attach(c);
+  assert.equal(a.last('peer-joined').id, c.last('welcome').id);
+  assert.equal(b.last('peer-joined').id, c.last('welcome').id);
+
+  const cId = c.last('welcome').id;
+  hub.detach(c);
+  // 关键：断开时不应立刻广播 peer-left，而是标记休眠
+  assert.equal(a.last('peer-sleeping').id, cId);
+  assert.equal(a.last('peer-left'), undefined);
+  assert.equal(hub.byId.has(cId), true); // 编号保留，宽限期内可复用
+});
+
+test('休眠终端重新接入会复用原编号并广播恢复', () => {
+  const hub = new SignalingHub();
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a);
+  hub.attach(b);
+  const idA = a.last('welcome').id;
+
+  hub.detach(a);
+  assert.equal(b.last('peer-sleeping').id, idA);
+
+  const a2 = new FakeSocket();
+  hub.attach(a2);
+  assert.equal(a2.last('welcome').id, idA); // 编号保持不变
+  assert.equal(a2.last('welcome').resumed, true);
+  assert.equal(b.last('peer-resumed').id, idA);
+});
+
+test('心跳超时转休眠，超过宽限期才判定离线', () => {
+  let now = 1_000_000;
+  const hub = new SignalingHub({
+    now: () => now,
+    sleepTimeout: 60_000,
+    retireTimeout: 180_000,
+  });
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a);
+  hub.attach(b);
+  const idA = a.last('welcome').id;
+
+  now += 90_000; // 超过心跳超时
+  hub.sweep();
+  const sleepMsg = b.messages.find((m) => m.type === 'peer-sleeping' && m.id === idA);
+  assert.ok(sleepMsg, '未广播休眠状态');
+  assert.equal(hub.byId.has(idA), true);
+
+  now += 200_000; // 超过休眠宽限期
+  hub.sweep();
+  const leftMsg = b.messages.find((m) => m.type === 'peer-left' && m.id === idA);
+  assert.ok(leftMsg, '未广播离线状态');
+  assert.equal(hub.byId.has(idA), false);
+});
+
+test('同一终端标识重连必定复用原编号', () => {
+  const hub = new SignalingHub();
+  const a = new FakeSocket();
+  hub.attach(a, { clientKey: 'phone-1' });
+  const idA = a.last('welcome').id;
+
+  // 池中已有其他休眠终端时，也不应拿错编号
+  const other = new FakeSocket();
+  hub.attach(other, { clientKey: 'phone-2' });
+  hub.detach(other);
+
+  hub.detach(a);
+  const a2 = new FakeSocket();
+  hub.attach(a2, { clientKey: 'phone-1' });
+  assert.equal(a2.last('welcome').id, idA);
+  assert.equal(a2.last('welcome').resumed, true);
+});
+
+test('客户端主动上报前后台状态：休眠与唤醒', () => {
+  const { hub, sockets, ids } = setup(2);
+  const [a, b] = sockets;
+  const [idA] = ids;
+
+  hub.handle(a, JSON.stringify({ type: 'sleep' }));
+  assert.equal(b.last('peer-sleeping').id, idA);
+  assert.equal(hub.byId.get(idA).awake, false);
+
+  hub.handle(a, JSON.stringify({ type: 'wake' }));
+  assert.equal(b.last('peer-resumed').id, idA);
+  assert.equal(hub.byId.get(idA).awake, true);
+});
+
+test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () => {
+  const { hub, sockets, ids } = setup();
+  const [caller, callee] = sockets;
+  const [callerId, calleeId] = ids;
+
+  hub.handle(caller, JSON.stringify({ type: 'call', to: calleeId }));
+  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, targetAwake: true });
+  assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId });
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+  assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
+
+  hub.handle(callee, JSON.stringify({ type: 'accept', to: callerId }));
+  assert.deepEqual(caller.last('accepted'), { type: 'accepted', from: calleeId });
+  assert.equal(hub.clients.get(callee).state, CLIENT_STATE.IN_CALL);
+
+  const offer = { type: 'session-description', sdp: 'v=0 offer' };
+  hub.handle(caller, JSON.stringify({ type: 'offer', to: calleeId, sdp: offer }));
+  assert.deepEqual(callee.last('offer'), { type: 'offer', from: callerId, sdp: offer });
+
+  const answer = { type: 'session-description', sdp: 'v=0 answer' };
+  hub.handle(callee, JSON.stringify({ type: 'answer', to: callerId, sdp: answer }));
+  assert.deepEqual(caller.last('answer'), { type: 'answer', from: calleeId, sdp: answer });
+
+  const candidate = { candidate: 'candidate:1 host', sdpMid: '0' };
+  hub.handle(caller, JSON.stringify({ type: 'ice', to: calleeId, candidate }));
+  assert.deepEqual(callee.last('ice'), { type: 'ice', from: callerId, candidate });
+
+  hub.handle(callee, JSON.stringify({ type: 'hangup', to: callerId }));
+  assert.deepEqual(caller.last('hangup'), { type: 'hangup', from: calleeId, reason: 'hangup' });
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
+  assert.equal(hub.clients.get(callee).state, CLIENT_STATE.IDLE);
+});
+
+test('拒绝通话后双方回到空闲并可重新呼叫', () => {
+  const { hub, sockets, ids } = setup(2);
+  const [a, b] = sockets;
+  const [aId, bId] = ids;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
+  hub.handle(b, JSON.stringify({ type: 'reject', to: aId }));
+  assert.deepEqual(a.last('rejected'), { type: 'rejected', from: bId, reason: 'rejected' });
+  assert.equal(hub.clients.get(a).state, CLIENT_STATE.IDLE);
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
+  assert.ok(a.last('calling'));
+  assert.equal(hub.clients.get(b).state, CLIENT_STATE.RINGING);
+});
+
+test('忙线、自呼、空编号与不在线编号均被正确处理', () => {
+  const { hub, sockets, ids } = setup();
+  const [a, b, c] = sockets;
+  const [aId, bId] = ids;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: aId }));
+  assert.match(a.last('error').message, /不能呼叫自己/);
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: '' }));
+  assert.match(a.last('error').message, /不能呼叫自己或空编号/);
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: '999999' }));
+  assert.match(a.last('error').message, /不在线/);
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
+  hub.handle(c, JSON.stringify({ type: 'call', to: bId }));
+  assert.deepEqual(c.last('busy'), { type: 'busy', from: bId });
+  assert.equal(c.last('incoming'), undefined);
+
+  hub.handle(a, JSON.stringify({ type: 'hangup', to: bId }));
+  hub.handle(c, JSON.stringify({ type: 'call', to: bId }));
+  assert.ok(c.last('calling'));
+});
+
+test('呼叫处于休眠状态的终端时给出提示但仍可发起', () => {
+  const { hub, sockets, ids } = setup(2);
+  const [a, b] = sockets;
+  const [aId, bId] = ids;
+
+  hub.handle(b, JSON.stringify({ type: 'sleep' }));
+  hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
+  assert.deepEqual(a.last('calling'), { type: 'calling', to: bId, targetAwake: false });
+  assert.equal(b.last('incoming').from, aId);
+});
+
+test('通话中一方断开时先通知失联，宽限期后才真正挂断', () => {
+  const { hub, sockets, ids } = setup(2);
+  const [a, b] = sockets;
+  const [aId, bId] = ids;
+  hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
+  hub.handle(b, JSON.stringify({ type: 'accept', to: aId }));
+
+  hub.detach(a);
+  // 通话中信令失联：先告知对方，给对方保留通话的机会
+  assert.deepEqual(b.last('peer-lost'), { type: 'peer-lost', from: aId });
+  assert.equal(b.last('hangup'), undefined);
+  assert.equal(hub.byId.has(aId), true); // 编号仍在宽限期内保留
+});
+
+test('通话中信令失联超过宽限期后正式挂断', () => {
+  let now = 5_000_000;
+  const hub = new SignalingHub({ now: () => now, lostTimeout: 30_000 });
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a);
+  hub.attach(b);
+  const idA = a.last('welcome').id;
+  const idB = b.last('welcome').id;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
+  hub.handle(b, JSON.stringify({ type: 'accept', to: idA }));
+  hub.detach(a);
+  assert.ok(b.last('peer-lost'));
+
+  now += 40_000;
+  hub.sweep();
+  assert.deepEqual(b.last('hangup'), { type: 'hangup', from: idA, reason: 'signal-lost' });
+  assert.equal(hub.byId.get(idB).state, CLIENT_STATE.IDLE);
+});
+
+test('通话中掉线后重连可恢复通话', () => {
+  const hub = new SignalingHub();
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a);
+  hub.attach(b);
+  const idA = a.last('welcome').id;
+  const idB = b.last('welcome').id;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
+  hub.handle(b, JSON.stringify({ type: 'accept', to: idA }));
+  hub.detach(a);
+  assert.ok(b.last('peer-lost'));
+
+  const a2 = new FakeSocket();
+  hub.attach(a2, { clientKey: 'phone-a' });
+  // 若未绑定终端标识，则复用原编号并恢复通话
+  assert.equal(a2.last('welcome').id, idA);
+  assert.deepEqual(b.last('peer-back'), { type: 'peer-back', from: idA });
+  assert.equal(hub.byId.get(idA).state, CLIENT_STATE.IN_CALL);
+});
+
+test('对端已断开时，复用编号不会继承残留的"通话中"状态', () => {
+  const hub = new SignalingHub();
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a, { clientKey: 'phone-1' });
+  hub.attach(b, { clientKey: 'phone-2' });
+  const idA = a.last('welcome').id;
+  const idB = b.last('welcome').id;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
+  hub.handle(b, JSON.stringify({ type: 'accept', to: idA }));
+  assert.equal(hub.byId.get(idA).state, CLIENT_STATE.IN_CALL);
+
+  // 双方先后断开，服务端残留"通话中"状态
+  hub.detach(a);
+  hub.detach(b);
+
+  const a2 = new FakeSocket();
+  hub.attach(a2, { clientKey: 'phone-1' });
+  assert.equal(a2.last('welcome').id, idA);
+  // 关键：不能继承旧的通话中状态，否则会卡住无法发起新呼叫
+  assert.equal(hub.byId.get(idA).state, CLIENT_STATE.IDLE);
+  assert.equal(hub.byId.get(idA).peerId, null);
+});
+
+test('客户端主动上报 reset-call 可清理残留通话状态', () => {
+  const hub = new SignalingHub();
+  const a = new FakeSocket();
+  const b = new FakeSocket();
+  hub.attach(a);
+  hub.attach(b);
+  const idA = a.last('welcome').id;
+  const idB = b.last('welcome').id;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
+  hub.handle(b, JSON.stringify({ type: 'accept', to: idA }));
+
+  hub.handle(a, JSON.stringify({ type: 'reset-call' }));
+  assert.equal(hub.byId.get(idA).state, CLIENT_STATE.IDLE);
+  assert.equal(hub.byId.get(idB).state, CLIENT_STATE.IDLE);
+  assert.deepEqual(b.last('hangup'), { type: 'hangup', from: idA, reason: 'stale' });
+});
+
+test('非法信令返回错误而不影响在线状态', () => {
+  const { hub, sockets } = setup(1);
+  const a = sockets[0];
+  hub.handle(a, 'this is not json');
+  assert.match(a.last('error').message, /JSON/);
+  hub.handle(a, JSON.stringify({ foo: 'bar' }));
+  assert.match(a.last('error').message, /type/);
+  hub.handle(a, JSON.stringify({ type: 'unknown' }));
+  assert.match(a.last('error').message, /未知消息类型/);
+  assert.equal(hub.clients.get(a).state, CLIENT_STATE.IDLE);
+  hub.handle(a, JSON.stringify({ type: 'ping' }));
+  assert.ok(a.last('pong'));
+});
+
+test('麦克风暂停/恢复状态会转发给通话对端', () => {
+  const { hub, sockets, ids } = setup(2);
+  const [a, b] = sockets;
+  const [idA, idB] = ids;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
+  hub.handle(b, JSON.stringify({ type: 'accept', to: idA }));
+
+  hub.handle(a, JSON.stringify({ type: 'mic-paused' }));
+  assert.deepEqual(b.last('mic-paused'), { type: 'mic-paused', from: idA });
+
+  hub.handle(a, JSON.stringify({ type: 'mic-resumed' }));
+  assert.deepEqual(b.last('mic-resumed'), { type: 'mic-resumed', from: idA });
+
+  // 非通话关系时不得转发
+  hub.handle(a, JSON.stringify({ type: 'hangup', to: idB }));
+  const before = b.messages.length;
+  hub.handle(a, JSON.stringify({ type: 'mic-paused' }));
+  assert.equal(b.messages.length, before, '挂断后不应再转发麦克风状态');
+});

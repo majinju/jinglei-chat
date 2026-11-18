@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>语音呼叫演示</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6bff'/%3E%3Cpath d='M12 9v14M20 9v14M8 12v8M24 12v8' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css?v=__V__">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/>
+          </svg>
+        </span>
+        <h1>语音呼叫演示</h1>
+      </div>
+      <div id="connBadge" class="badge badge-wait">连接中…</div>
+    </header>
+
+    <div id="mediaWarn" class="media-warn hidden" role="alert">
+      <strong>当前环境无法使用麦克风</strong>
+      <span id="mediaWarnText"></span>
+      <span class="media-warn-link">处理办法：<a href="/cert">查看手机端接入指引</a>，或改用 localhost 访问</span>
+    </div>
+
+    <main class="grid">
+      <section class="card id-card">
+        <div class="card-title">你的编号</div>
+        <div class="my-id-row">
+          <div id="myId" class="my-id">------</div>
+          <button id="copyBtn" class="btn btn-ghost" type="button">复制</button>
+        </div>
+        <p class="hint">把编号告诉对方，对方就能呼叫你。每个打开页面的访问方都会自动获得一个唯一编号。</p>
+      </section>
+
+      <section class="card call-card">
+        <div class="card-title">拨号呼叫</div>
+        <form id="callForm" class="call-form">
+          <input id="targetInput" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+                 placeholder="输入对方 6 位编号" autocomplete="off" aria-label="对方编号">
+          <button id="callBtn" class="btn btn-primary" type="submit">呼叫</button>
+        </form>
+        <p id="formHint" class="hint">首次通话需允许浏览器使用麦克风。</p>
+        <div class="peers">
+          <div class="peers-head">在线终端 <span id="peerCount" class="count">0</span>
+            <label class="toggle"><input type="checkbox" id="onlyAwake"> 仅显示在线</label>
+          </div>
+          <div id="peerList" class="peer-list"><span class="empty">暂无其他终端</span></div>
+        </div>
+      </section>
+
+      <section id="statusCard" class="card status-card hidden">
+        <div class="status-top">
+          <span id="statusDot" class="pulse"></span>
+          <span id="statusText">正在呼叫…</span>
+          <span id="timer" class="timer"></span>
+        </div>
+        <div id="statusPeer" class="status-peer"></div>
+        <div id="bgHint" class="bg-hint hidden">页面在后台：通话连接仍在保持，但移动端系统通常会暂停麦克风采集</div>
+        <div class="actions">
+          <button id="muteBtn" class="btn btn-secondary hidden" type="button">静音</button>
+          <button id="resetBtn" class="btn btn-secondary" type="button">重置连接</button>
+          <button id="hangupBtn" class="btn btn-danger" type="button">挂断</button>
+        </div>
+      </section>
+    </main>
+
+    <div id="incoming" class="modal hidden" role="dialog" aria-modal="true" aria-label="来电">
+      <div class="modal-box">
+        <div class="ring-icon" aria-hidden="true"><span></span></div>
+        <div class="modal-title">来电呼叫</div>
+        <div id="incomingFrom" class="modal-number">------</div>
+        <div class="modal-actions">
+          <button id="rejectBtn" class="btn btn-danger" type="button">拒绝</button>
+          <button id="acceptBtn" class="btn btn-success" type="button">接听</button>
+        </div>
+      </div>
+    </div>
+
+    <button id="playHint" class="btn btn-primary hidden play-hint" type="button">点击此处播放对方语音</button>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
+
+    <footer class="footer">
+      <strong>使用说明</strong>
+      <span>在两个浏览器窗口（或两台设备）打开本页 → 各自获得编号 → 输入对方编号呼叫 → 对方接听后即可语音通话。本机 localhost 可直接使用麦克风；跨设备访问需 HTTPS。</span>
+      <span><a href="/cert">手机端接入指引（为什么手机上没声音 / 怎么配置 HTTPS / 后台通话说明）</a></span>
+    </footer>
+  </div>
+  <script src="/app.js?v=__V__"></script>
+</body>
+</html>

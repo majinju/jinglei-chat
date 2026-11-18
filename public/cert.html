@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>手机端接入指引 · 语音呼叫演示</title>
+  <link rel="stylesheet" href="/styles.css?v=__V__">
+</style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 19.8 19.8 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a19.8 19.8 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a19.8 19.8 0 0 0 2.1-.5c.9.3 1.9.6 2.9.7a19.8 19.8 0 0 1 1.7 2.2z"/>
+          </svg>
+        </span>
+        <h1>手机端接入指引</h1>
+      </div>
+      <a class="badge badge-online" href="/">返回呼叫页</a>
+    </header>
+
+    <main class="grid">
+      <section class="card">
+        <div class="card-title">为什么手机上没声音</div>
+        <p class="hint">
+          浏览器只在 <strong>HTTPS</strong> 或 <strong>localhost</strong> 下开放麦克风。
+          用 <code>http://192.168.x.x:3000</code> 这种地址访问时，系统会直接禁用麦克风——
+          所以会出现「对方一接听就显示挂断」「通话里没有声音」。
+          下面两种方式都能解决。
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-title">方案一：隧道模式（推荐，手机零配置）</div>
+        <p class="hint">
+          在电脑上执行 <code>npm run tunnel</code>，会得到一个 <code>https://xxx.trycloudflare.com</code>
+          的公网地址并自带正规证书。手机直接用这个地址打开即可用麦克风，不需要安装任何证书，
+          手机走 4G/5G 流量也能用。
+        </p>
+        <pre class="code">cd F:/workspace/conda-test/webth
+npm run tunnel</pre>
+        <p class="hint">终端会打印出形如 <code>https://random-words.trycloudflare.com</code> 的地址，用手机浏览器打开它即可。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-title">方案二：局域网 HTTPS（需在手机上信任一次证书）</div>
+        <ol class="steps">
+          <li>电脑上执行 <code>npm run cert</code> 生成证书（已包含本机所有局域网 IP）。</li>
+          <li>电脑上执行 <code>npm run start:https</code> 启动（默认 3443 端口）。</li>
+          <li>手机浏览器访问 <code>https://192.168.x.x:3443</code>，提示证书不受信任时选择「继续访问」。</li>
+          <li>
+            <strong>安卓</strong>：设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书，
+            先从本页面 <a href="/cert.pem" download="voice-call-cert.crt">下载证书</a> 再选择安装。
+          </li>
+          <li>
+            <strong>iOS</strong>：先下载并安装 <a href="/cert.pem" download="voice-call-cert.crt">证书</a>
+            （会提示安装描述文件，需在 设置 → 通用 → VPN与设备管理 中安装），
+            然后再 设置 → 通用 → 关于本机 → 证书信任设置 中开启对该证书的完全信任。
+          </li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <div class="card-title">关于「后台通话」</div>
+        <p class="hint">
+          桌面浏览器（Chrome / Edge）切到别的标签页或最小化窗口时，<strong>通话可以正常继续</strong>，
+          就像后台听音乐一样，麦克风会持续采集。
+        </p>
+        <p class="hint">
+          但在<strong>手机浏览器</strong>里这是操作系统级限制，无法绕过：
+          iOS Safari 切到后台会冻结页面并停止麦克风采集；
+          Android Chrome 切后台会挂起音频采集并冻结 JS。
+          浏览器没有任何 API 可以申请「后台录音」权限。
+        </p>
+        <p class="hint">
+          本项目能做到的是：<strong>切后台时通话连接不断</strong>（WebRTC 媒体通道独立于信令），
+          并弹出系统通知提醒你通话仍在继续；回到前台后自动恢复语音。
+          若确实需要「手机上切到后台也能说话」，必须做成原生 App
+          （Android 前台服务 + MediaProjection，iOS 用 AVAudioSession 后台模式）。
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-title">其他排查</div>
+        <ul class="steps">
+          <li>浏览器地址栏左侧是否显示「麦克风」图标？有则点击允许。</li>
+          <li>系统设置里是否禁止了浏览器使用麦克风？需到「应用权限」中放开。</li>
+          <li>对方显示「（后台）」不代表掉线，宽限期内回来仍可呼叫。</li>
+          <li>页面底部有「重置连接」按钮，任何异常状态都能一键回到空闲。</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <strong>说明</strong>
+      <span>本页面与呼叫页共用同一服务；证书下载仅在自签名模式下可用。</span>
+    </footer>
+  </div>
+</body>
+</html>
