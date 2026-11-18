@@ -59,9 +59,10 @@ npm start            # 默认 3000 端口
 
 ```bash
 cd F:/workspace/conda-test/webth
-npm start        # 另开一个终端启动服务
-npm run tunnel   # 启动隧道，会打印 https://xxx.trycloudflare.com
+npm run tunnel   # 一条命令：自动启动本地服务 + 申请公网隧道，打印 https://xxx.trycloudflare.com
 ```
+
+`npm run tunnel` 会自动处理依赖关系：若 3000 端口已有服务在运行则直接复用，否则先拉起本地服务、等端口就绪后再开隧道；Ctrl+C 会同时结束服务与隧道，不留孤儿进程。（也可以只跑服务不开隧道：`npm start`）
 
 手机直接用浏览器打开那个 `https://xxx.trycloudflare.com` 地址即可：
 **不需要安装任何证书**，手机走 4G/5G 流量也能连（信令 WebSocket 已实测可穿过隧道）。
@@ -82,7 +83,7 @@ npm run tunnel   # 启动隧道，会打印 https://xxx.trycloudflare.com
 **使用注意**：
 
 - 隧道地址是**临时**的，每次重新启动 `npm run tunnel` 都会变化，需要重新分享给手机。
-- 重启本地服务（`npm start`）**不会**中断隧道，隧道会自动重新连上（期间有 1～2 秒短暂不可用）。
+- 服务与隧道现在由同一条命令管理：本地服务崩溃时隧道会随之退出并在日志中提示原因，避免出现"隧道活着但一直 502"的假死状态。
 - 快速隧道没有 SLA，随时可能失效；正式使用请用 Cloudflare 命名隧道（`cloudflared tunnel login` + `tunnel create`）。
 - 隧道是公开的，**任何拿到这个网址的人都能接入通话**，请勿用于正式业务。
 
