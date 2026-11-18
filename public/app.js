@@ -1,6 +1,8 @@
 'use strict';
 
-const DEFAULT_ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
+const DEFAULT_ICE_SERVERS = [
+  { urls: ['stun:stun.miwifi.com:3478', 'stun:stun.l.google.com:19302'] },
+];
 
 /** 终端持久标识：同一标签页重连后编号保持不变（不同标签页各自独立） */
 function getClientKey() {
@@ -65,6 +67,21 @@ class VoiceClient {
       mediaWarn: document.getElementById('mediaWarn'),
       mediaWarnText: document.getElementById('mediaWarnText'),
       bgHint: document.getElementById('bgHint'),
+      // 视频通话
+      videoToggle: document.getElementById('videoToggle'),
+      camBtn: document.getElementById('camBtn'),
+      videoPanel: document.getElementById('videoPanel'),
+      remoteVideo: document.getElementById('remoteVideo'),
+      localVideo: document.getElementById('localVideo'),
+      videoWaiting: document.getElementById('videoWaiting'),
+      incomingBadge: document.getElementById('incomingBadge'),
+      // 录音
+      recordDefault: document.getElementById('recordDefault'),
+      recordBtn: document.getElementById('recordBtn'),
+      recBadge: document.getElementById('recBadge'),
+      recTime: document.getElementById('recTime'),
+      recordCard: document.getElementById('recordCard'),
+      recordings: document.getElementById('recordings'),
     };
 
     this.ws = null;
@@ -94,6 +111,41 @@ class VoiceClient {
     this.bgNotification = null;
     /** 屏幕常亮句柄 */
     this.wakeLock = null;
+    // ---- 视频通话 ----
+    /** 本端是否希望本次通话包含视频（发起方=勾选状态；应答方=对端 offer 是否带视频） */
+    this.wantVideo = false;
+    /** 本端视频轨是否成功采集（失败时降级为纯语音） */
+    this.videoAvailable = false;
+    /** 摄像头当前是否开启 */
+    this.cameraOn = true;
+    // ---- 录音 ----
+    /** @type {MediaRecorder|null} */
+    this.recorder = null;
+    this.recordChunks = [];
+    this.recordStartAt = null;
+    /** 录音用的 AudioContext（把本地麦克风与远端音频混流） */
+    this.recordCtx = null;
+    /** 录音是否处于"用户手动关闭"状态（避免默认值反复自动开启） */
+    this.recordStopped = false;
+    /** ICE 信令链路计数：sent=本端发出 recv=本端收到 added=成功添加 queued=排队中 */
+    this.iceStats = { sent: 0, recv: 0, added: 0, queued: 0, errors: [] };
+    /** 打洞失败诊断的摘要暂存（用于上报） */
+    this._lastLocalSummary = '?';
+    this._lastRemoteSummary = '?';
+    this._lastPairSummary = '?';
+    /** 是否为本端创建的 offer（ICE 重启时由发起方主导） */
+    this._initiator = false;
+    /** pc 在页面后台期间失败：暂不挂断，回前台后尝试恢复 */
+    this._failedWhileHidden = false;
+    this._recoverTimer = null;
+
+    // 恢复上次记住的默认值：视频开关 / 接通自动录音
+    try {
+      this.dom.videoToggle.checked = localStorage.getItem('voice-call-video-default') === '1';
+      this.dom.recordDefault.checked = localStorage.getItem('voice-call-record-default') === '1';
+    } catch {
+      // localStorage 不可用（隐私模式等）时使用界面默认值
+    }
 
     this._bindUI();
     this._bindLifecycle();
@@ -289,6 +341,9 @@ class VoiceClient {
 
       case 'incoming':
         this.peerId = msg.from;
+        // 对端是否发起的是视频通话：来电弹窗给出标识，接听即视为同意开启视频
+        this.wantVideo = Boolean(msg.video);
+        this.dom.incomingBadge.classList.toggle('hidden', !this.wantVideo);
         this.setStatus('incoming', msg.from);
         this.dom.incomingFrom.textContent = msg.from;
         break;
@@ -312,11 +367,18 @@ class VoiceClient {
         break;
 
       case 'ice':
+        this.iceStats.recv += 1;
         if (!this.pc || !this.pc.remoteDescription) {
           // 远端描述尚未就绪，先缓存（不能在此处清空，否则会丢失候选）
           this.iceQueue.push(msg.candidate);
+          this.iceStats.queued = this.iceQueue.length;
         } else {
-          this.pc.addIceCandidate(msg.candidate).catch((err) => console.warn('ICE 添加失败', err));
+          this.pc.addIceCandidate(msg.candidate)
+            .then(() => { this.iceStats.added += 1; })
+            .catch((err) => {
+              this.iceStats.errors.push(err.message?.slice(0, 80));
+              console.warn('ICE 添加失败', err);
+            });
         }
         break;
 
@@ -357,6 +419,10 @@ class VoiceClient {
         this.showToast('对方已回到前台，麦克风恢复', 3000);
         break;
 
+      case 'video-off':
+        this.showToast('对方设备没有可用摄像头（对方能看到你的画面）', 5000);
+        break;
+
       case 'peer-back':
         this.showToast('对方已恢复连接');
         break;
@@ -388,7 +454,8 @@ class VoiceClient {
       const inCall = this.state === 'connected' || this.state === 'connecting';
       if (!inCall) return;
       const pcState = this.pc?.connectionState;
-      if (!this.pc || pcState === 'closed' || pcState === 'failed') {
+      if (!this.pc || pcState === 'closed' || (pcState === 'failed' && !this._failing)) {
+        // failed 时由 onconnectionstatechange 的诊断流程负责收尾，这里只兜底
         this.showToast('通话连接已失效，已自动结束', 4000);
         this.endCall(true);
         this.setStatus('idle');
@@ -435,6 +502,47 @@ class VoiceClient {
     // 切后台时屏幕常亮会被系统释放，回到前台需重新申请
     if (this.state === 'connected') this._acquireWakeLock();
     this._playRemote();
+    // 后台期间连接失败：缓冲的候选已落地，尝试 ICE 重启恢复
+    if (this._failedWhileHidden) {
+      this._failedWhileHidden = false;
+      this._recoverFailedCall();
+    }
+  }
+
+  /**
+   * 手机切后台冻死候选交换导致的连接失败，回前台后的恢复流程：
+   * 先等缓冲的信令/候选落地，再由发起方用 iceRestart 重新协商。
+   */
+  _recoverFailedCall() {
+    if (!this.pc || this.pc.connectionState !== 'failed') return;
+    if (!['connecting', 'connected'].includes(this.state)) return;
+    setTimeout(async () => {
+      if (!this.pc || this.pc.connectionState !== 'failed') return;
+      if (!['connecting', 'connected'].includes(this.state)) return;
+      this.showToast('检测到切后台中断了连接，正在尝试恢复…', 4000);
+      this._acquireWakeLock();
+      try {
+        if (this._initiator) {
+          const offer = await this.pc.createOffer({ iceRestart: true });
+          await this.pc.setLocalDescription(offer);
+          this._startConnectTimeout();
+          this.send({ type: 'offer', to: this.peerId, sdp: this.pc.localDescription });
+        } else {
+          // 应答方等待发起方重启 ICE；等不到就明确挂断
+          clearTimeout(this._recoverTimer);
+          this._recoverTimer = setTimeout(() => {
+            if (this.pc?.connectionState === 'failed') {
+              this.showToast('通话未能恢复，请重新呼叫（接听后请保持屏幕亮着）', 5000);
+              this.endCall(true);
+            }
+          }, 6000);
+        }
+      } catch (err) {
+        console.warn('ICE 重启失败', err);
+        this.showToast('通话未能恢复，请重新呼叫', 4000);
+        this.endCall(true);
+      }
+    }, 1200);
   }
 
   /** 后台提示条：说明"连接仍在，但麦克风可能被系统暂停" */
@@ -474,11 +582,14 @@ class VoiceClient {
 
   async _createPeer() {
     if (this.pc) this.pc.close();
+    this._failing = false;
+    this.iceStats = { sent: 0, recv: 0, added: 0, queued: 0, errors: [] };
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     this.pc = pc;
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
+        this.iceStats.sent += 1;
         this.sendQuiet({ type: 'ice', to: this.peerId, candidate: event.candidate });
       }
     };
@@ -486,6 +597,11 @@ class VoiceClient {
       if (!this.remoteStream) this.remoteStream = new MediaStream();
       if (!this.remoteStream.getTracks().some((t) => t.id === event.track.id)) {
         this.remoteStream.addTrack(event.track);
+      }
+      if (event.track.kind === 'video') {
+        // 远端视频单独挂 video 元素（静音，声音仍走 remoteAudio，避免双重播放）
+        this.dom.remoteVideo.srcObject = this.remoteStream;
+        this._showVideoPanel();
       }
       this.dom.remoteAudio.srcObject = this.remoteStream;
       this._playRemote();
@@ -495,29 +611,63 @@ class VoiceClient {
         this.setStatus('connected', this.peerId);
         this._startTimer();
         this._acquireWakeLock();
+        // 默认开启录音时，接通即自动开始（手动停止后本次通话不再自动恢复）
+        if (this.dom.recordDefault.checked && !this.recorder && !this.recordStopped) {
+          this._startRecording();
+        }
       } else if (pc.connectionState === 'failed' && pc === this.pc) {
-        this.showToast('语音连接失败，请检查网络或改用 TURN 中转');
-        this.endCall(true);
+        if (document.hidden) {
+          // 页面在后台时失败（多为手机锁屏冻死了候选交换）：
+          // 不立即挂断，回前台后缓冲的候选会先落地，再尝试 ICE 重启恢复
+          this._failedWhileHidden = true;
+          this._clearConnectTimeout();
+          return;
+        }
+        // ICE 打洞失败：先抓取统计信息拼出可读原因，再挂断回滚
+        this._iceFailToast(pc).then((text) => {
+          if (pc !== this.pc) return;
+          this.showToast(text, 9000);
+          this.endCall(true);
+        });
       }
     };
     return pc;
   }
 
-  async _ensureMic() {
+  /**
+   * 采集本地媒体。withVideo 为 true 时同时请求摄像头；
+   * 摄像头不可用（被拒/无设备）时自动降级为纯语音，不让整通电话失败。
+   */
+  async _ensureMic(withVideo = false) {
     if (this.localStream) return true;
     if (!navigator.mediaDevices?.getUserMedia) {
       this._failCall('当前环境不支持麦克风（需 HTTPS 或 localhost）', 'mic-unavailable');
       return false;
     }
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    const video = withVideo ? { width: { ideal: 640 }, height: { ideal: 480 } } : false;
     try {
-      this.localStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false,
-      });
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia({ audio, video });
+      } catch (err) {
+        if (!withVideo) throw err;
+        // 带video的请求整体失败（常见：摄像头被拒/不存在）→ 退回纯音频重试
+        this.localStream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+        this.showToast('摄像头不可用，已降级为纯语音通话', 4000);
+      }
       if (!this.pc) throw new Error('通话连接已失效');
-      for (const track of this.localStream.getAudioTracks()) {
+      for (const track of this.localStream.getTracks()) {
         this.pc.addTrack(track, this.localStream);
-        this._watchTrack(track);
+        if (track.kind === 'audio') this._watchTrack(track);
+      }
+      this.videoAvailable = this.localStream.getVideoTracks().length > 0;
+      if (this.videoAvailable) {
+        this.dom.localVideo.srcObject = this.localStream;
+        this._showVideoPanel();
+      } else if (this.pc.remoteDescription?.sdp?.includes('m=video')) {
+        // 被叫端摄像头不可用但对方发起了视频：告诉对端"我这端没画面"，
+        // 避免发起方一直盯着自己的本地预览困惑"为什么看不到对方"
+        this.sendQuiet({ type: 'video-off' });
       }
       return true;
     } catch (err) {
@@ -549,10 +699,13 @@ class VoiceClient {
   async _flushIce() {
     const queued = this.iceQueue;
     this.iceQueue = [];
+    this.iceStats.queued = 0;
     for (const candidate of queued) {
       try {
         await this.pc.addIceCandidate(candidate);
+        this.iceStats.added += 1;
       } catch (err) {
+        this.iceStats.errors.push(err.message?.slice(0, 80));
         console.warn('ICE 添加失败', err);
       }
     }
@@ -561,7 +714,8 @@ class VoiceClient {
   async _startOutgoing() {
     try {
       await this._createPeer();
-      if (!(await this._ensureMic())) return;
+      this._initiator = true;
+      if (!(await this._ensureMic(this.wantVideo))) return;
       const offer = await this.pc.createOffer();
       await this.pc.setLocalDescription(offer);
       this.send({ type: 'offer', to: this.peerId, sdp: this.pc.localDescription });
@@ -574,14 +728,23 @@ class VoiceClient {
 
   async _handleOffer(sdp) {
     try {
-      await this._createPeer();
+      // 已有稳定连接时收到 offer = 对端发起的 ICE 重启/重协商，复用现有连接
+      const renegotiation = Boolean(
+        this.pc && this.pc.remoteDescription && this.pc.signalingState === 'stable',
+      );
+      if (!renegotiation) {
+        await this._createPeer();
+        this._initiator = false;
+      }
       await this.pc.setRemoteDescription(sdp);
       await this._flushIce();
-      if (!(await this._ensureMic())) return;
+      // 对端 offer 里是否有视频 m-line，决定本端是否也采集摄像头
+      this.wantVideo = (sdp?.sdp ?? '').includes('m=video') || this.wantVideo;
+      if (!(await this._ensureMic(this.wantVideo))) return;
       const answer = await this.pc.createAnswer();
       await this.pc.setLocalDescription(answer);
       this.send({ type: 'answer', to: this.peerId, sdp: this.pc.localDescription });
-      this._startConnectTimeout();
+      if (!renegotiation) this._startConnectTimeout();
     } catch (err) {
       console.error('应答通话失败', err);
       this._failCall(`应答通话失败：${err.message}`);
@@ -605,9 +768,66 @@ class VoiceClient {
     this.endCall(true, reason);
   }
 
+  /**
+   * ICE 打洞失败诊断：从 getStats 里提取候选与连通性检查结果，
+   * 按失败模式分类给出可操作建议，并在控制台输出完整细节。
+   */
+  async _iceFailToast(pc) {
+    let detail = '';
+    try {
+      const stats = await pc.getStats();
+      const localTypes = new Map();
+      const remoteTypes = new Map();
+      const pairStates = new Map();
+      const remoteAddrs = [];
+      stats.forEach((report) => {
+        if (report.type === 'local-candidate' && report.candidateType) {
+          localTypes.set(report.candidateType, (localTypes.get(report.candidateType) ?? 0) + 1);
+        }
+        if (report.type === 'remote-candidate' && report.candidateType) {
+          remoteTypes.set(report.candidateType, (remoteTypes.get(report.candidateType) ?? 0) + 1);
+          remoteAddrs.push(`${report.candidateType}@${report.ip ?? '?'}:${report.port ?? '?'}`);
+        }
+        if (report.type === 'candidate-pair' && report.state) {
+          pairStates.set(report.state, (pairStates.get(report.state) ?? 0) + 1);
+        }
+      });
+      const fmt = (m) => [...m.entries()].map(([k, v]) => `${k}×${v}`).join('/') || '无';
+      const localSummary = fmt(localTypes);
+      const remoteSummary = fmt(remoteTypes);
+      const pairSummary = fmt(pairStates);
+      this._lastLocalSummary = localSummary;
+      this._lastRemoteSummary = remoteSummary;
+      this._lastPairSummary = pairSummary;
+      console.warn('[通话诊断] 本地候选:', localSummary,
+        '| 对端候选:', remoteSummary, remoteAddrs.join(', '),
+        '| 候选对状态:', pairSummary);
+      if (!localTypes.size) {
+        detail = '本机一个候选都没采集到（采集被系统/浏览器阻止）。';
+      } else if (!localTypes.has('srflx') && !localTypes.has('relay')) {
+        detail = '本机连"公网候选"都没拿到（STUN 不通），当前网络把 UDP 出口拦死了（VPN/防火墙/运营商），点对点必然失败。';
+      } else if (!remoteTypes.size) {
+        detail = `本机候选正常（${localSummary}），但对端一个候选都没发过来——对方所在网络的 UDP 可能被拦死（对方也在 VPN/受限网络里）。`;
+      } else if ((pairStates.get('failed') ?? 0) > 0) {
+        detail = `双方候选已交换（本机 ${localSummary}，对端 ${remoteSummary}），但 ${pairStates.get('failed')} 对连通性检查全部失败——典型的对称 NAT / 路由器 AP 隔离，STUN 无法解决，需要 TURN。`;
+      } else {
+        detail = `双方候选已交换（本机 ${localSummary}，对端 ${remoteSummary}），连通性检查在超时前未能完成（候选对状态：${pairSummary}）。`;
+      }
+    } catch {
+      detail = '候选统计不可用。';
+    }
+    // 上报服务端日志，便于远程定位网络问题（静默发送，失败不影响主流程）
+    const ice = this.iceStats;
+    const rd = this.pc?.remoteDescription ? '有' : '无';
+    this.sendQuiet({
+      type: 'ice-diag',
+      detail: `本端候选[${this._lastLocalSummary}] 对端候选[${this._lastRemoteSummary}] 对状态[${this._lastPairSummary}] ICE收发[发${ice.sent}/收${ice.recv}/添加${ice.added}/队列${ice.queued}] 远端SDP:${rd}${ice.errors.length ? ` 添加错误:${ice.errors[0]}` : ''} ${detail}`.slice(0, 600),
+    });
+    return `连接失败：点对点直连未成功。${detail} 建议：① 关闭手机 VPN ② 手机和电脑连同一个 Wi-Fi（最可靠） ③ 跨网络正式使用需自建 TURN（README 第二节）`;
+  }
+
   /** 建立连接的兜底超时，避免永久停留在"正在建立语音连接…" */
-  _startConnectTimeout() {
-    this._clearConnectTimeout();
+  _startConnectTimeout() {    this._clearConnectTimeout();
     this.connectTimeoutId = setTimeout(() => {
       if (this.state !== 'connecting') return;
       this.showToast('连接超时，已取消本次呼叫', 4000);
@@ -644,6 +864,26 @@ class VoiceClient {
     this.peerId = null;
     this.muted = false;
     this.dom.muteBtn.textContent = '静音';
+    // 视频状态复位
+    this.dom.remoteVideo.srcObject = null;
+    this.dom.localVideo.srcObject = null;
+    this.dom.videoPanel.classList.add('hidden');
+    this.dom.incomingBadge.classList.add('hidden');
+    this.videoAvailable = false;
+    this.wantVideo = false;
+    this.cameraOn = true;
+    this.dom.camBtn.textContent = '关闭摄像头';
+    // 录音收尾：停止录制并生成可下载文件
+    this._stopRecording(true);
+    if (this.recordCtx) {
+      try { this.recordCtx.close(); } catch { /* 忽略 */ }
+      this.recordCtx = null;
+    }
+    this.recordStopped = false;
+    this._failing = false;
+    this._failedWhileHidden = false;
+    clearTimeout(this._recoverTimer);
+    this._recoverTimer = null;
     this._clearBgNotification();
     this.dom.bgHint.classList.add('hidden');
     this._releaseWakeLock();
@@ -674,6 +914,189 @@ class VoiceClient {
     }
   }
 
+  // ---------------- 视频通话 ----------------
+
+  /** 本端或对端有视频轨时显示视频画面区；对端画面未到时显示等待提示 */
+  _showVideoPanel() {
+    const hasRemoteVideo = Boolean(this.remoteStream?.getVideoTracks().length);
+    this.dom.videoPanel.classList.toggle('hidden', !(this.videoAvailable || hasRemoteVideo));
+    this.dom.videoWaiting.classList.toggle('hidden', hasRemoteVideo);
+  }
+
+  /** 通话中开关摄像头：停用/启用视频轨采集，不需要重新协商 */
+  _toggleCamera() {
+    const tracks = this.localStream?.getVideoTracks() ?? [];
+    if (!tracks.length) return;
+    this.cameraOn = !this.cameraOn;
+    tracks.forEach((track) => { track.enabled = this.cameraOn; });
+    this.dom.camBtn.textContent = this.cameraOn ? '关闭摄像头' : '开启摄像头';
+    this.dom.localVideo.classList.toggle('cam-off', !this.cameraOn);
+    this.showToast(this.cameraOn ? '摄像头已开启' : '摄像头已关闭（对方将看不到你）', 2500);
+  }
+
+  // ---------------- 录音 ----------------
+
+  /**
+   * 把本地麦克风与远端音频混流成一个可录制的 MediaStream。
+   * 远端音频通过正在播放的 audio 元素所在流接入 Web Audio；
+   * 若浏览器不支持混流（个别 Safari 版本），自动降级为只录远端/只录本地。
+   */
+  _buildMixedStream() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!this.recordCtx) this.recordCtx = new Ctx();
+    const dest = this.recordCtx.createMediaStreamDestination();
+    let hasLocal = false;
+    let hasRemote = false;
+    try {
+      const localTracks = this.localStream?.getAudioTracks() ?? [];
+      if (localTracks.length) {
+        this.recordCtx
+          .createMediaStreamSource(new MediaStream([localTracks[0]]))
+          .connect(dest);
+        hasLocal = true;
+      }
+      const remoteTracks = this.dom.remoteAudio.srcObject?.getAudioTracks() ?? [];
+      if (remoteTracks.length) {
+        this.recordCtx
+          .createMediaStreamSource(new MediaStream([remoteTracks[0]]))
+          .connect(dest);
+        hasRemote = true;
+      }
+    } catch (err) {
+      console.warn('音频混流失败，尝试降级录制', err);
+    }
+    if (!hasLocal && !hasRemote) return null;
+    console.info(`录音混流：本地=${hasLocal ? 1 : 0} 路，远端=${hasRemote ? 1 : 0} 路`);
+    return dest.stream;
+  }
+
+  /** 选择当前浏览器支持最好的录音格式 */
+  _pickRecordMime() {
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+    if (typeof MediaRecorder === 'undefined') return null;
+    for (const mime of candidates) {
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
+    }
+    return '';
+  }
+
+  async _startRecording() {
+    if (this.recorder || this.state !== 'connected') return;
+    try {
+      if (typeof MediaRecorder === 'undefined') {
+        this.showToast('当前浏览器不支持录音（MediaRecorder 不可用）', 4000);
+        return;
+      }
+      const stream = this._buildMixedStream();
+      if (!stream) {
+        this.showToast('没有可录制的音频源', 3000);
+        return;
+      }
+      const mimeType = this._pickRecordMime();
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      this.recordChunks = [];
+      this.recordPeerId = this.peerId; // 挂断清理会把 peerId 置空，先记录下来
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) this.recordChunks.push(event.data);
+      };
+      recorder.onstop = () => this._saveRecording();
+      recorder.onerror = () => this.showToast('录音出错，已停止', 3000);
+      recorder.start(1000); // 每秒收集一次数据，避免停止时一次性丢大块
+      this.recorder = recorder;
+      this.recordStartAt = Date.now();
+      // 移动端 AudioContext 可能处于 suspended 状态（自动播放策略），主动唤醒
+      if (this.recordCtx?.state === 'suspended') this.recordCtx.resume().catch(() => {});
+      // 录音计时徽标
+      this.dom.recTime.textContent = '00:00';
+      clearInterval(this.recordTickId);
+      this.recordTickId = setInterval(() => this._tickRecordUI(), 1000);
+      this._renderRecordBtn();
+      this.showToast('录音已开始', 2000);
+    } catch (err) {
+      console.error('录音启动失败', err);
+      this.showToast(`录音启动失败：${err.message}`, 4000);
+    }
+  }
+
+  /** 停止录音；finalize 为 true 时由挂断/清理流程调用（录音器可能已不存在） */
+  _stopRecording(finalize = false) {
+    clearInterval(this.recordTickId);
+    this.recordTickId = null;
+    if (this.recorder) {
+      try {
+        this.recorder.stop(); // onstop 中生成文件
+      } catch { /* 忽略 */ }
+      this.recorder = null;
+    }
+    this.recordStopped = finalize ? false : true;
+    this._renderRecordBtn();
+  }
+
+  _toggleRecording() {
+    if (this.recorder) {
+      this._stopRecording();
+      this.showToast('录音已停止，文件见下方「通话录音」', 3000);
+    } else {
+      this.recordStopped = false;
+      this._startRecording();
+    }
+  }
+
+  /** 录音按钮文案、状态样式与"录音中"计时徽标 */
+  _renderRecordBtn() {
+    const recording = Boolean(this.recorder);
+    this.dom.recordBtn.textContent = recording ? '停止录音' : '开始录音';
+    this.dom.recordBtn.classList.toggle('recording', recording);
+    this.dom.recBadge.classList.toggle('hidden', !recording);
+  }
+
+  /** 每秒刷新录音计时 */
+  _tickRecordUI() {
+    if (!this.recorder || !this.recordStartAt) return;
+    const seconds = Math.floor((Date.now() - this.recordStartAt) / 1000);
+    this.dom.recTime.textContent =
+      `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  /** 录音结束：生成 blob 与下载项，列表持久保留供回听/下载 */
+  _saveRecording() {
+    if (!this.recordChunks.length) return;
+    const mime = this.recordChunks[0].type || 'audio/webm';
+    const ext = mime.includes('mp4') ? 'm4a' : 'webm';
+    const blob = new Blob(this.recordChunks, { type: mime });
+    this.recordChunks = [];
+    const seconds = this.recordStartAt
+      ? Math.max(1, Math.round((Date.now() - this.recordStartAt) / 1000))
+      : 0;
+    const duration = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    const url = URL.createObjectURL(blob);
+    const sizeMb = (blob.size / 1024 / 1024).toFixed(2);
+
+    const item = document.createElement('div');
+    item.className = 'record-item';
+    const info = document.createElement('div');
+    info.className = 'record-info';
+    const name = document.createElement('div');
+    name.className = 'record-name';
+    name.textContent = `通话录音 ${new Date().toLocaleString('zh-CN', { hour12: false })}（${duration}）`;
+    const meta = document.createElement('div');
+    meta.className = 'record-meta';
+    meta.textContent = `${sizeMb} MB · ${mime.split(';')[0]} · 对方：${this.recordPeerId ?? '未知'}`;
+    info.append(name, meta);
+    const download = document.createElement('a');
+    download.className = 'btn btn-ghost';
+    download.href = url;
+    download.download = `通话录音-${this.recordPeerId ?? '未知'}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.${ext}`;
+    download.textContent = '下载';
+    item.append(info, download);
+    this.dom.recordings.prepend(item);
+    this.dom.recordCard.classList.remove('hidden');
+    this.recordStartAt = null;
+    this._renderRecordBtn();
+    this.showToast('录音已保存，可在「通话录音」中回听或下载', 3500);
+  }
+
   // ---------------- UI ----------------
 
   _bindUI() {
@@ -686,6 +1109,8 @@ class VoiceClient {
     this.dom.acceptBtn.addEventListener('click', () => {
       if (this.state !== 'incoming') return;
       this._unlockAudio();
+      // 接听后立刻申请屏幕常亮：协商窗口（接听→接通）是手机锁屏冻死通话的高危期
+      this._acquireWakeLock();
       // 本端麦克风不可用时，明确拒接并把真实原因告知发起方，
       // 避免对方只看到一句莫名其妙的"对方已挂断"
       if (!this.mediaOk) {
@@ -729,6 +1154,22 @@ class VoiceClient {
       this.onlyAwake = this.dom.onlyAwake.checked;
       this.renderPeers();
     });
+    // 视频开关：立即记住为默认值，下次通话生效（通话中不改当前协商）
+    this.dom.videoToggle.addEventListener('change', () => {
+      try {
+        localStorage.setItem('voice-call-video-default', this.dom.videoToggle.checked ? '1' : '0');
+      } catch { /* 忽略 */ }
+    });
+    // 自动录音默认值
+    this.dom.recordDefault.addEventListener('change', () => {
+      try {
+        localStorage.setItem('voice-call-record-default', this.dom.recordDefault.checked ? '1' : '0');
+      } catch { /* 忽略 */ }
+    });
+    // 通话中手动开始/停止录音
+    this.dom.recordBtn.addEventListener('click', () => this._toggleRecording());
+    // 通话中开关摄像头（只停用轨道采集，不重新协商）
+    this.dom.camBtn.addEventListener('click', () => this._toggleCamera());
   }
 
   _startCall() {
@@ -752,9 +1193,19 @@ class VoiceClient {
       this._checkMediaSupport();
       return;
     }
+    // 记住视频开关作为下次通话默认值；本次通话是否带视频随信令发给服务端
+    const wantVideo = this.dom.videoToggle.checked;
+    try {
+      localStorage.setItem('voice-call-video-default', wantVideo ? '1' : '0');
+    } catch {
+      // 忽略
+    }
+    this.wantVideo = wantVideo;
     this.peerId = to;
-    this.send({ type: 'call', to });
+    this.send({ type: 'call', to, video: wantVideo });
     this.setStatus('calling', to);
+    // 发起方也申请屏幕常亮，等待接听期间避免手机锁屏
+    this._acquireWakeLock();
   }
 
   _startRingTimeout() {
@@ -785,6 +1236,9 @@ class VoiceClient {
     this.dom.hangupBtn.textContent = state === 'connected' ? '挂断' : '取消呼叫';
     this.dom.muteBtn.classList.toggle('hidden', state !== 'connected');
     this.dom.muteBtn.disabled = state !== 'connected';
+    this.dom.recordBtn.classList.toggle('hidden', state !== 'connected');
+    this.dom.recordBtn.disabled = state !== 'connected';
+    this.dom.camBtn.classList.toggle('hidden', !(state === 'connected' && this.videoAvailable));
     this.dom.targetInput.disabled = state !== 'idle';
     // 麦克风不可用时禁用呼叫入口，避免用户点出一次"接听即挂断"的假通话
     this.dom.callBtn.disabled = state !== 'idle' || !this.mediaOk;

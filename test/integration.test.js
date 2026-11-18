@@ -123,7 +123,7 @@ test('真实 WebSocket 服务：端到端信令交换与忙线处理', async () 
 
     a.send({ type: 'call', to: idB });
     assert.deepEqual(await a.wait('calling'), { type: 'calling', to: idB, targetAwake: true });
-    assert.deepEqual(await b.wait('incoming'), { type: 'incoming', from: idA });
+    assert.deepEqual(await b.wait('incoming'), { type: 'incoming', from: idA, video: false });
 
     c.send({ type: 'call', to: idB });
     assert.deepEqual(await c.wait('busy'), { type: 'busy', from: idB });

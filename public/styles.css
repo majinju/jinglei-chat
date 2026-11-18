@@ -60,6 +60,65 @@ body {
 }
 .call-form input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,110,247,.14); }
 
+/* 视频通话 / 自动录音开关 */
+.call-options {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  margin-top: 12px; padding: 10px 12px;
+  background: #f7f9fe; border: 1px solid var(--line); border-radius: 10px;
+}
+.call-options .toggle { margin-left: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.opt-note { font-size: 11px; color: var(--muted); }
+
+/* 视频画面区：远端大画面 + 本地小窗画中画 */
+.video-panel {
+  position: relative; margin-top: 14px; border-radius: 12px; overflow: hidden;
+  background: #10162b; border: 1px solid var(--line); aspect-ratio: 16 / 9;
+}
+.remote-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.local-video {
+  position: absolute; right: 10px; bottom: 10px; width: 28%; max-width: 180px;
+  aspect-ratio: 4 / 3; border-radius: 8px; object-fit: cover; display: block;
+  border: 2px solid rgba(255,255,255,.85); box-shadow: 0 6px 18px rgba(0,0,0,.35);
+}
+.local-video.cam-off { opacity: .35; filter: grayscale(1); }
+
+/* 来电弹窗里的"视频通话"徽标 */
+.video-badge {
+  display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px;
+  background: #e4ecff; color: var(--primary); font-size: 11px; font-weight: 700; vertical-align: 1px;
+}
+
+/* 通话录音列表 */
+.recordings { display: flex; flex-direction: column; gap: 10px; }
+.record-item {
+  display: flex; align-items: center; gap: 12px;
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fafbfe;
+}
+.record-info { flex: 1; min-width: 0; }
+.record-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-meta { margin-top: 2px; font-size: 11px; color: var(--muted); }
+.record-item .btn { flex-shrink: 0; text-decoration: none; }
+.record-item audio { width: 100%; margin-top: 6px; }
+
+/* 录音中的按钮状态 */
+.btn.recording { background: var(--danger); color: #fff; }
+
+/* "录音中"红色计时徽标（状态卡顶部） */
+.rec-badge {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: 2px;
+  padding: 3px 10px; border-radius: 999px;
+  background: #fdeaea; color: #c53d3c; font-size: 12px; font-weight: 700;
+}
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+
+/* 视频画面未到达时的占位提示 */
+.video-waiting {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 0 16px; text-align: center;
+  background: rgba(16, 22, 43, .45); color: #b9c3de; font-size: 13px; line-height: 1.6;
+}
+.video-waiting.hidden { display: none; }
+
 .btn {
   border: 0; border-radius: 10px; padding: 11px 18px; font-size: 14px; font-weight: 600;
   cursor: pointer; white-space: nowrap; transition: transform .1s, filter .15s, background .15s;

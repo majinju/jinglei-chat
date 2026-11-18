@@ -44,6 +44,11 @@
                  placeholder="输入对方 6 位编号" autocomplete="off" aria-label="对方编号">
           <button id="callBtn" class="btn btn-primary" type="submit">呼叫</button>
         </form>
+        <div class="call-options">
+          <label class="toggle"><input type="checkbox" id="videoToggle"> 视频通话</label>
+          <label class="toggle"><input type="checkbox" id="recordDefault"> 接通自动录音</label>
+          <span class="opt-note">开关会被记住作为默认值；录音按钮在接通后的状态卡里，录音文件保存在下方「通话录音」卡片</span>
+        </div>
         <p id="formHint" class="hint">首次通话需允许浏览器使用麦克风。</p>
         <div class="peers">
           <div class="peers-head">在线终端 <span id="peerCount" class="count">0</span>
@@ -57,22 +62,35 @@
         <div class="status-top">
           <span id="statusDot" class="pulse"></span>
           <span id="statusText">正在呼叫…</span>
+          <span id="recBadge" class="rec-badge hidden"><span class="rec-dot"></span>录音中 <span id="recTime">00:00</span></span>
           <span id="timer" class="timer"></span>
         </div>
         <div id="statusPeer" class="status-peer"></div>
+        <div id="videoPanel" class="video-panel hidden">
+          <video id="remoteVideo" class="remote-video" autoplay playsinline muted></video>
+          <div id="videoWaiting" class="video-waiting hidden">等待对方画面…（对方未开启摄像头或尚未接通）</div>
+          <video id="localVideo" class="local-video" autoplay playsinline muted></video>
+        </div>
         <div id="bgHint" class="bg-hint hidden">页面在后台：通话连接仍在保持，但移动端系统通常会暂停麦克风采集</div>
         <div class="actions">
           <button id="muteBtn" class="btn btn-secondary hidden" type="button">静音</button>
+          <button id="recordBtn" class="btn btn-secondary hidden" type="button">开始录音</button>
+          <button id="camBtn" class="btn btn-secondary hidden" type="button">关闭摄像头</button>
           <button id="resetBtn" class="btn btn-secondary" type="button">重置连接</button>
           <button id="hangupBtn" class="btn btn-danger" type="button">挂断</button>
         </div>
+      </section>
+
+      <section id="recordCard" class="card status-card hidden">
+        <div class="card-title">通话录音</div>
+        <div id="recordings" class="recordings"></div>
       </section>
     </main>
 
     <div id="incoming" class="modal hidden" role="dialog" aria-modal="true" aria-label="来电">
       <div class="modal-box">
         <div class="ring-icon" aria-hidden="true"><span></span></div>
-        <div class="modal-title">来电呼叫</div>
+        <div class="modal-title">来电呼叫<span id="incomingBadge" class="video-badge hidden">视频通话</span></div>
         <div id="incomingFrom" class="modal-number">------</div>
         <div class="modal-actions">
           <button id="rejectBtn" class="btn btn-danger" type="button">拒绝</button>

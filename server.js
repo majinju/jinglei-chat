@@ -101,7 +101,8 @@ function serveStatic(req, res) {
 /** 组装下发浏览器的 ICE 服务器配置（支持 TURN 穿透） */
 function buildIceServers() {
   const servers = [];
-  const stun = process.env.STUN_URL || 'stun:stun.l.google.com:19302';
+  // 国内可达的 STUN 放前面（Google STUN 在部分网络不可达），多个地址用逗号分隔
+  const stun = process.env.STUN_URL || 'stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302';
   if (stun) servers.push({ urls: stun.split(',').map((s) => s.trim()) });
   if (process.env.TURN_URL) {
     const turn = { urls: process.env.TURN_URL.split(',').map((s) => s.trim()) };

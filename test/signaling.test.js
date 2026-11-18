@@ -147,7 +147,7 @@ test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () 
 
   hub.handle(caller, JSON.stringify({ type: 'call', to: calleeId }));
   assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, targetAwake: true });
-  assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId });
+  assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId, video: false });
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
 
@@ -356,4 +356,18 @@ test('麦克风暂停/恢复状态会转发给通话对端', () => {
   const before = b.messages.length;
   hub.handle(a, JSON.stringify({ type: 'mic-paused' }));
   assert.equal(b.messages.length, before, '挂断后不应再转发麦克风状态');
+});
+
+test('视频通话标志随呼叫信令转发给被叫方', () => {
+  const { hub, sockets, ids } = setup(2);
+  const [a, b] = sockets;
+  const [idA, idB] = ids;
+
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB, video: true }));
+  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, video: true });
+
+  // 挂断后再次发起纯语音呼叫，video 必须为 false 而不是残留 true
+  hub.handle(b, JSON.stringify({ type: 'reject', to: idA }));
+  hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
+  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, video: false });
 });
