@@ -63,6 +63,8 @@ async function newPage(opts = {}) {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(DEPLOY_URL, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+  // 1:1 通话类用例先切到「语音通话」tab
+  await page.locator('#tabCall').click();
   return { context, page, errors };
 }
 
@@ -183,6 +185,7 @@ browserTest('⑤ 多人会议 Mesh：三人加入同一会议 → 两两建连 �
       const page = await context.newPage();
       await page.goto(DEPLOY_URL);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+      await page.locator('#tabMeeting').click();
       await page.locator('#meetRoomInput').fill('DEPLMESH');
       await page.locator('#meetName').fill(`成员${i + 1}`);
       await page.locator('#meetMode').selectOption('mesh');
@@ -214,6 +217,7 @@ browserTest('⑥ 多人会议 SFU：三人加入 → mediasoup producer/consumer
       const page = await context.newPage();
       await page.goto(DEPLOY_URL);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+      await page.locator('#tabMeeting').click();
       await page.locator('#meetRoomInput').fill('DEPLSFU');
       await page.locator('#meetName').fill(`S${i + 1}`);
       await page.locator('#meetMode').selectOption('sfu');
@@ -247,6 +251,7 @@ browserTest('⑦ 多人白板：A 画笔迹 → B 实时同步 → 清空广播'
     for (const page of [a, b]) {
       await page.goto(DEPLOY_URL);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+      await page.locator('#tabMeeting').click();
       await page.locator('#meetRoomInput').fill('DEPLBOARD');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 20000 });
@@ -278,6 +283,7 @@ browserTest('⑧ 会议文件传输：A 发送 → B 接收确认 → 落地内�
     for (const page of [a, b]) {
       await page.goto(DEPLOY_URL);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+      await page.locator('#tabMeeting').click();
       await page.locator('#meetRoomInput').fill('DEPLFILE');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 20000 });
@@ -311,6 +317,7 @@ browserTest('⑨ 桌面共享：加入会议后点击共享 → 共享轨道生�
     const page = await context.newPage();
     await page.goto(DEPLOY_URL);
     await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+    await page.locator('#tabMeeting').click();
     await page.locator('#meetRoomInput').fill('DEPLSHARE');
     await page.locator('#meetJoinBtn').click();
     await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 20000 });
@@ -339,6 +346,7 @@ browserTest('⑩ 悬浮窗：点击后出现 PiP 或降级小窗', { timeout: 40
     const page = await context.newPage();
     await page.goto(DEPLOY_URL);
     await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 15000 });
+    await page.locator('#tabMeeting').click();
     await page.locator('#meetRoomInput').fill('DEPLPIP');
     await page.locator('#meetJoinBtn').click();
     await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 20000 });

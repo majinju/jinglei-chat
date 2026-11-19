@@ -39,6 +39,32 @@ body {
 
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 
+/* 顶部功能切换 tab：语音通话 / 多人会议（参考腾讯会议简洁蓝白风格） */
+.id-card { grid-column: 1 / -1; }
+.main-tabs {
+  grid-column: 1 / -1;
+  display: flex; align-items: flex-end; gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.main-tab {
+  position: relative; appearance: none; border: 0;
+  padding: 11px 24px; font-size: 15px; font-weight: 600;
+  color: var(--muted); background: transparent;
+  border-radius: 10px 10px 0 0; cursor: pointer;
+  transition: color .15s, background .15s;
+}
+.main-tab:hover { color: var(--primary); background: rgba(79,110,247,.06); }
+.main-tab.active { color: var(--primary); background: rgba(79,110,247,.09); }
+.main-tab.active::after {
+  content: ''; position: absolute; left: 18px; right: 18px; bottom: -1px;
+  height: 3px; border-radius: 3px 3px 0 0; background: var(--primary);
+}
+.main-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+.tab-panel {
+  grid-column: 1 / -1; width: 100%; min-width: 0;
+  display: flex; flex-direction: column; gap: 18px;
+}
+
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: 18px;
   padding: 24px; box-shadow: var(--shadow);
@@ -97,6 +123,8 @@ body {
 .stage-room { font-weight: 700; letter-spacing: 1px; }
 .stage-mode { font-size: 11px; color: var(--primary); background: rgba(79,110,247,.1); padding: 3px 8px; border-radius: 12px; }
 .meet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; min-height: 160px; }
+/* 会议中让视频网格成为主视觉区域，占满面板宽度 */
+.meet-stage:not(.hidden) .meet-grid { min-height: 220px; }
 .meet-tile { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #1c2030; display: flex; align-items: center; justify-content: center; }
 .meet-tile video { width: 100%; height: 100%; object-fit: cover; }
 .meet-tile .tile-name { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 10px; }
@@ -288,4 +316,7 @@ body {
   .grid { grid-template-columns: 1fr; }
   .my-id { font-size: 34px; }
   .call-form { flex-direction: column; }
+  .main-tabs { gap: 2px; }
+  .main-tab { flex: 1; padding: 11px 6px; font-size: 14px; }
+  .main-tab.active::after { left: 12px; right: 12px; }
 }

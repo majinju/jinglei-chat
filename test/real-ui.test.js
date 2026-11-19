@@ -75,6 +75,8 @@ function randomRoom(prefix) {
 
 /** 通过真实 UI 加入会议 */
 async function joinMeeting(page, room, { video = false, mode = 'mesh' } = {}) {
+  // 入会前先切到「多人会议」tab，会议表单才可见
+  await page.locator('#tabMeeting').click();
   await page.locator('#meetRoomInput').fill(room);
   await page.locator('#meetMode').selectOption(mode);
   if (video) await page.locator('#meetVideo').check();

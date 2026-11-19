@@ -62,6 +62,8 @@ async function newPage() {
   const page = await context.newPage();
   await page.goto(baseUrl);
   await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+  // 通话类测试：先切到「语音通话」tab，拨号卡与状态卡才可见
+  await page.locator('#tabCall').click();
   return { context, page };
 }
 
@@ -418,6 +420,7 @@ browserTest('非安全上下文（http + 局域网 IP）：页面不崩溃、明
   try {
     await page.goto(lanUrl);
     await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+    await page.locator('#tabCall').click();
     await peerPage.goto(`http://127.0.0.1:${lanPort}`);
     await peerPage.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
 
@@ -472,6 +475,7 @@ browserTest('对方麦克风不可用：接听方明确拒接，发起方看到�
     await noMicPage.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
     await peerPage.goto(`http://127.0.0.1:${lanApp.server.address().port}`);
     await peerPage.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+    await peerPage.locator('#tabCall').click();
 
     const noMicId = await noMicPage.locator('#myId').textContent();
 
@@ -558,6 +562,7 @@ browserTest('真实切标签页（窗口在后台）：通话保持不断，双�
     await tabB.goto(baseUrl);
     await tabA.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
     await tabB.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+    await tabA.locator('#tabCall').click();
 
     const idA = await tabA.locator('#myId').textContent();
     const idB = await tabB.locator('#myId').textContent();
@@ -624,6 +629,7 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
       const page = await context.newPage();
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      await page.locator('#tabMeeting').click();
       pages.push(page);
     }
 
@@ -686,6 +692,7 @@ test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 
     for (const page of [a, b]) {
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      await page.locator('#tabMeeting').click();
       await page.locator('#meetRoomInput').fill('WBOARD');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
@@ -721,6 +728,7 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
     for (const page of [a, b]) {
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      await page.locator('#tabMeeting').click();
       await page.locator('#meetRoomInput').fill('FTROOM');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });

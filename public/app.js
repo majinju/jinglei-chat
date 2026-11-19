@@ -123,6 +123,11 @@ class VoiceClient {
       fileTarget: document.getElementById('fileTarget'),
       fileList: document.getElementById('fileList'),
       fileIncoming: document.getElementById('fileIncoming'),
+      // 功能切换 tab
+      tabCall: document.getElementById('tabCall'),
+      tabMeeting: document.getElementById('tabMeeting'),
+      panelCall: document.getElementById('panelCall'),
+      panelMeeting: document.getElementById('panelMeeting'),
     };
 
     this.ws = null;
@@ -184,6 +189,8 @@ class VoiceClient {
     /** @type {MeetingSession|null} 会议会话（与 1:1 通话互斥） */
     this.meeting = null;
     this.meetingActive = false;
+    /** 当前显示的顶部功能 tab：'call' | 'meeting' */
+    this.activeTab = 'meeting';
     /** 当前正在共享屏幕的成员编号（自己或对方），null 表示无人共享 */
     this.sharerId = null;
 
@@ -413,6 +420,8 @@ class VoiceClient {
 
       case 'incoming':
         this.peerId = msg.from;
+        // 来电时自动切到通话 tab，让状态卡/接听入口可见（不影响任何进行中的会议）
+        this._switchTab('call');
         // 对端是否发起的是视频通话：来电弹窗给出标识，接听即视为同意开启视频
         this.wantVideo = Boolean(msg.video);
         this.dom.incomingBadge.classList.toggle('hidden', !this.wantVideo);
@@ -1187,6 +1196,22 @@ class VoiceClient {
 
   // ---------------- UI ----------------
 
+  /**
+   * 切换顶部功能 tab。只控制面板显示，绝不调用 endCall/leaveMeeting，
+   * 因此不会中断进行中的 1:1 通话或多人会议。
+   * @param {'call'|'meeting'} name
+   */
+  _switchTab(name) {
+    const isCall = name === 'call';
+    this.activeTab = isCall ? 'call' : 'meeting';
+    this.dom.tabCall.classList.toggle('active', isCall);
+    this.dom.tabMeeting.classList.toggle('active', !isCall);
+    this.dom.tabCall.setAttribute('aria-selected', String(isCall));
+    this.dom.tabMeeting.setAttribute('aria-selected', String(!isCall));
+    this.dom.panelCall.classList.toggle('hidden', !isCall);
+    this.dom.panelMeeting.classList.toggle('hidden', isCall);
+  }
+
   // ---------------- 多人会议 ----------------
 
   _ensureMeeting(mode = 'mesh') {
@@ -1236,6 +1261,8 @@ class VoiceClient {
       this.meetingActive = false;
       return;
     }
+    // 入会成功后确保在会议 tab，会议舞台可见
+    this._switchTab('meeting');
     this.dom.meetJoinBtn.disabled = true;
     this.dom.meetLeaveBtn.classList.remove('hidden');
     this.dom.meetStage.classList.remove('hidden');
@@ -1701,9 +1728,16 @@ class VoiceClient {
   }
 
   _bindUI() {
+    // 顶部功能 tab：切到呼叫页，让拨号卡与状态卡可见
+    this.dom.tabCall.addEventListener('click', () => this._switchTab('call'));
+    this.dom.tabMeeting.addEventListener('click', () => this._switchTab('meeting'));
+    this._switchTab('meeting'); // 初始化默认 tab（多人会议）
+
     this.dom.copyBtn.addEventListener('click', () => this._copyId());
     this.dom.callForm.addEventListener('submit', (event) => {
       event.preventDefault();
+      // 发起 1:1 呼叫时自动切到通话 tab
+      this._switchTab('call');
       this._unlockAudio();
       this._startCall();
     });

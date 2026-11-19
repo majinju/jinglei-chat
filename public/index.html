@@ -41,6 +41,12 @@
         <p class="hint">把编号告诉对方，对方就能呼叫你。每个打开页面的访问方都会自动获得一个唯一编号。</p>
       </section>
 
+      <div class="main-tabs" role="tablist">
+        <button id="tabCall" class="main-tab" role="tab" data-tab="call" type="button" aria-selected="false">语音通话</button>
+        <button id="tabMeeting" class="main-tab active" role="tab" data-tab="meeting" type="button" aria-selected="true">多人会议</button>
+      </div>
+
+      <div id="panelMeeting" class="tab-panel">
       <section class="card meet-card">
         <div class="card-title">多人会议 <span class="title-tag">NEW</span></div>
         <form id="meetForm" class="call-form">
@@ -99,7 +105,9 @@
           <button id="meetLeaveBtn2" class="btn btn-danger" type="button">离开会议</button>
         </div>
       </section>
+      </div><!-- /#panelMeeting -->
 
+      <div id="panelCall" class="tab-panel hidden">
       <section class="card call-card">
         <div class="card-title">拨号呼叫</div>
         <form id="callForm" class="call-form">
@@ -148,6 +156,7 @@
         <div class="card-title">通话录音</div>
         <div id="recordings" class="recordings"></div>
       </section>
+      </div><!-- /#panelCall -->
     </main>
 
     <div id="incoming" class="modal hidden" role="dialog" aria-modal="true" aria-label="来电">

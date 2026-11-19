@@ -22,6 +22,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 2. **配置外置**：密钥、公网 IP、SMTP 凭据一律走环境变量，提供 `.env.example`，禁止硬编码。
 3. **安全**：文件名/用户输入的 HTML 属性输出必须 `escapeHtml`；网络入参（如文件 chunks）必须校验；密码用 bcrypt 哈希。
 4. **YAGNI/DRY**：只做被要求的，重复逻辑抽取但不过度抽象。
+5. **页面 tab 结构**：`main.grid` 中 `.id-card` 为两组功能共用；`#panelMeeting`（会议表单 + `#meetStage`）与 `#panelCall`（拨号卡 + `#statusCard` + `#recordCard`）由 `.main-tabs` 的 `#tabMeeting`/`#tabCall` 切换（默认会议 tab，由 `VoiceClient._switchTab()` 控制）。切 tab 只控制可见性，绝不中断通话/会议；自动化测试操作隐藏面板内元素前需先点对应 tab。
 
 ## 测试
 
