@@ -72,6 +72,14 @@ body {
 .card-title { font-size: 14px; font-weight: 700; color: var(--muted); margin-bottom: 14px; }
 
 .my-id-row { display: flex; align-items: center; gap: 12px; }
+/* P3+：账号卡——账号为主体，终端编号降为辅助行 */
+.my-account {
+  font-size: 22px; font-weight: 700; line-height: 1.3; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.my-id-sub { margin-top: 8px; }
+.my-id-sub .id-label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.my-id-sub .my-id { font-size: 20px; letter-spacing: 2px; }
 .my-id {
   font-family: "SFMono-Regular", Consolas, monospace; font-size: 42px; font-weight: 700;
   letter-spacing: 5px; line-height: 1; color: var(--primary);

@@ -201,10 +201,15 @@ function createChatUI({ send, getRoomId, escapeHtml, onFileMessage }) {
         <span class="contact-avatar">${esc((f.name || '?')[0])}</span>
         <span class="contact-name">${esc(f.name || '')}</span>
         <span class="contact-status" data-status-user="${f.id}"></span>
+        <button class="btn btn-sm" data-call-friend="${f.id}" title="语音呼叫">呼叫</button>
         <button class="btn btn-sm" data-dm="${f.id}" data-name="${esc(f.name || '')}">私聊</button>
       </div>`).join('') : '<div class="contact-section">暂无好友，搜索添加</div>';
     list.innerHTML = pendingHtml + friendsHtml;
     list.querySelectorAll('[data-dm]').forEach((b) => b.addEventListener('click', () => openDm(Number(b.dataset.dm), b.dataset.name)));
+    list.querySelectorAll('[data-call-friend]').forEach((b) => b.addEventListener('click', () => {
+      // 按账号呼叫：服务端解析好友在线终端后走标准 1:1 呼叫流程（calling/incoming）
+      send({ type: 'call-friend', userId: Number(b.dataset.callFriend), video: false });
+    }));
     list.querySelectorAll('[data-accept-friend]').forEach((b) => b.addEventListener('click', () => { send({ type: 'friend-accept', fromUserId: Number(b.dataset.acceptFriend) }); send({ type: 'friend-pending' }); }));
     list.querySelectorAll('[data-reject-friend]').forEach((b) => b.addEventListener('click', () => { send({ type: 'friend-reject', fromUserId: Number(b.dataset.rejectFriend) }); send({ type: 'friend-pending' }); }));
   }

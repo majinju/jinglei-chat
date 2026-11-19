@@ -434,13 +434,15 @@ class VoiceClient {
 
       case 'incoming':
         this.peerId = msg.from;
+        // P3+：来电方优先显示账号姓名（从好友列表解析），未知则回退终端编号
+        this.peerName = this._resolveUserName(msg.fromUserId) || null;
         // 来电时自动切到通话 tab，让状态卡/接听入口可见（不影响任何进行中的会议）
         this._switchTab('call');
         // 对端是否发起的是视频通话：来电弹窗给出标识，接听即视为同意开启视频
         this.wantVideo = Boolean(msg.video);
         this.dom.incomingBadge.classList.toggle('hidden', !this.wantVideo);
         this.setStatus('incoming', msg.from);
-        this.dom.incomingFrom.textContent = msg.from;
+        this.dom.incomingFrom.textContent = this.peerName ? `${this.peerName}（${msg.from}）` : msg.from;
         break;
 
       case 'accepted':
@@ -973,6 +975,7 @@ class VoiceClient {
     this.remoteStream = null;
     this.iceQueue = [];
     this.peerId = null;
+    this.peerName = null;
     this.muted = false;
     this.dom.muteBtn.textContent = '静音';
     // 视频状态复位
@@ -1258,7 +1261,7 @@ class VoiceClient {
     }
     const video = this.dom.meetVideo.checked;
     const mode = this.dom.meetMode.value;
-    const name = this.dom.meetName.value.trim() || this.id;
+    const name = this.dom.meetName.value.trim() || this.authUser?.name || this.id;
     const meeting = this._ensureMeeting(mode);
     meeting.iceServers = this.iceServers;
     // 必须先标记激活：SFU 的 join() 内部要等待 sfu-join 应答，
@@ -1953,13 +1956,30 @@ class VoiceClient {
     this.dom.badge.textContent = text;
   }
 
+  /**
+   * P3+：按 userId 解析账号姓名（优先好友列表；找不到返回 null 由调用方回退编号）。
+   * 仅用于显示，寻址仍走终端编号，不影响信令路由。
+   */
+  _resolveUserName(userId) {
+    if (!userId) return null;
+    const friends = this.chat?.state?.friends;
+    if (Array.isArray(friends)) {
+      const hit = friends.find((f) => f.id === userId);
+      if (hit?.name) return hit.name;
+    }
+    if (this.authUser?.id === userId) return this.authUser.name || null;
+    return null;
+  }
+
   setStatus(state, peerId = this.peerId) {
     this.state = state;
     const inCall = ['calling', 'connecting', 'connected'].includes(state);
     this.dom.statusCard.classList.toggle('hidden', !inCall);
     this.dom.incoming.classList.toggle('hidden', state !== 'incoming');
     this.dom.statusText.textContent = this._statusLabel(state);
-    this.dom.statusPeer.textContent = inCall && peerId ? `对方编号：${peerId}` : '';
+    this.dom.statusPeer.textContent = inCall && peerId
+      ? `对方：${this.peerName ? `${this.peerName}（${peerId}）` : `编号 ${peerId}`}`
+      : '';
     this.dom.hangupBtn.classList.toggle('hidden', !inCall);
     this.dom.hangupBtn.textContent = state === 'connected' ? '挂断' : '取消呼叫';
     this.dom.muteBtn.classList.toggle('hidden', state !== 'connected');
@@ -2073,6 +2093,17 @@ class VoiceClient {
     if (logoutBtn && auth) {
       logoutBtn.classList.remove('hidden');
       logoutBtn.addEventListener('click', () => auth.logout());
+    }
+    // 编号卡：账号为主体（姓名 + 账号），终端编号降为辅助信息
+    const myAccount = document.getElementById('myAccount');
+    if (myAccount) {
+      const account = user.phone || user.email || '';
+      myAccount.textContent = account ? `${user.name || '用户'}（${account}）` : (user.name || '用户');
+    }
+  } else {
+    // 开发模式（未开启鉴权）下没有账号信息，明确提示而不是留占位符
+    const myAccount = document.getElementById('myAccount');
+    if (myAccount) myAccount.textContent = '未登录（开发模式）';
     }
   }
 

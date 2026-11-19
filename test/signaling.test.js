@@ -147,7 +147,7 @@ test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () 
 
   hub.handle(caller, JSON.stringify({ type: 'call', to: calleeId }));
   assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, targetAwake: true });
-  assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId, video: false });
+  assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId, fromUserId: null, video: false });
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
 
@@ -364,12 +364,39 @@ test('视频通话标志随呼叫信令转发给被叫方', () => {
   const [idA, idB] = ids;
 
   hub.handle(a, JSON.stringify({ type: 'call', to: idB, video: true }));
-  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, video: true });
+  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, fromUserId: null, video: true });
 
   // 挂断后再次发起纯语音呼叫，video 必须为 false 而不是残留 true
   hub.handle(b, JSON.stringify({ type: 'reject', to: idA }));
   hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
-  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, video: false });
+  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, fromUserId: null, video: false });
+});
+
+test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程', () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const callee = new FakeSocket();
+  hub.attach(caller, { clientKey: 'pc-1', userId: 11 });
+  hub.attach(callee, { clientKey: 'phone-1', userId: 22 });
+  const calleeId = callee.last('welcome').id;
+
+  // 不在线的 userId → 报错而不是误路由
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 999 }));
+  assert.equal(caller.last('error')?.message, '对方不在线，稍后再试');
+
+  // 按账号呼叫 → 与 call 相同的状态机与 incoming（带 fromUserId 供前端显示姓名）
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, targetAwake: true });
+  assert.deepEqual(callee.last('incoming'), {
+    type: 'incoming', from: caller.last('welcome').id, fromUserId: 11, video: false,
+  });
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+  assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
+
+  // 呼叫自己 → 拒绝
+  hub.handle(callee, JSON.stringify({ type: 'reject', to: caller.last('welcome').id }));
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 11 }));
+  assert.equal(caller.last('error')?.message, '不能呼叫自己或空编号');
 });
 
 // ---------------- 多人会议房间 ----------------

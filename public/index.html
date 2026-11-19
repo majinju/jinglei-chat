@@ -42,12 +42,14 @@
 
     <main class="grid">
       <section class="card id-card">
-        <div class="card-title">你的编号</div>
-        <div class="my-id-row">
+        <div class="card-title">当前账号</div>
+        <div class="my-account" id="myAccount">------</div>
+        <div class="my-id-row my-id-sub">
+          <span class="id-label">终端编号</span>
           <div id="myId" class="my-id">------</div>
           <button id="copyBtn" class="btn btn-ghost" type="button">复制</button>
         </div>
-        <p class="hint">把编号告诉对方，对方就能呼叫你。每个打开页面的访问方都会自动获得一个唯一编号。</p>
+        <p class="hint">好友之间可在通讯录直接点「呼叫」；终端编号用于跨账号呼叫与调试，每个打开页面的终端独立分配。</p>
       </section>
 
       <div class="main-tabs" role="tablist">
@@ -71,7 +73,7 @@
               <option value="sfu">SFU 中转（多人）</option>
             </select>
           </label>
-          <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="可选"></label>
+          <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="默认账号姓名"></label>
         </div>
         <p id="meetHint" class="hint">不同设备输入相同会议号即可进入同一会议；会议号 4~16 位字母数字。</p>
       </section>
