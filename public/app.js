@@ -132,6 +132,7 @@ class VoiceClient {
       contactsPanel: document.getElementById('contactsPanel'),
       chatWindow: document.getElementById('chatWindow'),
       chatEmpty: document.getElementById('chatEmpty'),
+      contactsEmpty: document.getElementById('contactsEmpty'),
     };
 
     this.ws = null;
@@ -1224,6 +1225,8 @@ class VoiceClient {
       this.dom.meetEmpty.classList.add('hidden');
     }
     this.dom.contactsPanel.classList.toggle('hidden', !(isContacts && this._addFriendOpen));
+    // 通讯录不占用主区域内容，给一块说明空态，避免大屏右侧大片留白
+    this.dom.contactsEmpty?.classList.toggle('hidden', !isContacts);
     this._syncMobileMain();
   }
 

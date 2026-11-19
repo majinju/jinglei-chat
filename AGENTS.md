@@ -37,7 +37,8 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 
 - 本地全量：`npm test`（49 项，串行）—— 仅开发自测，**不是验收**
 - 真实 UI：`npm run test:real-ui`（需本机 Chrome，走 locator 点击 + 截图 + 文件落地）—— 仅本机真机自测
-- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（P6b 界面/设置/主题/搜索 24 项）—— **阶段通过以这里的真机结果为准**
+- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（界面/设置/主题/搜索 24 项）+ `npm run test:p6c`（好友申请双向/提示条可读/移动端会议/资料只读 24 项）—— **阶段通过以这里的真机结果为准**
+  - 本地等价自检：`npm run test:p6c:local`（独立内存库 + 真实浏览器，18 项，不污染开发数据）
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
 
 ## 本地启动
