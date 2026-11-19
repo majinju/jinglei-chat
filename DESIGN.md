@@ -65,19 +65,34 @@
   - 结论：公网 SFU 视频链路已打通。
 - **Mesh 说明**：Mesh 是浏览器间 P2P，跨公网仍需 TURN 打洞。本期公网主用 **SFU 模式**，Mesh 保留给局域网演示（或后续补 TURN）。
 
-### 2.2 文件传输失效 —— ✅ P0 已修复
-- **根因**：选文件立即发 `ft-offer`，但发送要等接收方回 `ft-accept` 才开始；"接收"按钮藏在默认 `hidden` 的 `filePanel` 里，对端看不到 → 进度永远 0。
-- **修复**：改为两步交互（选择 → 待发送行 → 点"发送"确认）；接收方常驻接收卡片（`data-accept`）；新增 `pending` Map + `prepareFile`/`sendPending`；加固离会清理、防重复 accept、入参校验、XSS 转义。
-- **验证**：RED 测试精确抓到缺陷 → GREEN 后 3/3 真实 UI 测试通过（含下载文件落地内容一致校验）。
+### 2.2 文件传输失效 —— ✅ P0 已修复（两轮）
+- **根因一（交互层）**：选文件立即发 `ft-offer`，但发送要等接收方回 `ft-accept` 才开始；"接收"按钮藏在默认 `hidden` 的 `filePanel` 里，对端看不到 → 进度永远 0。
+- **根因二（信令层，第二轮真机发现）**：SFU 模式下 `SfuClientSession.onMessage` 对非 `sfu-*` 的 room-signal（含 `ft-*`/`wb-*`）返回 `false`，而 `app.js.onMessage` switch 原本**没有** `case 'room-signal'`，导致协作信令被彻底丢弃。Mesh 模式正常（其 `onMessage` 正确处理并返回 true），所以旧测试全用 mesh 模式 → **假绿**。
+- **修复**：
+  - 交互：两步发送（待发送 → 点"发送"）+ 常驻接收卡片 + 离会清理/防重入/入参校验/XSS 转义；
+  - 信令：`app.js.onMessage` 新增 `case 'room-signal'` 兜底分发 wb-/ft-/share-*（SFU 落入，Mesh 已消费不重复）；
+  - 纵深加固（评审后）：共享者异常离会清理、getScreenStream 按共享者过滤、onended 单次 stop、Mesh ontrack 替换旧视频轨。
+- **验证**：`test/tmp-sfu-collab-repro.js`（RED）先复现 SFU 下白板 strokes=0、文件对端无反应；修复后 GREEN（strokes=1、文件落地一致）；`test/sfu-e2e.test.js` 新增 2 项共享 E2E。
 
-### 2.3 白板可见性 —— ⚠️ 待 UX 改进
-- 产品逻辑正常（滚动到可见后 pointer 生效、strokes 正确）。
-- 风险：白板区在长页面下方，真机小屏可能需滚动才可见。
-- 改进：打开白板时自动 `scrollIntoView`。列入 P4。
+### 2.3 桌面共享对端不可见 —— ✅ P0 已修复
+- **根因**：共享开始时未广播任何信令；`_renderMeeting` 只在 `this.sharing && screenStream` 时渲染共享 tile（仅共享者自己）。对端不知道谁在共享、无独立共享画面。SFU 还叠加一个 bug：客户端把 `source` 放在 `appData`，服务端 `lib/sfu.js:141` 读顶层 `data.source`，导致屏幕 producer 被标成 `camera`。
+- **修复**：新增 `share-start`/`share-stop` room-signal 广播；`_onShareSignal` 幂等统一入口（onMessage + _onMeetingEvent 双入口）；`_renderMeeting` 按 `sharerId` 渲染共享主画面（自己用 screenStream、SFU 用 screen consumer、Mesh 用共享者 peer stream）；`sfu-produce` 把 `source` 提到顶层；共享者 off-ended/离会均补广播。
+- **验证**：E2E 证据——B 端收到 `[{"kind":"share-start","sharerId":A.id}]` 并渲染 `.tile-share[data-sharer=A.id]`，视频轨 id === screen consumer 轨（非摄像头）。
 
-### 2.4 测试假绿 —— ✅ 已修正方法论
-- 旧测试用 `--use-fake-device` 只验证"连接建立"，直调 `files.sendFile()` / 读 `board.strokes`，绕过真人点击；headless 下 `videoWidth>0` ≠ 屏幕有画面。
-- 新测试体系（`test/real-ui.test.js`、`test/public-udp-verify.js`）：一律 `page.locator().click()` 真实点击 + 截图/像素/下载文件落地校验；公网专项直连 `https://example.com:2006`。
+### 2.4 Mesh 公网不通 —— ⚠️ 网络限制，非代码 bug
+- 本地同机验证：Mesh 两端 P2P `connected`、远端视频像素 45~100、白板同步正常 → **代码无问题**。
+- 公网跨设备 Mesh 依赖浏览器间 P2P 打洞，当前链路无 TURN 服务器，跨公网 NAT 通常失败。
+- **结论**：公网主用 **SFU**（媒体走 UDP 40000-40015 已验证），Mesh 仅局域网/同机演示。UI 与文档已标注。
+
+### 2.5 测试假绿 —— ✅ 已修正方法论
+- 旧测试假绿有三层：① 假设备 + 直调内部 API + 只查状态字段；② headless 下 `videoWidth>0` ≠ 屏幕有画面；③ **全部测试用 mesh 模式**，掩盖了 SFU 模式协作信令丢失。
+- 新测试体系：`test/real-ui.test.js`（真实点击 + 像素 + 文件落地）、`test/public-udp-verify.js`（有头 Chrome + ICE 候选）、`test/sfu-e2e.test.js`（SFU/Mesh 双模式协作）。
+- **铁律**：任何功能至少在 SFU 模式（公网主用）下走一遍真实 UI 路径，不能只测 mesh。
+
+### 2.6 布局改造（腾讯会议风格） —— ✅ P0 已做
+- 用户诉求：通话与会议功能独立，顶部 tab 切换。
+- 实现：`.main-tabs`（#tabCall/#tabMeeting）+ `#panelCall`/`#panelMeeting` 两个面板；编号卡片共用；呼叫/来电自动切 call tab、加入会议确保 meeting tab；切换 tab 不中断进行中的通话/会议（已验证 meetingActive/joined 保持 true）。
+- 所有 DOM id 未改，测试仅加"切 tab"准备步骤，业务断言不变。
 
 ---
 
@@ -299,7 +314,7 @@ DATA_DIR=/data
 
 | 阶段 | 内容 | 验收 | 状态 |
 |---|---|---|---|
-| **P0** | 真实 UI 测试体系 + 文件传输交互修复 + 公网 UDP 配置 + AGENTS.md | 公网视频非黑屏（ICE+像素证据）、文件传输真实点击链路通过 | ✅ 已完成（提交 `7b1c941`） |
+| **P0** | 真实 UI 测试体系 + 文件传输交互修复 + 公网 UDP 配置 + SFU 协作信令修复 + 共享屏幕端到端 + 通话/会议 tab 布局 + AGENTS.md | 公网 SFU 视频非黑屏（ICE+像素证据）；SFU 下白板/文件/共享真实点击链路通过；两种模式 tab 切换不中断 | ✅ 已完成（提交 `9a688df`，49/49 测试） |
 | **P1** | 基础工程：`config.js`/`db.js` 模块化 + SQLite 迁移 + `.env.example` | 单测通过、种子账号可建 | 待确认后开始 |
 | **P2** | 权限系统：注册/登录/邮箱验证码/token + 前端登录页 | 真实邮件流程端到端通过、未登录被拦截 | 待确认后开始 |
 | **P3** | 聊天系统：群聊窗口 + 文字/表情/图片 + 文件整合 + 历史持久化 | 多人实时 + 刷新历史端到端通过 | 待确认后开始 |
@@ -328,8 +343,10 @@ DATA_DIR=/data
 2. **权限流程**：预置账号（手机 `13800000000` / 邮箱 `admin@example.com`）；姓名默认"管理员"是否可？密码由系统生成强密码并告知一次是否同意？
 3. **SMTP**：确认由你在服务器 `.env` 填授权码（我不接触明文）；邮箱服务商是？（QQ/163/企业邮箱，决定模板默认值）
 4. **聊天范围**：会议内群聊 + 文字/表情/图片/文件整合 + SQLite 历史持久化，是否同意？是否需要一对一私聊（当前设计**不含**，属后续）？
-5. **公网策略**：公网主用 SFU（已验证可用）、Mesh 仅局域网演示，是否接受？
+5. **公网策略**：公网主用 SFU（视频/协作均已真机验证）、Mesh 因无 TURN 仅局域网演示 —— 该判断基于实测证据，是否认可？
 6. **阶段顺序**：P1 基础工程 → P2 权限 → P3 聊天 → P4 前端重构 → P5 部署，是否同意？
 7. **演示模式开关**：开发/自测期是否需要"页面显示验证码"的开关（便于无 SMTP 时验证流程）？
+
+> **本轮范围声明**：按用户要求，当前只进行 P0（含本次真机问题修复 + tab 布局 + 文档完善）。P1-P5 严格冻结，须用户明确确认后才启动，不在本轮实施。
 
 > 请回复"确认"或列出需调整项。确认后我按阶段逐个写实施计划并开工。
