@@ -211,6 +211,16 @@ class VoiceClient {
       });
     }
 
+    // P3：聊天与关系 UI（门面不变，挂在 this.chat）
+    if (window.createChatUI) {
+      this.chat = window.createChatUI({
+        send: (msg) => this.send(msg),
+        getRoomId: () => this.meeting?.roomId || null,
+        escapeHtml,
+      });
+      this.chat.bindUI();
+    }
+
     this._bindUI();
     this._bindLifecycle();
     this._startHeartbeat();
@@ -355,6 +365,9 @@ class VoiceClient {
   }
 
   onMessage(msg) {
+    // P3：聊天/私聊/好友/通讯录消息优先交给 ChatUI
+    if (this.chat && this.chat.onMessage(msg)) return;
+
     // 多人会议模式：房间相关信令与 SDP/ICE 优先交给会议会话处理
     // （会议与 1:1 呼叫互斥，因此不会误路由）
     if (this.meetingActive && this.meeting?.onMessage(msg)) return;
@@ -1608,6 +1621,28 @@ class VoiceClient {
     }
   }
 
+  /** P3：显示/隐藏聊天面板；打开时加载会议历史并通知 ChatUI */
+  _toggleChat(show) {
+    const panel = document.getElementById('chatPanel');
+    const contacts = document.getElementById('contactsPanel');
+    if (contacts) contacts.classList.add('hidden'); // 与通讯录互斥（直接操作，避免互相递归）
+    if (!panel) return;
+    panel.classList.toggle('hidden', !show);
+    if (show) {
+      this.chat?.setMyUserId(this.authUser?.id);
+      this.chat?.onRoomJoined();
+    }
+  }
+
+  /** P3：显示/隐藏通讯录面板 */
+  _toggleContacts(show) {
+    const panel = document.getElementById('contactsPanel');
+    const chat = document.getElementById('chatPanel');
+    if (chat) chat.classList.add('hidden');
+    if (!panel) return;
+    panel.classList.toggle('hidden', !show);
+  }
+
   /**
    * 共享信令唯一入口：Mesh 走 _onMeetingEvent 的 signal 分支，SFU 走 onMessage
    * 的 room-signal 分支，统一在这里处理并用 sharerId 做幂等去重。
@@ -1829,6 +1864,14 @@ class VoiceClient {
     });
     this.dom.boardBtn.addEventListener('click', () => this._toggleBoard());
     this.dom.boardClose.addEventListener('click', () => this._toggleBoard(false));
+    // P3：聊天 / 通讯录 面板切换
+    document.getElementById('chatBtn')?.addEventListener('click', () => this._toggleChat(true));
+    document.getElementById('chatClose')?.addEventListener('click', () => this._toggleChat(false));
+    document.getElementById('contactsBtn')?.addEventListener('click', () => this._toggleContacts(true));
+    document.getElementById('contactsClose')?.addEventListener('click', () => this._toggleContacts(false));
+    window.addEventListener('chat:tab', (e) => {
+      if (e.detail?.tab === 'chat') this._toggleChat(true);
+    });
     this.dom.boardUndo.addEventListener('click', () => this.board?.undo());
     this.dom.boardClear.addEventListener('click', () => this.board?.clear());
     this.dom.boardColor.addEventListener('input', () => {
@@ -2032,6 +2075,9 @@ class VoiceClient {
   }
 
   const client = new VoiceClient();
+  // P3：把当前登录用户注入聊天模块（用于区分自己的消息）
+  client.authUser = user;
+  if (user && client.chat) client.chat.setMyUserId(user.id);
   // 供自动化测试读取内部状态
   window.__voiceClient = client;
 })();

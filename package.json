@@ -13,7 +13,7 @@
     "db:init": "node lib/db.js",
     "build:vendor": "esbuild node_modules/mediasoup-client/lib/index.js --bundle --format=iife --global-name=mediasoupClient --outfile=public/vendor/mediasoup-client.js",
     "desktop": "electron desktop/main.js",
-    "test": "node --test --test-concurrency=1 test/signaling.test.js test/config.test.js test/db.test.js test/db-auth.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
+    "test": "node --test --test-concurrency=1 test/signaling.test.js test/config.test.js test/db.test.js test/db-auth.test.js test/db-chat.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js test/chat.test.js test/p3-chat-ui.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
     "test:deployed": "node --test --test-concurrency=1 test/deployed.test.js",
     "test:real-ui": "node --test --test-concurrency=1 test/real-ui.test.js",
     "test:p1": "node --test test/config.test.js test/db.test.js",

@@ -13,6 +13,7 @@ const { createDb, migrate, seedAdmin } = require('./lib/db');
 const { createMailer } = require('./lib/services/mail');
 const { createAuthService } = require('./lib/services/auth');
 const { createApiHandler, parseCookies } = require('./lib/services/api');
+const { createChatService } = require('./lib/services/chat');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -209,9 +210,20 @@ function createApp(options = {}) {
     });
   });
 
+  // P3：聊天/关系服务（依赖 hub 与 db）
+  const chatService = createChatService({ db, hub });
+
   wss.on('connection', (ws) => {
-    hub.attach(ws, { clientKey: ws.clientKey });
-    ws.on('message', (data) => hub.handle(ws, data));
+    hub.attach(ws, { clientKey: ws.clientKey, userId: ws.userId });
+    ws.on('message', (data) => {
+      // P3：聊天类消息优先交 ChatService；返回 false 表示不是聊天消息，交回 signaling
+      if (ws.userId) {
+        let msg;
+        try { msg = JSON.parse(typeof data === 'string' ? data : data.toString()); } catch { /* 交回 signaling 处理错误 */ }
+        if (msg && chatService.handle(ws.userId, msg)) return;
+      }
+      hub.handle(ws, data);
+    });
     ws.on('close', () => hub.detach(ws));
     ws.on('error', () => {});
   });
@@ -230,7 +242,7 @@ function createApp(options = {}) {
     if (!config.__db && db.open) db.close();
   }
 
-  return { server, wss, hub, close, auth, apiHandler };
+  return { server, wss, hub, close, auth, apiHandler, chatService };
 }
 
 function printAddresses(port, config) {

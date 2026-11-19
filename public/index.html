@@ -104,12 +104,42 @@
           </div>
           <div id="fileList" class="file-list"></div>
         </div>
+        <div id="chatPanel" class="chat-panel hidden">
+          <div class="chat-header">
+            <button id="chatBackBtn" class="btn btn-ghost btn-sm hidden" type="button">‹ 返回</button>
+            <span id="chatTitle" class="chat-title">会议聊天</span>
+            <button id="chatClose" class="btn btn-ghost btn-sm" type="button">关闭</button>
+          </div>
+          <div id="chatLog" class="chat-log"></div>
+          <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
+          <form id="chatForm" class="chat-form">
+            <button id="chatEmojiBtn" class="btn btn-ghost" type="button" title="表情">😊</button>
+            <label class="chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" class="hidden"></label>
+            <input id="chatInput" class="chat-input" placeholder="输入消息，Enter 发送" autocomplete="off" maxlength="2000">
+            <button id="chatSend" class="btn btn-primary" type="submit">发送</button>
+          </form>
+          <div id="chatToast" class="chat-toast hidden"></div>
+        </div>
+        <div id="contactsPanel" class="contacts-panel hidden">
+          <div class="contacts-header">
+            <span class="chat-title">通讯录</span>
+            <button id="contactsClose" class="btn btn-ghost btn-sm" type="button">关闭</button>
+          </div>
+          <div class="contacts-search">
+            <input id="contactSearchInput" placeholder="搜索手机号/邮箱/姓名" maxlength="40">
+            <button id="contactSearchBtn" class="btn btn-sm" type="button">搜索</button>
+          </div>
+          <div id="contactSearchResult" class="contacts-search-result"></div>
+          <div id="contactList" class="contact-list"></div>
+        </div>
         <div class="meet-tools">
           <button id="meetMicBtn" class="btn btn-secondary" type="button">静音</button>
           <button id="meetCamBtn" class="btn btn-secondary" type="button">关闭摄像头</button>
           <button id="shareBtn" class="btn btn-secondary" type="button">共享屏幕</button>
           <button id="boardBtn" class="btn btn-secondary" type="button">白板</button>
           <button id="fileBtn" class="btn btn-secondary" type="button">传文件</button>
+          <button id="chatBtn" class="btn btn-secondary" type="button">聊天</button>
+          <button id="contactsBtn" class="btn btn-secondary" type="button">通讯录</button>
           <button id="pipBtn" class="btn btn-secondary" type="button">悬浮窗</button>
           <button id="meetLeaveBtn2" class="btn btn-danger" type="button">离开会议</button>
         </div>
@@ -197,6 +227,7 @@
   <script src="/whiteboard.js?v=__V__"></script>
   <script src="/filetransfer.js?v=__V__"></script>
   <script src="/auth-ui.js?v=__V__"></script>
+  <script src="/chat.js?v=__V__"></script>
   <script src="/app.js?v=__V__"></script>
 </body>
 </html>
