@@ -81,7 +81,7 @@ async function api(path, method, body, cookie) {
 async function createAccount(u) {
   const send = await api('/api/auth/send-code', 'POST', { email: u.email });
   if (send.status !== 200) throw new Error(`send-code 失败: ${JSON.stringify(send.data)}`);
-  const code = readEmailCode(u.email);
+  const code = await readEmailCode(u.email);
   const reg = await api('/api/auth/register', 'POST', { ...u, password: PASSWORD, code });
   if (reg.status !== 200) throw new Error(`注册失败: ${JSON.stringify(reg.data)}`);
   return reg.cookie;
@@ -333,11 +333,12 @@ async function login(account) {
   let verifyCode = '';
   for (let i = 0; i < 8 && !/^\d{6}$/.test(verifyCode); i += 1) {
     await new Promise((r) => setTimeout(r, 2500));
-    try { verifyCode = readEmailCode(USERS.a.email); } catch { /* 继续等 */ }
+    try { verifyCode = await readEmailCode(USERS.a.email); } catch { /* 继续等 */ }
     if (!/^\d{6}$/.test(verifyCode) && i === 3) {
       const retry = await api('/api/me/send-code', 'POST', {}, cookieA);
       console.log('  [send-code retry]', retry.status, JSON.stringify(retry.data).slice(0, 120));
     }
+    if (/^\d{6}$/.test(verifyCode)) break;
   }
   check('弹窗验证码经 MySQL 读取', /^\d{6}$/.test(verifyCode));
   await a.fill('#profileCode', verifyCode);
@@ -365,7 +366,10 @@ async function login(account) {
     await m.click('#navMoments');
     await m.waitForTimeout(900);
     check('移动端聊聊全屏可见', await m.locator('#momentsView').isVisible());
+    check('移动端聊聊有返回按钮', await m.locator('#momentsBack').isVisible());
     await m.screenshot({ path: `${OUT}/11-mobile-moments.png` });
+    await m.click('#momentsBack');
+    await m.waitForTimeout(600);
     await m.click('#navMeet');
     await m.waitForTimeout(600);
     check('移动端会议四标签', (await m.locator('#meetTabs .meet-tab').count()) === 4);

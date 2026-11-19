@@ -2182,6 +2182,8 @@ class VoiceClient {
     this.dom.navChat.addEventListener('click', () => this._switchNav('chat'));
     this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
     this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
+    // 移动端聊聊全屏页的返回按钮
+    document.getElementById('momentsBack')?.addEventListener('click', () => this._switchNav('chat'));
     this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
     // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
     this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
