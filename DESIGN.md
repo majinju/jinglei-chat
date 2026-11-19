@@ -1,6 +1,6 @@
 # webth v3.0 完整设计文档
 
-> **文档状态**：7 项决策已于 2026-11-19 确认（见第 12 节），设计冻结；P1-P5 待逐阶段实施计划确认后开工。
+> **文档状态**：7 项决策已确认（见第 12 节）；P1-P5 已按计划实施并部署真机验收。P5 仅剩 **frp UDP 映射（外部依赖，需用户/运维配合）** 与真人双设备确认。
 > **版本**：v3.1（相对 v3.0-draft-2：落实 7 项确认决策，新增一对一私聊 + 通讯录 + 好友机制、演示模式开关、Mesh 调优方向）
 > **目标**：修复公网部署缺陷 → 复盘并模块化重构 → 新增权限系统与持久化聊天（群聊 + 私聊 + 通讯录 + 好友）。
 > **交付分支**：P0 已在 `feat/v3-modular-chat-auth` 完成并合并 `main`（提交 `7b1c941`）。
@@ -81,20 +81,22 @@
 - **修复**：新增 `share-start`/`share-stop` room-signal 广播；`_onShareSignal` 幂等统一入口（onMessage + _onMeetingEvent 双入口）；`_renderMeeting` 按 `sharerId` 渲染共享主画面（自己用 screenStream、SFU 用 screen consumer、Mesh 用共享者 peer stream）；`sfu-produce` 把 `source` 提到顶层；共享者 off-ended/离会均补广播。
 - **验证**：E2E 证据——B 端收到 `[{"kind":"share-start","sharerId":A.id}]` 并渲染 `.tile-share[data-sharer=A.id]`，视频轨 id === screen consumer 轨（非摄像头）。
 
-### 2.4 Mesh 同 WiFi 视频/共享黑屏 —— ⚠️ 网络限制为主，持续调优
-- 本地同机验证：Mesh 两端 P2P `connected`、远端视频像素 45~100、白板同步正常 → **代码无问题**。
-- 用户实测：两端同 WiFi（PC + 手机、服务器不在同一网络）时 Mesh 视频/屏幕共享黑屏，SFU 正常。根因判断（详见下方"Mesh 调优专项"）：
+### 2.4 Mesh 同 WiFi 视频/共享黑屏 —— ✅ 代码侧已修复并真机验证；网络侧待现场确认
+- 本地同机验证：Mesh 两端 P2P `connected`、远端视频像素 45~100、白板同步正常。
+- 用户实测：两端同 WiFi（PC + 手机、服务器不在同一网络）时 Mesh 视频/屏幕共享黑屏，SFU 正常。网络侧根因：
   1. 主机候选被浏览器 mDNS 混淆为 `.local`，手机端无法解析；
   2. 两端同 NAT，srflx 候选需路由器 **NAT 回环（hairpinning）**，多数家用路由器不支持；
   3. 路由器开启 **AP 隔离/访客网络**，同 WiFi 设备二层隔离；
-  4. 无 TURN 时上述情况无 relay 兜底。
-- **结论（用户认可方向）**：公网主用 **SFU**（媒体走 UDP 40000-40015 已验证）；同时按用户诉求"尽量调好"持续调优 Mesh，不放弃。
+  4. 原先无 TURN relay 兜底。
+- **结论（用户认可方向）**：公网主用 **SFU**（媒体走 UDP 40000-40015 已验证）；Mesh 按用户诉求"尽量调好"，代码侧已修复，网络侧需现场配合。
 
-#### Mesh 调优专项（用户诉求，纳入 P5 部署 + P4 代码修复）
-- **部署侧（P5）**：公网部署 coturn，配 `TURN_URL / TURN_USERNAME / TURN_CREDENTIAL`；服务端通过 `welcome` 下发 ICE 配置，前端零改动即可收集 relay 候选（脚本 `scripts/test-turn.js` 可先验可达性）。现场先关闭路由器 AP 隔离/换非访客 WiFi 复测。
-- **代码侧（P4）**：修复 `public/meeting.js` 共享屏幕协商——入会未开视频时 `addTrack` 触发的 `onnegotiationneeded` 被 impolite 方忽略，导致对端看不到共享画面；改为统一 transceiver + 显式重协商（复用 polite 方主导 offer 规则）。
-- **诊断工具**：已提供 `npm run diagnose:network`（STUN/TURN 可达性 + ICE 配置摘要 + 建议）。
-- **验收**：同非访客 WiFi 下 PC↔手机 Mesh 视频可见；不开视频入会→共享屏幕对端可见；跨网 Mesh 有 TURN 时显示 `relay` 候选。
+#### Mesh 调优专项（P4 代码修复 + P5 部署兜底，已完成）
+- **代码侧（P4，已真机验证）**：`public/meeting.js` 两处修复：
+  1. 入会未开视频时预建 video transceiver，共享用 `replaceTrack` 避免 `addTrack` 触发 `onnegotiationneeded` 被 impolite 方忽略；
+  2. 关键补充：预建 transceiver 可能 `mid=null` 从未进入 SDP（或协商成 `recvonly`），此时共享方 `replaceTrack` 后媒体无处可发——共享时若链路 stable 则主动发一次 offer，把 video m-line 以可发送方向谈进 SDP（对端此时 stable，不触发 glare）。
+  - 部署真机证据：`test/p4-mesh-share-verify.js` 连跑 3/3 全过，B 端共享画面 640px 宽、RGB 跨帧变化，截图 `test/test-artifacts/p4-mesh-share.png` 为真实彩色画面。
+- **部署侧（P5，部分完成）**：coturn 容器已部署（UDP 3478，relay 40100-40120），`TURN_URL/TURN_USERNAME/TURN_CREDENTIAL` 已写入服务器 `.env`；浏览器 welcome 中 ICE 已确认包含 `turn:example.com:3478`；`turnutils_uclient` 自测 allocate 成功并拿到 relay 地址。**待外部配合**：frp 在另一台服务器，需追加 UDP 3478 + 40100-40120 映射到本机；之后 coturn `external-ip` 需改为 `198.51.100.10/192.0.2.10`。
+- **现场验收**：同非访客 WiFi 下 PC↔手机 Mesh 视频可见；关闭 AP 隔离；跨网 Mesh 待 frp 映射完成后验证 `relay` 候选。
 
 ### 2.5 测试假绿 —— ✅ 已修正方法论
 - 旧测试假绿有三层：① 假设备 + 直调内部 API + 只查状态字段；② headless 下 `videoWidth>0` ≠ 屏幕有画面；③ **全部测试用 mesh 模式**，掩盖了 SFU 模式协作信令丢失。
@@ -342,17 +344,19 @@ node test/public-udp-verify.js  # 公网 UDP 专项（HEADFUL=1）
 node test/public-p0-verify.js   # 公网 P0 综合（tab/视频/白板/文件/共享，HEADFUL=1）
 ```
 
-### 8.4 公网 P0 综合验证结果（部署后必跑）
-`test/public-p0-verify.js` 有头 Chrome 真实点击 `https://example.com:2006`：
-| 项 | 结果 | 证据 |
-|---|---|---|
-| ① tab 切换 | PASS | call/meeting 面板可见性切换正确 |
-| ② SFU 视频非黑屏 | PASS | 像素 min45/max117 |
-| ③ SFU 白板同步 | PASS | 对端 strokes>0 |
-| ④ SFU 文件传输 | PASS | 下载落地内容一致 |
-| ⑤ SFU 共享对端可见 | PASS | 对端出现 `.tile-share[data-sharer]` |
+### 8.4 部署真机验收结果（准则 8.0 证据）
+目标 `https://example.com:2006`，均为部署服务器上的真实浏览器点击，凭据仅从环境变量读取：
 
-部署后 `npm test` 49/49 + 公网 5/5 全绿。
+| 脚本 / 阶段 | 结果 | 关键证据 |
+|---|---|---|
+| `test/public-p0-verify.js`（P0 综合，已适配鉴权） | ✅ 5/5 | tab 切换；SFU 视频像素 min45/max116；白板对端 strokes>0；文件下载落地内容一致；共享 tile 对端可见 |
+| `test/p2-deployed-verify.js`（P2 权限） | ✅ 7/7 | 未登录拦截、登录、刷新保持、用户显示、登出、错误密码拒绝；另完成真实企业邮验证码注册闭环 |
+| `test/p3-deployed-verify.js`（P3/P4） | ✅ 6/6 | 登录、SFU 入会、群聊回显、刷新历史保留、通讯录、白板重做按钮 |
+| `test/p4-mesh-share-verify.js`（P4 Mesh 专项） | ✅ 4/4（连跑 3 次） | 不开视频入会；Mesh 对端出现；共享对端 640px 画面、RGB 跨帧变化；截图 `p4-mesh-share.png` |
+| TURN 注入专项 | ✅ PASS | 浏览器 welcome 后 `iceServers` 含 `turn:example.com:3478` 与凭据 |
+| `npm test`（本地，仅开发自测） | 93 项 / 73 通过 / 0 失败 / 20 跳过 | 不作为阶段通过依据 |
+
+**未完成（非代码）**：frp UDP 3478 + 40100-40120 映射（外部依赖）；真人双设备确认。
 
 ---
 
@@ -403,11 +407,11 @@ DEMO_SHOW_CODE=false  # 生产必须 false；开发自测可 true（页面显示
 | 阶段 | 内容 | 验收 | 状态 |
 |---|---|---|---|
 | **P0** | 真实 UI 测试体系 + 文件传输交互修复 + 公网 UDP 配置 + SFU 协作信令修复 + 共享屏幕端到端 + 通话/会议 tab 布局 + AGENTS.md | 公网 SFU 视频非黑屏（ICE+像素证据）；SFU 下白板/文件/共享真实点击链路通过；两种模式 tab 切换不中断 | ✅ 已完成（提交 `9a688df`，49/49 测试） |
-| **P1** | 基础工程：`config.js`/`db.js` 模块化 + SQLite 迁移 + `.env.example` | 单测通过、种子账号可建 | 待确认后开始 |
-| **P2** | 权限系统：注册/登录/邮箱验证码/token + 前端登录页 | 真实邮件流程端到端通过、未登录被拦截 | ✅ 已实现；部署真机 7/7 + 真实邮件验证码注册闭环通过（提交 `03d5051`/`7910c2b`） |
-| **P3** | 聊天与关系：群聊窗口 + 文字/表情/图片/文件整合 + 历史持久化；**一对一私聊 + 通讯录 + 加好友** | 多人/私聊实时 + 好友全流程 + 刷新历史端到端通过 | ✅ 已实现；本地双浏览器 UI 测试通过，待部署真机验收 |
-| **P4** | 前端 `app.js` 模块化重构 + 白板 UX + AGENTS.md 复核 + **共享屏幕协商修复（Mesh 调优）** | 全量测试无回归；不开视频入会共享对端可见 | ✅ 已实现（预建 video transceiver 免重协商 + 白板重做 + core/util 层）；Mesh 共享真机像素验证进行中（提交 `f328f16`） |
-| **P5** | 部署服务器 + 公网真机验证 + **coturn 部署（Mesh 调优）** + 打 tag v3.1.0 | 部署地址真人验证全绿；Mesh 有 TURN 兜底 | 🔄 进行中：P3/P4 部署验收待完成；coturn 需 frp UDP 映射配合（外部依赖） |
+| **P1** | 基础工程：`config.js`/`db.js` 模块化 + SQLite 迁移 + `.env.example` | 单测通过、种子账号可建 | ✅ 已完成；随 P2 部署真机端到端验证（种子登录 7/7） |
+| **P2** | 权限系统：注册/登录/邮箱验证码/token + 前端登录页 | 真实邮件流程端到端通过、未登录被拦截 | ✅ 部署真机 7/7 + 真实企业邮验证码注册闭环通过（提交 `7910c2b`） |
+| **P3** | 聊天与关系：群聊 + 文字/表情/图片/文件 + 历史持久化；一对一私聊 + 通讯录 + 好友 | 多人/私聊实时 + 好友全流程 + 刷新历史端到端通过 | ✅ 本地双浏览器 UI 测试通过；部署真机 6/6（提交 `9991746`/`452398c`） |
+| **P4** | 前端模块化 + 白板重做 + **Mesh 共享协商修复** | 全量测试无回归；不开视频入会共享对端可见 | ✅ 预建 transceiver + 共享时主动重协商；Mesh 共享真机 3/3 连跑全过（提交 `f328f16`/`fa5666c`） |
+| **P5** | 部署服务器 + 公网真机验证 + coturn（Mesh TURN 兜底）+ tag v3.1.0 | 部署真机全绿；TURN 注入浏览器 | ✅ 代码与部署侧完成：P0 5/5、P2 7/7、P3/P4 6/6、Mesh 4/4；coturn allocate 自测通过。**待外部依赖**：frp UDP 3478 + 40100-40120 映射、真人双设备确认 |
 
 > 每个阶段开始前向用户呈现该阶段实施计划；每个任务派全新上下文子代理，两段式评审（规格符合度 + 代码质量）。
 
@@ -443,6 +447,6 @@ DEMO_SHOW_CODE=false  # 生产必须 false；开发自测可 true（页面显示
 | 12 | 好友机制（二次确认） | ✅ 申请-同意制 | search → request → accept → 通讯录可见 → 才可私聊（4.2b 原即此方案） |
 | — | SMTP 归属（环境探测确认） | example.com MX → 腾讯企业邮 `smtp.exmail.qq.com:465`（非个人 QQ） | 4.1 与 9.3 模板默认值已更正 |
 
-> **范围声明**：本轮（2026-11-19）代码改动仅限 **P0**（已完成并验证：公网 UDP / 协作信令 / 共享 / tab 布局 / 测试体系）。设计文档已按上述 7 项决策更新至 v3.1。**P1-P5 仍冻结**，须在每阶段开始前单独写实施计划并经确认后开工。
+> **范围声明（更新于 2026-11-19 P5 收尾）**：P0-P5 代码与部署均已实施，设计文档 v3.1 覆盖全部阶段。所有阶段结论均注明证据来源；判定"完成"依据准则 8.0（部署真机浏览器测试）。唯一未闭环项是需要用户/运维在 frpc 服务器追加 UDP 映射，以及真人双设备现场确认——这两项不属于 AI 可独立完成的代码工作。
 
-> 下一步：用户放行 P1 后，先产出 P1 实施计划（config.js / db.js 模块化 + SQLite 迁移 + `.env.example` + 种子账号），再进入编码。
+> 下一步（用户/运维配合）：① frpc 追加 UDP 3478 与 40100-40120 → 192.0.2.10 映射；② 完成后将 coturn `external-ip` 改为 `198.51.100.10/192.0.2.10` 并重启容器；③ 关闭路由器 AP 隔离，用 PC + 手机在非访客 WiFi 下人工确认 Mesh 视频/共享与 TURN relay 候选。
