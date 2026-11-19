@@ -3,3 +3,6 @@ certs/
 *.log
 .DS_Store
 .workbuddy/
+
+# 测试截图产物
+test/test-artifacts/
