@@ -44,9 +44,12 @@ function findChrome() {
     const hasPassword = await page.locator('#authPassword').count();
     results.push(['登录表单渲染', hasAccount && hasPassword ? 'PASS' : 'FAIL']);
 
-    // 3. 种子管理员登录（手机号 + 密码）
-    await page.locator('#authEmail').fill('13800000000');
-    await page.locator('#authPassword').fill('Example@2026');
+    // 3. 种子管理员登录（手机号 + 密码）；凭据从环境变量读取，绝不硬编码入库
+    const seedAccount = process.env.SEED_ACCOUNT || '13800000000';
+    const seedPassword = process.env.SEED_PASSWORD;
+    if (!seedPassword) { console.error('需设置 SEED_PASSWORD 环境变量'); process.exit(3); }
+    await page.locator('#authEmail').fill(seedAccount);
+    await page.locator('#authPassword').fill(seedPassword);
     await page.locator('#authSubmit').click();
     await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 20000 });
     await page.waitForFunction(() => !!window.__voiceClient, { timeout: 15000 });
