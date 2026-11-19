@@ -35,17 +35,14 @@ function findChrome() {
 
   async function login(page, account, pwd) {
     await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForSelector('#authPage:not(.hidden)', { timeout: 15000 }).catch(() => {});
-    // 若已登录（本 context 无 cookie，通常不会），先登出
-    if (await page.locator('#authPage').isHidden()) {
-      await page.locator('#logoutBtn').click();
-      await page.waitForSelector('#authPage:not(.hidden)', { timeout: 10000 });
-    }
+    await page.waitForSelector('#authPage:not(.hidden)', { timeout: 15000 });
     await page.locator('#authEmail').fill(account);
     await page.locator('#authPassword').fill(pwd);
     await page.locator('#authSubmit').click();
     await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 20000 });
     await page.waitForFunction(() => !!window.__voiceClient, { timeout: 15000 });
+    // 等 WS 真正连上再入会（避免 reload 瞬间的"连接已断开"误导）
+    await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, { timeout: 15000 });
   }
 
   try {
@@ -70,9 +67,14 @@ function findChrome() {
     await pageA.waitForFunction((m) => document.getElementById('chatLog')?.textContent.includes(m), marker, { timeout: 10000 });
     results.push(['群聊发送并回显', 'PASS']);
 
-    // 刷新后历史仍在
+    // 刷新后历史仍在（刷新会退出会议，需重新入会）
     await pageA.reload({ waitUntil: 'domcontentloaded' });
     await pageA.waitForFunction(() => !!window.__voiceClient, { timeout: 15000 });
+    await pageA.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, { timeout: 15000 });
+    await pageA.locator('#meetMode').selectOption('sfu');
+    await pageA.locator('#meetRoomInput').fill('DEPLOYP3');
+    await pageA.locator('#meetJoinBtn').click();
+    await pageA.waitForSelector('#meetStage:not(.hidden)', { timeout: 20000 });
     await pageA.locator('#chatBtn').click();
     await pageA.waitForSelector('#chatPanel:not(.hidden)', { timeout: 10000 });
     await pageA.waitForFunction((m) => document.getElementById('chatLog')?.textContent.includes(m), marker, { timeout: 10000 });
