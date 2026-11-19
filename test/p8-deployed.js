@@ -47,10 +47,14 @@ function mysqlQuery(sql) {
   return out;
 }
 
-function readEmailCode(email) {
-  const out = mysqlQuery(`SELECT code FROM email_codes WHERE email='${email}' ORDER BY sent_at DESC LIMIT 1;`);
-  if (!/^\d{6}$/.test(out)) throw new Error(`未读到验证码: ${JSON.stringify(out)}`);
-  return out;
+/** 从服务器 MySQL webth 读最新验证码（轮询等待写穿落库，最多 ~20s） */
+async function readEmailCode(email) {
+  for (let i = 0; i < 8; i += 1) {
+    await new Promise((r) => setTimeout(r, 1200));
+    const out = mysqlQuery(`SELECT code FROM email_codes WHERE email='${email}' ORDER BY sent_at DESC LIMIT 1;`);
+    if (/^\d{6}$/.test(out)) return out;
+  }
+  throw new Error('未读到验证码（写穿未落库或发送失败）');
 }
 
 /** 查询 MySQL webth 单值（数据落库证据） */
