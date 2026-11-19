@@ -4,6 +4,9 @@ services:
     image: webth:local
     container_name: webth
     restart: unless-stopped
+    # P2：从服务器 .env 注入鉴权/SMTP/种子/会话等敏感配置（.env 不入库）
+    env_file:
+      - .env
     # 容器内 3000；宿主机映射到 3006（nginx 反向代理到此端口）
     # SFU 媒体走 UDP，16 个端口足够十来人演示；经 nginx stream + frp 同端口透传到公网
     ports:
