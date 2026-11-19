@@ -1204,7 +1204,7 @@ class VoiceClient {
     this.dom.viewChatList.classList.toggle('hidden', !isChat);
     this.dom.viewContacts.classList.toggle('hidden', !isContacts);
     this.dom.viewMeet.classList.toggle('hidden', !isMeet);
-    // 主区域：聊天视图显示窗口/空态；会议视图显示舞台/空态
+    // 主区域：聊天视图显示窗口/空态；会议视图显示舞台/空态；通讯录不占用主区域
     if (isChat) {
       const dmOpen = this.chat?.getState().currentDm;
       this.dom.chatWindow.classList.toggle('hidden', !dmOpen);
@@ -1212,15 +1212,36 @@ class VoiceClient {
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
       this._onChatViewEvent('chat-nav');
+    } else if (isMeet) {
+      this.dom.chatWindow.classList.add('hidden');
+      this.dom.chatEmpty.classList.add('hidden');
+      this.dom.meetStage.classList.toggle('hidden', !this.meetingActive);
+      this.dom.meetEmpty.classList.toggle('hidden', this.meetingActive);
     } else {
       this.dom.chatWindow.classList.add('hidden');
       this.dom.chatEmpty.classList.add('hidden');
-    }
-    if (isMeet) {
-      this.dom.meetStage.classList.toggle('hidden', !this.meetingActive);
-      this.dom.meetEmpty.classList.toggle('hidden', this.meetingActive);
+      this.dom.meetStage.classList.add('hidden');
+      this.dom.meetEmpty.classList.add('hidden');
     }
     this.dom.contactsPanel.classList.toggle('hidden', !(isContacts && this._addFriendOpen));
+    this._syncMobileMain();
+  }
+
+  /**
+   * 移动端主区域（聊天窗口/会议舞台）是否覆盖列表栏。
+   *
+   * 移动端 .mainarea 默认 display:none，必须由 .app.mobile-main 打开。
+   * 判据只看"当前导航 + 是否有内容"，否则会出现：入会成功但屏幕还停在会议入口。
+   */
+  _syncMobileMain() {
+    const mobile = window.matchMedia('(max-width: 920px)').matches;
+    const nav = this.activeNav;
+    const dmOpen = Boolean(this.chat?.getState?.().currentDm);
+    const show = mobile && (
+      (nav === 'meet' && this.meetingActive) ||
+      (nav === 'chat' && dmOpen)
+    );
+    this.dom.appShell?.classList.toggle('mobile-main', show);
   }
 
   /** ChatUI 的视图事件：添加好友页开关、私聊窗口开关（移动端联动布局） */
@@ -1237,9 +1258,8 @@ class VoiceClient {
     } else if (event === 'chat-open') {
       this._switchNav('chat');
     }
-    // 移动端：打开会话/会议时主区域覆盖列表栏
-    const mobile = window.matchMedia('(max-width: 920px)').matches;
-    this.dom.appShell?.classList.toggle('mobile-main', mobile && (event === 'chat-open' || this.meetingActive));
+    // 移动端：打开会话/入会时主区域覆盖列表栏（统一由 _syncMobileMain 判定）
+    this._syncMobileMain();
   }
 
   // ---------------- 多人会议 ----------------
@@ -1347,6 +1367,7 @@ class VoiceClient {
     this.dom.meetHint.textContent = '快速会议自动生成会议号；同一会议号即可互见。';
     this.setStatus('idle');
     this._releaseWakeLock();
+    this._syncMobileMain();
   }
 
   _onMeetingEvent(event) {
@@ -1798,6 +1819,8 @@ class VoiceClient {
     this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
     document.getElementById('tabMeeting')?.addEventListener('click', () => this._switchNav('meet'));
     this._switchNav('chat'); // 初始化默认视图（聊天）
+    // 视口宽度变化（旋转屏幕 / 拖动窗口）时重新判定移动端单栏覆盖
+    window.addEventListener('resize', () => this._syncMobileMain());
 
     this.dom.acceptBtn.addEventListener('click', () => {
       if (this.state !== 'incoming') return;

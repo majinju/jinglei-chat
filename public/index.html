@@ -342,13 +342,18 @@
           <div class="settings-profile">
             <div id="settingsAvatar" class="settings-avatar">用</div>
             <div class="settings-fields">
-              <label class="settings-field">
+              <div class="settings-field readonly">
                 <span>姓名</span>
-                <input id="settingsName" maxlength="20" placeholder="输入显示姓名">
-              </label>
+                <strong id="settingsNameText">—</strong>
+                <button id="settingsEditName" class="btn btn-ghost btn-xs" type="button">修改</button>
+              </div>
+              <div id="settingsNameEditor" class="settings-name-editor hidden">
+                <input id="settingsName" maxlength="20" placeholder="输入显示姓名" autocomplete="off">
+                <button id="settingsSaveProfile" class="btn btn-primary btn-sm" type="button">保存</button>
+                <button id="settingsCancelName" class="btn btn-ghost btn-sm" type="button">取消</button>
+              </div>
               <div class="settings-field readonly"><span>手机号</span><strong id="settingsPhone">—</strong></div>
               <div class="settings-field readonly"><span>邮箱</span><strong id="settingsEmail">—</strong></div>
-              <button id="settingsSaveProfile" class="btn btn-primary btn-sm" type="button">保存资料</button>
             </div>
           </div>
         </section>

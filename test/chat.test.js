@@ -103,8 +103,56 @@ test('chat: 好友搜索→申请→同意→列表全流程', (t) => {
   assert.equal(list.payload.friends.length, 1);
 });
 
-test('chat: 未知非聊天类型不处理（交回 signaling）', (t) => {
-  const { db, hub } = setup(t);
+test('chat: 好友申请方向区分（发起方不能同意自己）', (t) => {
+  const { db, hub, sent, mkClient } = setup(t);
+  const a = createUser(db, { phone: '13900000021', email: 'g1@x.cn', name: '发起方', passwordHash: 'H' });
+  const b = createUser(db, { phone: '13900000022', email: 'g2@x.cn', name: '接收方', passwordHash: 'H' });
+  mkClient(a.id); mkClient(b.id);
+  const chat = createChatService({ db, hub });
+  chat.handle(a.id, { type: 'friend-request', toUserId: b.id });
+
+  // 双方各自的待处理视图：发起方看到 outgoing，接收方看到 incoming
+  chat.handle(a.id, { type: 'friend-pending' });
+  const aPend = sent.filter((s) => s.clientId === a.id && s.payload.type === 'friend-pending-result').pop().payload.pending;
+  assert.equal(aPend.length, 1, '发起方应看到自己发出的申请');
+  assert.equal(aPend[0].incoming, false, '发起方视角是 outgoing');
+  assert.equal(aPend[0].user.id, b.id, 'outgoing 的对方应是接收方');
+
+  chat.handle(b.id, { type: 'friend-pending' });
+  const bPend = sent.filter((s) => s.clientId === b.id && s.payload.type === 'friend-pending-result').pop().payload.pending;
+  assert.equal(bPend.length, 1);
+  assert.equal(bPend[0].incoming, true, '接收方视角是 incoming');
+  assert.equal(bPend[0].requester, a.id);
+  assert.equal(bPend[0].user.id, a.id, 'incoming 的对方应是发起方');
+
+  // 发起方尝试"同意自己"必须无效（关系仍为 pending）
+  chat.handle(a.id, { type: 'friend-accept', fromUserId: a.id });
+  const rel = db.prepare('SELECT status FROM friendships WHERE user_a=? AND user_b=?').get(Math.min(a.id, b.id), Math.max(a.id, b.id));
+  assert.equal(rel.status, 'pending');
+
+  // 接收方同意后：关系 accepted，且自己的待处理立即清空（界面不会像"没反应"）
+  chat.handle(b.id, { type: 'friend-accept', fromUserId: a.id });
+  assert.equal(db.prepare('SELECT status FROM friendships WHERE user_a=? AND user_b=?').get(Math.min(a.id, b.id), Math.max(a.id, b.id)).status, 'accepted');
+  const after = sent.filter((s) => s.clientId === b.id && s.payload.type === 'friend-pending-result').pop().payload.pending;
+  assert.equal(after.length, 0, '同意后待处理列表必须清空');
+  assert.ok(sent.some((s) => s.clientId === a.id && s.payload.type === 'friend-accepted'));
+});
+
+test('chat: 撤回自己发出的申请', (t) => {
+  const { db, hub, sent, mkClient } = setup(t);
+  const a = createUser(db, { phone: '13900000031', email: 'h1@x.cn', name: '甲', passwordHash: 'H' });
+  const b = createUser(db, { phone: '13900000032', email: 'h2@x.cn', name: '乙', passwordHash: 'H' });
+  mkClient(a.id); mkClient(b.id);
+  const chat = createChatService({ db, hub });
+  chat.handle(a.id, { type: 'friend-request', toUserId: b.id });
+  chat.handle(a.id, { type: 'friend-cancel', toUserId: b.id });
+  const row = db.prepare('SELECT status FROM friendships WHERE user_a=? AND user_b=?').get(Math.min(a.id, b.id), Math.max(a.id, b.id));
+  assert.equal(row, undefined, '撤回后申请记录应删除');
+  const aPend = sent.filter((s) => s.clientId === a.id && s.payload.type === 'friend-pending-result').pop().payload.pending;
+  assert.equal(aPend.length, 0);
+});
+
+test('chat: 未知非聊天类型不处理（交回 signaling）', (t) => {  const { db, hub } = setup(t);
   const chat = createChatService({ db, hub });
   assert.equal(chat.handle(1, { type: 'room-join', roomId: 'X' }), false);
   assert.equal(chat.handle(1, { type: 'call', to: 'p2' }), false);

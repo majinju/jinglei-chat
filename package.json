@@ -17,6 +17,7 @@
     "test:deployed": "node --test --test-concurrency=1 test/deployed.test.js",
     "test:real-ui": "node --test --test-concurrency=1 test/real-ui.test.js",
     "test:p6b": "node test/p6b-deployed-verify.js",
+    "test:p6c": "node test/p6c-visual.js",
     "test:p1": "node --test test/config.test.js test/db.test.js",
     "test:p2": "node --test test/db-auth.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js",
     "test:unit": "node --test test/signaling.test.js",

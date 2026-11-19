@@ -206,27 +206,63 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
   }
 
   // ---------- 通讯录 ----------
+  /** 待我处理（别人申请我）与已发出（我申请别人）分开：绝不能出现"同意自己" */
+  function incomingPending() { return state.pending.filter((p) => p.incoming !== false && Number(p.requester) !== state.myUserId); }
+  function outgoingPending() { return state.pending.filter((p) => p.incoming === false || Number(p.requester) === state.myUserId); }
+
+  /** 点击同意/拒绝/撤回后先本地移除，界面立即有反馈；服务端回包再校正 */
+  function optimisticRemovePending(peerId) {
+    const id = Number(peerId);
+    state.pending = state.pending.filter((p) => {
+      const requester = Number(p.requester);
+      const peer = Number(p.peerId ?? p.user?.id);
+      return requester !== id && peer !== id;
+    });
+    renderContacts();
+    updateBadges();
+  }
+
   function renderContacts() {
     const pendingBox = el('pendingBox');
     const pendingList = el('pendingList');
     const pendingCount = el('pendingCount');
+    const incoming = incomingPending();
+    const outgoing = outgoingPending();
     if (pendingBox && pendingList) {
-      pendingBox.classList.toggle('hidden', !state.pending.length);
-      if (pendingCount) pendingCount.textContent = state.pending.length ? `(${state.pending.length})` : '';
-      pendingList.innerHTML = state.pending.map((p) => `
-        <div class="pending-row">
+      pendingBox.classList.toggle('hidden', !incoming.length && !outgoing.length);
+      if (pendingCount) pendingCount.textContent = incoming.length ? `(${incoming.length})` : '';
+      pendingList.innerHTML = [
+        ...incoming.map((p) => `
+        <div class="pending-row" data-pending-peer="${Number(p.requester)}">
           <span class="contact-avatar">${esc(avatarChar(p.user?.name))}</span>
-          <span class="contact-name">${esc(p.user?.name || '')}</span>
+          <span class="contact-name">${esc(p.user?.name || '')}<em class="pending-tag">请求加你为好友</em></span>
           <button class="btn btn-primary btn-sm" data-accept-friend="${Number(p.requester)}">同意</button>
           <button class="btn btn-ghost btn-sm" data-reject-friend="${Number(p.requester)}">拒绝</button>
-        </div>`).join('');
+        </div>`),
+        ...outgoing.map((p) => `
+        <div class="pending-row" data-pending-peer="${Number(p.peerId ?? p.user?.id)}">
+          <span class="contact-avatar">${esc(avatarChar(p.user?.name))}</span>
+          <span class="contact-name">${esc(p.user?.name || '')}<em class="pending-tag">等待对方同意</em></span>
+          <button class="btn btn-ghost btn-sm" data-cancel-friend="${Number(p.peerId ?? p.user?.id)}">撤回</button>
+        </div>`),
+      ].join('');
       pendingList.querySelectorAll('[data-accept-friend]').forEach((b) => b.addEventListener('click', () => {
-        send({ type: 'friend-accept', fromUserId: Number(b.dataset.acceptFriend) });
-        send({ type: 'friend-pending' });
+        const peer = Number(b.dataset.acceptFriend);
+        optimisticRemovePending(peer);
+        b.disabled = true;
+        send({ type: 'friend-accept', fromUserId: peer });
       }));
       pendingList.querySelectorAll('[data-reject-friend]').forEach((b) => b.addEventListener('click', () => {
-        send({ type: 'friend-reject', fromUserId: Number(b.dataset.rejectFriend) });
-        send({ type: 'friend-pending' });
+        const peer = Number(b.dataset.rejectFriend);
+        optimisticRemovePending(peer);
+        b.disabled = true;
+        send({ type: 'friend-reject', fromUserId: peer });
+      }));
+      pendingList.querySelectorAll('[data-cancel-friend]').forEach((b) => b.addEventListener('click', () => {
+        const peer = Number(b.dataset.cancelFriend);
+        optimisticRemovePending(peer);
+        b.disabled = true;
+        send({ type: 'friend-cancel', toUserId: peer });
       }));
     }
 
@@ -310,8 +346,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     }
     const contactBadge = el('navContactsBadge');
     if (contactBadge) {
-      contactBadge.textContent = String(state.pending.length);
-      contactBadge.classList.toggle('hidden', !state.pending.length);
+      const n = incomingPending().length;
+      contactBadge.textContent = String(n);
+      contactBadge.classList.toggle('hidden', !n);
     }
   }
 
@@ -353,15 +390,21 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
         renderSearchResult();
         return true;
       case 'friend-requested':
-        // 收到好友申请（在线即时推送 / 上线补推）：刷新 + 通知
-        state.pending = msg.pending ? state.pending : state.pending;
+        // 收到好友申请（在线即时推送 / 上线补推）：拉全量 + 提示 + 桌面通知
         send({ type: 'friend-pending' });
         say(`${msg.from?.name || '有人'} 请求添加你为好友`);
+        window.WebthNotify?.push?.('好友申请', `${msg.from?.name || '有人'} 请求添加你为好友`);
         return true;
       case 'friend-accepted':
         send({ type: 'friend-list' });
         send({ type: 'dm-list' });
+        send({ type: 'friend-pending' });
         say(`${msg.from?.name || '对方'} 已同意你的好友申请`);
+        window.WebthNotify?.push?.('好友申请已通过', `${msg.from?.name || '对方'} 已同意你的好友申请，现在可以聊天了`);
+        return true;
+      case 'friend-declined':
+        send({ type: 'friend-pending' });
+        say(`${msg.by?.name || '对方'} 拒绝了你的好友申请`);
         return true;
       case 'friend-request-sent':
         say('好友申请已发送');

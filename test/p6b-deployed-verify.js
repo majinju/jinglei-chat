@@ -92,8 +92,11 @@ function prepareServer() {
   await page.locator('#authUserInfo').click();
   await page.waitForSelector('#settingsModal:not(.hidden)', { timeout: 5000 });
   check('设置面板打开', true);
-  check('个人信息（姓名/手机/邮箱）', (await page.locator('#settingsName').inputValue()).length > 0
+  check('个人信息（姓名/手机/邮箱）', (await page.locator('#settingsNameText').textContent()).trim().length > 0
     && (await page.locator('#settingsEmail').textContent()).includes('@'));
+  // P6c：资料默认只读展示，点「修改」才进入编辑
+  check('资料默认只读（不自动聚焦）', !(await page.locator('#settingsNameEditor').isVisible())
+    && (await page.evaluate(() => document.activeElement?.id || '')) !== 'settingsName');
   check('主题 3 套可选', (await page.locator('.theme-option').count()) === 3);
   check('消息通知开关', await page.locator('#notifyToggle').isVisible());
   check('聊天记录导出按钮', await page.locator('#exportChatBtn').isVisible());

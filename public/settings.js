@@ -32,6 +32,9 @@
     if (!user) return;
     const avatar = $('settingsAvatar');
     if (avatar) avatar.textContent = avatarChar(user);
+    // 姓名默认只读展示，点「修改」才进入编辑态
+    const nameText = $('settingsNameText');
+    if (nameText) nameText.textContent = user.name || '未设置';
     const nameInput = $('settingsName');
     if (nameInput) nameInput.value = user.name || '';
     const phone = $('settingsPhone');
@@ -40,6 +43,28 @@
     if (email) email.textContent = user.email || '未绑定';
     const ver = $('aboutVersion');
     if (ver) ver.textContent = appVersion ? `v${appVersion}` : '';
+  }
+
+  /** 进入姓名编辑态（只有用户主动点「修改」才会聚焦输入框） */
+  function startEditName() {
+    const editor = $('settingsNameEditor');
+    const input = $('settingsName');
+    const editBtn = $('settingsEditName');
+    if (!editor || !input) return;
+    input.value = user?.name || '';
+    editor.classList.remove('hidden');
+    editBtn?.classList.add('hidden');
+    input.focus();
+    input.select();
+  }
+
+  function stopEditName() {
+    const editor = $('settingsNameEditor');
+    const editBtn = $('settingsEditName');
+    if (editor) editor.classList.add('hidden');
+    editBtn?.classList.remove('hidden');
+    const input = $('settingsName');
+    if (input) input.value = user?.name || '';
   }
 
   function renderThemes() {
@@ -80,7 +105,7 @@
     if (!input) return;
     const name = input.value.trim();
     if (!name) return setHint('姓名不能为空', 'warn');
-    if (name === (user.name || '')) return;
+    if (name === (user.name || '')) { stopEditName(); return; }
     const btn = $('settingsSaveProfile');
     if (btn) btn.disabled = true;
     try {
@@ -93,6 +118,7 @@
       if (!res.ok) throw new Error(data.message || '保存失败');
       user = { ...user, ...(data.user || {}) };
       render();
+      stopEditName();
       setHint('资料已保存', 'ok');
       // 同步 rail 头像与聊天侧显示名
       const railAvatar = document.getElementById('authUserInfo');
@@ -184,8 +210,9 @@
     render();
     renderThemes();
     renderNotify();
+    stopEditName(); // 每次打开都是只读展示态，不抢焦点
     modal.classList.remove('hidden');
-    setTimeout(() => $('settingsName')?.focus(), 30);
+    $('settingsClose')?.focus?.({ preventScroll: true });
   }
 
   function close() {
@@ -200,7 +227,12 @@
       if (e.target.id === 'settingsModal') close(); // 点遮罩关闭
     });
     $('settingsSaveProfile')?.addEventListener('click', saveProfile);
-    $('settingsName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveProfile(); });
+    $('settingsEditName')?.addEventListener('click', startEditName);
+    $('settingsCancelName')?.addEventListener('click', () => { stopEditName(); setHint('已取消修改', 'info'); });
+    $('settingsName')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') saveProfile();
+      if (e.key === 'Escape') { e.stopPropagation(); stopEditName(); }
+    });
     $('exportChatBtn')?.addEventListener('click', exportChat);
     $('notifyToggle')?.addEventListener('click', toggleNotify);
     $('settingsLogout')?.addEventListener('click', logout);

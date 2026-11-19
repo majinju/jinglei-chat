@@ -830,3 +830,176 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
     await context.close();
   }
 });
+
+// ---------------------------------------------------------------------------
+// P6c：好友申请方向 / 移动端会议界面 / 设置面板只读 / 提示条对比度
+// ---------------------------------------------------------------------------
+
+browserTest('好友申请：双方视图方向正确，同意后即时生效', { timeout: 60000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const userA = makeUser('申请甲');
+  const userB = makeUser('接收乙');
+  const a = await newPage(userA);
+  const b = await newPage(userB);
+  try {
+    // A：通讯录 → 添加好友 → 搜索 B → 加好友
+    await a.page.locator('#navContacts').click();
+    await a.page.locator('#contactsBtn').click();
+    await a.page.locator('#contactSearchInput').fill(userB.email);
+    await a.page.locator('#contactSearchBtn').click();
+    await a.page.locator(`[data-add-friend="${userB.id}"]`).click();
+
+    // A（发起方）看到的必须是「等待对方同意」，绝不能出现同意按钮（否则就是自己加自己）
+    await a.page.waitForFunction(
+      () => document.querySelectorAll('#pendingList .pending-row').length >= 1,
+      null, { timeout: 10000 },
+    );
+    const aPendingText = await a.page.locator('#pendingList').textContent();
+    assert.match(aPendingText, /等待对方同意/, '发起方应显示等待对方同意');
+    assert.equal(await a.page.locator('#pendingList [data-accept-friend]').count(), 0, '发起方不应有同意按钮');
+    assert.equal(await a.page.locator('#navContactsBadge').evaluate((n) => n.classList.contains('hidden')), true, '发起方徽标不应计数');
+
+    // B（接收方）：请求提示 + 同意按钮 + 徽标 1
+    await b.page.locator('#navContacts').click();
+    await b.page.waitForFunction(
+      () => document.querySelectorAll('#pendingList [data-accept-friend]').length === 1,
+      null, { timeout: 10000 },
+    );
+    assert.match(await b.page.locator('#pendingList').textContent(), /请求加你为好友/);
+    assert.equal((await b.page.locator('#navContactsBadge').textContent()).trim(), '1');
+
+    // B 点同意：待处理立即消失（不能"点了没反应"）
+    await b.page.locator('#pendingList [data-accept-friend]').click();
+    await b.page.waitForFunction(
+      () => document.querySelectorAll('#pendingList [data-accept-friend]').length === 0,
+      null, { timeout: 10000 },
+    );
+    assert.equal(await b.page.locator('#pendingBox').evaluate((n) => n.classList.contains('hidden')), true, '同意后待处理区应收起');
+
+    // 双方通讯录互相出现，A 侧申请记录也消失
+    await b.page.waitForFunction((id) => Boolean(document.querySelector(`[data-dm="${id}"]`)), userA.id, { timeout: 10000 });
+    await a.page.waitForFunction((id) => Boolean(document.querySelector(`[data-dm="${id}"]`)), userB.id, { timeout: 10000 });
+    await a.page.waitForFunction(
+      () => document.querySelectorAll('#pendingList .pending-row').length === 0,
+      null, { timeout: 10000 },
+    );
+  } finally {
+    await a.context.close();
+    await b.context.close();
+  }
+});
+
+browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const u1 = makeUser('移动甲');
+  const u2 = makeUser('移动乙');
+  const ctx1 = await browser.newContext({ viewport: { width: 375, height: 667 }, permissions: ['microphone'] });
+  const ctx2 = await browser.newContext({ viewport: { width: 375, height: 667 }, permissions: ['microphone'] });
+  await ctx1.addCookies([{ name: 'session', value: auth.issueSession(u1.id), url: baseUrl }]);
+  await ctx2.addCookies([{ name: 'session', value: auth.issueSession(u2.id), url: baseUrl }]);
+  try {
+    const p1 = await ctx1.newPage();
+    const p2 = await ctx2.newPage();
+    for (const p of [p1, p2]) {
+      await p.goto(baseUrl);
+      await p.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      await p.locator('#navMeet').click();
+      await p.locator('#meetRoomInput').fill('MOBILEMEET');
+      await p.locator('#meetJoinBtn').click();
+      await p.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
+    }
+
+    // 入会成功后：主区域覆盖列表栏，会议舞台真实可见（不是"入会了但页面没反应"）
+    await p1.waitForFunction(
+      () => document.getElementById('appShell')?.classList.contains('mobile-main'),
+      null, { timeout: 8000 },
+    );
+    assert.ok(await p1.locator('#meetStage').isVisible(), '会议舞台必须可见');
+    assert.equal(await p1.locator('#viewMeet').isVisible(), false, '列表栏应被主区域覆盖');
+    const roomLabel = await p1.locator('#meetRoomLabel').textContent();
+    assert.match(roomLabel, /MOBILEMEET/i);
+    // 参会者 tile：自己 + 对方
+    await p1.waitForFunction(
+      () => document.querySelectorAll('#meetGrid .meet-tile').length >= 2,
+      null, { timeout: 20000 },
+    );
+
+    // 离会后回到会议入口页（列表栏重新出现）；移动端用舞台工具栏的离开按钮
+    await p1.locator('#meetLeaveBtn2').click();
+    await p1.waitForFunction(
+      () => !document.getElementById('appShell')?.classList.contains('mobile-main'),
+      null, { timeout: 8000 },
+    );
+    assert.ok(await p1.locator('#viewMeet').isVisible());
+  } finally {
+    await ctx1.close();
+    await ctx2.close();
+  }
+});
+
+browserTest('设置面板：资料默认只读，点修改才可编辑', { timeout: 40000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const u = makeUser('设置丙');
+  const { context, page } = await newPage(u);
+  try {
+    await page.locator('#authUserInfo').click();
+    await page.waitForSelector('#settingsModal:not(.hidden)', { timeout: 5000 });
+
+    // 打开时不抢焦点、不进入编辑态
+    assert.equal(await page.locator('#settingsNameEditor').isVisible(), false, '默认应只读');
+    assert.equal(await page.locator('#settingsNameText').textContent(), u.name);
+    const focusedId = await page.evaluate(() => document.activeElement?.id || '');
+    assert.notEqual(focusedId, 'settingsName', '进入设置不应自动聚焦姓名输入框');
+
+    // 点「修改」进入编辑态并聚焦
+    await page.locator('#settingsEditName').click();
+    await page.waitForSelector('#settingsNameEditor:not(.hidden)', { timeout: 3000 });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'settingsName');
+
+    // 改名保存后回到只读展示
+    await page.locator('#settingsName').fill('设置丙改');
+    await page.locator('#settingsSaveProfile').click();
+    await page.waitForFunction(
+      () => document.getElementById('settingsNameText')?.textContent === '设置丙改',
+      null, { timeout: 8000 },
+    );
+    assert.equal(await page.locator('#settingsNameEditor').isVisible(), false, '保存后回到只读');
+  } finally {
+    await context.close();
+  }
+});
+
+browserTest('提示条在浅色与蓝色主题下均可读', { timeout: 40000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const u = makeUser('提示丁');
+  const { context, page } = await newPage(u);
+  try {
+    const contrast = () => page.evaluate(() => {
+      const el = document.getElementById('toast');
+      const cs = getComputedStyle(el);
+      const parse = (c) => (c.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
+      const lum = ([r, g, b]) => {
+        const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const l1 = lum(parse(cs.color));
+      const l2 = lum(parse(cs.backgroundColor));
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    });
+
+    for (const theme of ['light', 'graphite', '']) {
+      await page.evaluate((t) => window.Theme.apply(t), theme);
+      await page.evaluate(() => {
+        const el = document.getElementById('toast');
+        el.textContent = '好友申请已发送';
+        el.classList.remove('hidden');
+      });
+      await page.waitForTimeout(120);
+      const ratio = await contrast();
+      assert.ok(ratio >= 4.5, `主题 ${theme || 'blue'} 下提示条对比度不足：${ratio.toFixed(2)}`);
+      await page.evaluate(() => document.getElementById('toast').classList.add('hidden'));
+    }
+  } finally {
+    await context.close();
+  }
+});
