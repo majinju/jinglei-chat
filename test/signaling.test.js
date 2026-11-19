@@ -146,13 +146,13 @@ test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () 
   const [callerId, calleeId] = ids;
 
   hub.handle(caller, JSON.stringify({ type: 'call', to: calleeId }));
-  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, targetAwake: true });
+  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, toUserId: null, targetAwake: true });
   assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId, fromUserId: null, video: false });
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
 
   hub.handle(callee, JSON.stringify({ type: 'accept', to: callerId }));
-  assert.deepEqual(caller.last('accepted'), { type: 'accepted', from: calleeId });
+  assert.deepEqual(caller.last('accepted'), { type: 'accepted', from: calleeId, fromUserId: null });
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.IN_CALL);
 
   const offer = { type: 'session-description', sdp: 'v=0 offer' };
@@ -219,7 +219,7 @@ test('呼叫处于休眠状态的终端时给出提示但仍可发起', () => {
 
   hub.handle(b, JSON.stringify({ type: 'sleep' }));
   hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
-  assert.deepEqual(a.last('calling'), { type: 'calling', to: bId, targetAwake: false });
+  assert.deepEqual(a.last('calling'), { type: 'calling', to: bId, toUserId: null, targetAwake: false });
   assert.equal(b.last('incoming').from, aId);
 });
 
@@ -386,7 +386,7 @@ test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程
 
   // 按账号呼叫 → 与 call 相同的状态机与 incoming（带 fromUserId 供前端显示姓名）
   hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
-  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, targetAwake: true });
+  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, toUserId: 22, targetAwake: true });
   assert.deepEqual(callee.last('incoming'), {
     type: 'incoming', from: caller.last('welcome').id, fromUserId: 11, video: false,
   });

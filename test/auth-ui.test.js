@@ -91,6 +91,7 @@ browserTest('auth-ui: 未登录拦截 → 注册 → 主界面 → 刷新 → �
   // 5. 刷新后仍保持登录
   await page.reload();
   await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 10000 });
+  await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
   assert.equal(await page.evaluate(() => !!window.__voiceClient), true);
 
   // 6. 登出 → 回到登录页
@@ -102,6 +103,7 @@ browserTest('auth-ui: 未登录拦截 → 注册 → 主界面 → 刷新 → �
   await page.locator('#authPassword').fill('pass1234');
   await page.locator('#authSubmit').click();
   await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 10000 });
+  await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
   assert.equal(await page.evaluate(() => !!window.__voiceClient), true);
 
   await context.close();

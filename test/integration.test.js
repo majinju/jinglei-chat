@@ -123,14 +123,14 @@ test('真实 WebSocket 服务：端到端信令交换与忙线处理', async () 
     await b.waitPeer(idC);
 
     a.send({ type: 'call', to: idB });
-    assert.deepEqual(await a.wait('calling'), { type: 'calling', to: idB, targetAwake: true });
+    assert.deepEqual(await a.wait('calling'), { type: 'calling', to: idB, toUserId: null, targetAwake: true });
     assert.deepEqual(await b.wait('incoming'), { type: 'incoming', fromUserId: null, from: idA, video: false });
 
     c.send({ type: 'call', to: idB });
     assert.deepEqual(await c.wait('busy'), { type: 'busy', from: idB });
 
     b.send({ type: 'accept', to: idA });
-    assert.deepEqual(await a.wait('accepted'), { type: 'accepted', from: idB });
+    assert.deepEqual(await a.wait('accepted'), { type: 'accepted', from: idB, fromUserId: null });
 
     const sdp = { type: 'offer', sdp: 'fake-sdp-offer' };
     a.send({ type: 'offer', to: idB, sdp });
@@ -149,7 +149,7 @@ test('真实 WebSocket 服务：端到端信令交换与忙线处理', async () 
 
     // 释放后可再次呼叫
     c.send({ type: 'call', to: idB });
-    assert.deepEqual(await c.wait('calling'), { type: 'calling', to: idB, targetAwake: true });
+    assert.deepEqual(await c.wait('calling'), { type: 'calling', to: idB, toUserId: null, targetAwake: true });
   } finally {
     a.close();
     b.close();

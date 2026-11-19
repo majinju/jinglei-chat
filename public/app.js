@@ -157,6 +157,7 @@ class VoiceClient {
     this.localStream = null;
     this.remoteStream = null;
     this.peerId = null;
+    this.peerUserId = null;
     this.state = 'offline';
     this.iceServers = DEFAULT_ICE_SERVERS;
     this.iceQueue = [];
@@ -437,6 +438,7 @@ class VoiceClient {
 
       case 'calling':
         this.peerId = msg.to;
+        this.peerUserId = msg.toUserId || null;
         this.setStatus('calling', msg.to);
         this._startRingTimeout();
         if (msg.targetAwake === false) {
@@ -446,6 +448,7 @@ class VoiceClient {
 
       case 'incoming':
         this.peerId = msg.from;
+        this.peerUserId = msg.fromUserId || null;
         // 来电方显示账号姓名（从好友列表解析），未知则回退终端编号
         this.peerName = this._resolveUserName(msg.fromUserId) || null;
         // 对端是否发起的是视频通话：来电弹窗给出标识，接听即视为同意开启视频
@@ -457,6 +460,7 @@ class VoiceClient {
 
       case 'accepted':
         this.peerId = msg.from;
+        if (msg.fromUserId) this.peerUserId = msg.fromUserId;
         this._clearRingTimeout();
         this.setStatus('connecting', msg.from);
         this._startOutgoing();
@@ -966,11 +970,14 @@ class VoiceClient {
   endCall(notify = true, reason = 'hangup') {
     const target = this.peerId;
     // P7：通话结束上报，写入双方私聊的通话记录（时间/时长）
-    if (target && this.authUser) {
+    // 注意：this.peerId 是信令终端 id，落库必须用账号 userId
+    const peerUserId = Number(this.peerUserId);
+    // 只由主动挂断的一端上报，避免双方各写一条重复记录
+    if (peerUserId && this.authUser && notify !== false) {
       const answered = this.state === 'connected';
       const durationSec = answered && this.startedAt ? Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)) : 0;
       this.sendQuiet({
-        type: 'call-end', peerId: target,
+        type: 'call-end', peerId: peerUserId,
         kind: this.videoAvailable || this.wantVideo ? 'video' : 'voice',
         startedAt: this.startedAt || Date.now(), durationSec, answered,
       });
@@ -995,6 +1002,7 @@ class VoiceClient {
     this.remoteStream = null;
     this.iceQueue = [];
     this.peerId = null;
+    this.peerUserId = null;
     this.peerName = null;
     this.muted = false;
     this._setToolText(this.dom.muteBtn, '静音');

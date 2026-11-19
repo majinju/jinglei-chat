@@ -510,8 +510,8 @@ function localDateTime(offsetMs) {
     await a.waitForTimeout(800);
     const callTextA = await a.locator('#chatLog').textContent();
     const callTextB = await b.locator('#chatLog').textContent();
-    check('主叫私聊出现通话记录', /语音通话\s*·\s*\d{2}:\d{2}/.test(callTextA.replace(/\s+/g, ' ')), callTextA.slice(-80));
-    check('被叫私聊出现通话记录', /语音通话\s*·\s*\d{2}:\d{2}/.test(callTextB.replace(/\s+/g, ' ')), callTextB.slice(-80));
+    check('主叫私聊出现通话记录', /语音通话\s*·\s*\d+:\d{2}/.test(callTextA.replace(/\s+/g, ' ')), callTextA.slice(-80));
+    check('被叫私聊出现通话记录', /语音通话\s*·\s*\d+:\d{2}/.test(callTextB.replace(/\s+/g, ' ')), callTextB.slice(-80));
     check('双方通话记录均落库', callRecordCount(prep.aId, prep.bId) >= beforeCalls + 2);
     await a.screenshot({ path: `${OUT}/16-call-record.png` });
 
@@ -550,6 +550,7 @@ function localDateTime(offsetMs) {
     await m.waitForSelector('#settingsModal:not(.hidden)', { timeout: 6000 });
     check('移动端设置面板可用', await m.locator('#recordList').isVisible());
     await m.screenshot({ path: `${OUT}/19-mobile-settings.png` });
+    await m.locator('#settingsClose').click();
     await m.locator('#meetLeaveBtn2').click();
 
     const realErrors = allErrors.filter((e) => !/favicon|400 \(Bad Request\)|Failed to load resource/i.test(e));
