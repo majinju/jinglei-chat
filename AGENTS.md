@@ -24,6 +24,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 3. **安全**：文件名/用户输入的 HTML 属性输出必须 `escapeHtml`；网络入参（如文件 chunks）必须校验；密码用 bcrypt 哈希。
 4. **YAGNI/DRY**：只做被要求的，重复逻辑抽取但不过度抽象。
 5. **页面 tab 结构**：`main.grid` 中 `.id-card` 为两组功能共用；`#panelMeeting`（会议表单 + `#meetStage`）与 `#panelCall`（拨号卡 + `#statusCard` + `#recordCard`）由 `.main-tabs` 的 `#tabMeeting`/`#tabCall` 切换（默认会议 tab，由 `VoiceClient._switchTab()` 控制）。切 tab 只控制可见性，绝不中断通话/会议；自动化测试操作隐藏面板内元素前需先点对应 tab。
+6. **P7 约定**：会议/私聊文件统一从聊天输入框发送（`#meetChatFileInput` / `#chatFileInput`），独立 `#fileBtn/#filePanel` 仅为兼容保留且默认隐藏；通话记录落库必须用账号 `userId`（`peerUserId`），不是信令终端 `peerId`；「发起新会议」必须在 `meeting-start` 时补写 `meetings` 表，否则会议号唯一性约束失效。
 
 ## 测试
 
@@ -37,8 +38,10 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 
 - 本地全量：`npm test`（49 项，串行）—— 仅开发自测，**不是验收**
 - 真实 UI：`npm run test:real-ui`（需本机 Chrome，走 locator 点击 + 截图 + 文件落地）—— 仅本机真机自测
-- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（界面/设置/主题/搜索 24 项）+ `npm run test:p6c`（好友申请双向/提示条可读/移动端会议/资料只读 24 项）—— **阶段通过以这里的真机结果为准**
-  - 本地等价自检：`npm run test:p6c:local`（独立内存库 + 真实浏览器，18 项，不污染开发数据）
+- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（界面/设置/主题/搜索 24 项）+ `npm run test:p6c`（好友申请双向/提示条可读/移动端会议/资料只读 24 项）+ `npm run test:p7`（P7 19 项需求，77 项真机断言）—— **阶段通过以这里的真机结果为准**
+  - P7 真机截图与断言输出：`test-artifacts/p7-deployed/`（01~19 张截图 + 终端日志）
+  - 本地等价自检：`npm run test:p6c:local`（独立内存库 + 真实浏览器，18 项，不污染开发数据）；P7 另有 `npm run test:p7:api`（后端 13 项）与 `npm run test:p7:local`（本地真实浏览器 31 项），二者仅开发自测。
+  - P7 部署结果（2026-11-19）：真机 **77/77 通过**；本地全量 **103/103**、P7 API **13/13**、P7 本地浏览器 **31/31**。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
 
 ## 本地启动

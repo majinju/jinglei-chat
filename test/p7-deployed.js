@@ -498,7 +498,8 @@ function localDateTime(offsetMs) {
     );
     check('私聊同样支持文件消息', true);
 
-    const beforeCalls = callRecordCount(prep.aId, prep.bId);
+    const beforeCallsA = callRecordCount(prep.aId, prep.bId);
+    const beforeCallsB = callRecordCount(prep.bId, prep.aId);
     await a.locator('#dmCallVoice').click();
     await b.waitForSelector('#incoming:not(.hidden)', { timeout: 12000 });
     await b.locator('#acceptBtn').click();
@@ -512,7 +513,9 @@ function localDateTime(offsetMs) {
     const callTextB = await b.locator('#chatLog').textContent();
     check('主叫私聊出现通话记录', /语音通话\s*·\s*\d+:\d{2}/.test(callTextA.replace(/\s+/g, ' ')), callTextA.slice(-80));
     check('被叫私聊出现通话记录', /语音通话\s*·\s*\d+:\d{2}/.test(callTextB.replace(/\s+/g, ' ')), callTextB.slice(-80));
-    check('双方通话记录均落库', callRecordCount(prep.aId, prep.bId) >= beforeCalls + 2);
+    check('双方通话记录均落库',
+      callRecordCount(prep.aId, prep.bId) >= beforeCallsA + 1
+      && callRecordCount(prep.bId, prep.aId) >= beforeCallsB + 1);
     await a.screenshot({ path: `${OUT}/16-call-record.png` });
 
     // ---------- 11. 系统账号推送 ----------
