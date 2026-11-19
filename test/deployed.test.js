@@ -287,10 +287,15 @@ browserTest('⑧ 会议文件传输：A 发送 → B 接收确认 → 落地内�
     await a.locator('#fileInput').setInputFiles({
       name: 'deploy.txt', mimeType: 'text/plain', buffer: Buffer.from(content),
     });
+    // 走真实交互：先进入「待发送」，点「发送」后才发出提议
+    await a.locator('[data-send]').first().waitFor({ timeout: 5000 });
+    await a.locator('[data-send]').first().click();
     await b.waitForFunction(() => window.__voiceClient.files?.receiving?.size > 0, null, { timeout: 12000 });
     await b.locator('#fileBtn').click();
+    // 先注册下载监听再点接收，规避小文件下载竞态
+    const downloadPromise = b.waitForEvent('download', { timeout: 20000 });
     await b.locator('[data-accept]').first().click();
-    const download = await b.waitForEvent('download', { timeout: 20000 });
+    const download = await downloadPromise;
     assert.equal(download.suggestedFilename(), 'deploy.txt');
     const p = await download.path();
     assert.equal(fs.readFileSync(p, 'utf8'), content);

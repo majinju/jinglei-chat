@@ -732,13 +732,18 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
       name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(content),
     });
 
+    // 走真实交互：选文件后先进入「待发送」，需点「发送」才发出提议
+    await a.locator('[data-send]').first().waitFor({ timeout: 5000 });
+    await a.locator('[data-send]').first().click();
+
     // B 端应收到传输提议（即使没打开文件面板）
     await b.waitForFunction(() => window.__voiceClient.files?.receiving?.size > 0, null, { timeout: 10000 });
     await b.locator('#fileBtn').click();
+    // 先注册下载监听，再点接收，避免小文件下载先于监听触发的竞态
+    const downloadPromise = b.waitForEvent('download', { timeout: 15000 });
     await b.locator('[data-accept]').first().click();
 
     // B 端触发自动下载，校验内容
-    const downloadPromise = b.waitForEvent('download', { timeout: 15000 });
     const download = await downloadPromise;
     const path = await download.path();
     assert.equal(download.suggestedFilename(), 'notes.txt');

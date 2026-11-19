@@ -122,6 +122,7 @@ class VoiceClient {
       filePick: document.getElementById('filePick'),
       fileTarget: document.getElementById('fileTarget'),
       fileList: document.getElementById('fileList'),
+      fileIncoming: document.getElementById('fileIncoming'),
     };
 
     this.ws = null;
@@ -1237,7 +1238,9 @@ class VoiceClient {
     this.board = null;
     this.dom.boardPanel.classList.add('hidden');
     this.dom.boardBtn.textContent = '白板';
+    this.files?.dispose();
     this.files = null;
+    this._clearFileIncoming();
     this.dom.filePanel.classList.add('hidden');
     this.dom.fileBtn.textContent = '传文件';
     if (this._desktopPipOpen) {
@@ -1429,34 +1432,91 @@ class VoiceClient {
 
   _onFileEvent(event) {
     switch (event.kind) {
+      case 'pending-add':
+        this.showToast(`已选择文件「${event.name}」，点击「发送」后开始传输`, 4000);
+        break;
       case 'incoming-offer':
         this.showToast(`${event.from} 发送文件「${event.name}」(${Math.ceil(event.size / 1024)} KB)`, 8000);
+        this._showFileIncoming(event);
         break;
-      case 'recv-done': this.showToast(`已接收文件：${event.name}`, 4000); break;
+      case 'recv-done':
+        this._clearFileIncoming();
+        this.showToast(`已接收文件：${event.name}`, 4000);
+        break;
       case 'send-done': this.showToast(`文件已发送：${event.name}`, 3000); break;
       case 'send-rejected': this.showToast('对方拒绝了文件传输'); break;
+      case 'canceled': this._clearFileIncoming(); break;
       case 'error': this.showToast(event.message, 5000); break;
       default: break;
     }
   }
 
+  /**
+   * 收到 ft-offer 时，在页面上常驻显示一个固定位置的接收卡片。
+   * 即使 #filePanel 隐藏，接收方也能看到并点击 [data-accept] 接受文件。
+   * 注意：卡片容器在 DOM 中位于 #filePanel 之前，因此 [data-accept] first()
+   * 命中的是这个常驻卡片，不会与面板内（隐藏）的接收行冲突。
+   */
+  _showFileIncoming(event) {
+    const box = this.dom.fileIncoming;
+    if (!box || !this.files || !this.meetingActive) return;
+    const card = document.createElement('div');
+    card.className = 'file-incoming-card';
+    card.innerHTML = `
+      <div class="file-incoming-info">
+        <span class="file-incoming-name">📄 ${escapeHtml(event.name)}</span>
+        <span class="file-incoming-meta">${Math.ceil(event.size / 1024)} KB · 来自 ${escapeHtml(event.from)}</span>
+      </div>
+      <div class="file-incoming-actions">
+        <button class="btn btn-primary" data-accept="${escapeHtml(event.id)}" type="button">接收</button>
+        <button class="btn btn-ghost" data-reject="${escapeHtml(event.id)}" type="button">拒绝</button>
+      </div>`;
+    card.querySelector('[data-accept]').addEventListener('click', () => {
+      this.files?.accept(event.id);
+      this._clearFileIncoming();
+      this._toggleFilePanel(true);
+    });
+    card.querySelector('[data-reject]').addEventListener('click', () => {
+      this.files?.reject(event.id);
+      this._clearFileIncoming();
+    });
+    box.appendChild(card);
+    box.classList.remove('hidden');
+  }
+
+  _clearFileIncoming() {
+    const box = this.dom.fileIncoming;
+    if (!box) return;
+    box.innerHTML = '';
+    box.classList.add('hidden');
+  }
+
   _renderFiles() {
     if (!this.files || !this.meetingActive) return;
     const rows = [];
+    // 待发送：用户已选文件但尚未确认，显示「发送」按钮
+    for (const [id, task] of this.files.pending) {
+      rows.push(`<div class="file-row"><span class="file-name">… ${escapeHtml(task.name)}（待发送）</span>
+        <button class="btn btn-primary" data-send="${escapeHtml(id)}" type="button">发送</button>
+        <button class="btn btn-ghost" data-cancel="${escapeHtml(id)}" type="button">取消</button></div>`);
+    }
     for (const [id, task] of this.files.sending) {
       const pct = Math.round((task.index / task.chunks) * 100);
       rows.push(`<div class="file-row"><span class="file-name">↑ ${escapeHtml(task.name)}</span>
         <span class="file-bar"><span style="width:${pct}%"></span></span><span>${pct}%</span>
-        <button class="btn btn-ghost" data-cancel="${id}" type="button">取消</button></div>`);
+        <button class="btn btn-ghost" data-cancel="${escapeHtml(id)}" type="button">取消</button></div>`);
     }
     for (const [id, task] of this.files.receiving) {
       const pct = Math.round((task.received / task.chunks) * 100);
       rows.push(`<div class="file-row"><span class="file-name">↓ ${escapeHtml(task.name)}</span>
         <span class="file-bar"><span style="width:${pct}%"></span></span><span>${pct}%</span>
-        <button class="btn btn-ghost" data-accept="${id}" type="button">接收</button>
-        <button class="btn btn-ghost" data-cancel="${id}" type="button">取消</button></div>`);
+        <button class="btn btn-ghost" data-accept="${escapeHtml(id)}" type="button">接收</button>
+        <button class="btn btn-ghost" data-cancel="${escapeHtml(id)}" type="button">取消</button></div>`);
     }
     this.dom.fileList.innerHTML = rows.join('') || '<span class="empty">暂无传输任务</span>';
+    for (const btn of this.dom.fileList.querySelectorAll('[data-send]')) {
+      btn.addEventListener('click', () => this.files.sendPending(btn.dataset.send));
+    }
     for (const btn of this.dom.fileList.querySelectorAll('[data-accept]')) {
       btn.addEventListener('click', () => this.files.accept(btn.dataset.accept));
     }
@@ -1619,7 +1679,8 @@ class VoiceClient {
     this.dom.filePick.addEventListener('click', () => this.dom.fileInput.click());
     this.dom.fileInput.addEventListener('change', () => {
       const file = this.dom.fileInput.files?.[0];
-      if (file) this.files?.sendFile(file, this.dom.fileTarget.value || null);
+      // 先进入「待发送」列表，由用户点 [data-send]「发送」后才真正发出 offer
+      if (file) this.files?.prepareFile(file, this.dom.fileTarget.value || null);
       this.dom.fileInput.value = '';
     });
     this.dom.boardBtn.addEventListener('click', () => this._toggleBoard());
