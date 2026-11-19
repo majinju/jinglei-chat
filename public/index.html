@@ -88,6 +88,7 @@
             <label>颜色 <input id="boardColor" type="color" value="#e11d48"></label>
             <label>粗细 <input id="boardWidth" type="range" min="1" max="12" value="3"></label>
             <button id="boardUndo" class="btn btn-ghost" type="button">撤销</button>
+            <button id="boardRedo" class="btn btn-ghost" type="button">重做</button>
             <button id="boardClear" class="btn btn-ghost" type="button">清空</button>
             <button id="boardClose" class="btn btn-ghost" type="button">关闭白板</button>
             <span class="board-hint">所有人同步绘制</span>
@@ -222,6 +223,7 @@
     </footer>
   </div>
   <script src="/vendor/mediasoup-client.js?v=__V__"></script>
+  <script src="/core/util.js?v=__V__"></script>
   <script src="/meeting.js?v=__V__"></script>
   <script src="/sfu-client.js?v=__V__"></script>
   <script src="/whiteboard.js?v=__V__"></script>

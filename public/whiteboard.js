@@ -19,6 +19,7 @@ class Whiteboard {
     this.canvas = null;
     this.ctx = null;
     this.strokes = []; // { color, width, points, author }
+    this.redoStack = []; // P4：撤销的笔，供重做
     this.current = null;
     this.color = '#e11d48';
     this.width = 3;
@@ -60,6 +61,7 @@ class Whiteboard {
     this.canvas.setPointerCapture(e.pointerId);
     this.current = { color: this.color, width: this.width, points: [this._pos(e)], author: 'me' };
     this.strokes.push(this.current);
+    this.redoStack.length = 0; // 新笔画后重做栈失效
     this._redraw();
   }
 
@@ -147,6 +149,7 @@ class Whiteboard {
 
   clear() {
     this.strokes = [];
+    this.redoStack.length = 0;
     this._redraw();
     this.send({ type: 'room-signal', data: { kind: 'wb-clear' } });
   }
@@ -154,12 +157,25 @@ class Whiteboard {
   undo() {
     for (let i = this.strokes.length - 1; i >= 0; i -= 1) {
       if (this.strokes[i].author === 'me') {
-        this.strokes.splice(i, 1);
+        const [removed] = this.strokes.splice(i, 1);
+        this.redoStack.push(removed);
         break;
       }
     }
     this._redraw();
     this.send({ type: 'room-signal', data: { kind: 'wb-undo' } });
+  }
+
+  /** P4：重做最近撤销的一笔（本地恢复 + 广播，全员可见） */
+  redo() {
+    const stroke = this.redoStack.pop();
+    if (!stroke) return;
+    this.strokes.push({ ...stroke, author: 'me' });
+    this._redraw();
+    this.send({ type: 'room-signal', data: {
+      kind: 'wb-stroke', color: stroke.color, width: stroke.width,
+      points: stroke.points, finalized: true,
+    } });
   }
 
   /** 加入会议后请求同步已有画布 */

@@ -116,7 +116,9 @@ class MeetingSession {
       const track = stream.getVideoTracks()[0];
       this.screenStream = stream;
       for (const connection of this.connections.values()) {
-        const sender = connection.pc.getSenders().find((s) => s.track?.kind === 'video');
+        // 优先用已有 video sender（含预建的空轨 transceiver），replaceTrack 不触发重协商
+        const sender = connection.videoTransceiver?.sender
+          || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
         if (sender) await sender.replaceTrack(track);
         else connection.pc.addTrack(track, stream);
       }
@@ -138,10 +140,11 @@ class MeetingSession {
     if (!this.screenStream) return;
     const cameraTrack = this.localStream?.getVideoTracks()[0] ?? null;
     for (const connection of this.connections.values()) {
-      const sender = connection.pc.getSenders().find((s) => s.track?.kind === 'video');
+      const sender = connection.videoTransceiver?.sender
+        || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
       if (sender) {
         if (cameraTrack) await sender.replaceTrack(cameraTrack);
-        else connection.pc.removeTrack(sender);
+        else await sender.replaceTrack(null); // 保留 transceiver，仅清空轨，避免下次共享又要重协商
       }
     }
     for (const track of this.screenStream.getTracks()) track.stop();
@@ -237,10 +240,18 @@ class MeetingSession {
     this.connections.set(remoteId, connection);
 
     // 本地轨加入连接（触发 negotiationneeded → 自动发 offer）
+    let hasVideoSender = false;
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) {
         pc.addTrack(track, this.localStream);
+        if (track.kind === 'video') hasVideoSender = true;
       }
+    }
+    // P4 修复：即使入会未开视频，也预建一个 video transceiver（sendonly，轨为空）。
+    // 这样共享屏幕时可直接 replaceTrack 到它，无需 addTrack 触发重协商
+    // （impolite 方会忽略该 negotiationneeded，导致对端看不到共享画面）。
+    if (!hasVideoSender) {
+      connection.videoTransceiver = pc.addTransceiver('video', { direction: 'sendonly' });
     }
 
     pc.onnegotiationneeded = async () => {

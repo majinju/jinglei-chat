@@ -115,6 +115,7 @@ class VoiceClient {
       boardColor: document.getElementById('boardColor'),
       boardWidth: document.getElementById('boardWidth'),
       boardUndo: document.getElementById('boardUndo'),
+      boardRedo: document.getElementById('boardRedo'),
       boardClear: document.getElementById('boardClear'),
       boardClose: document.getElementById('boardClose'),
       filePanel: document.getElementById('filePanel'),
@@ -1873,6 +1874,7 @@ class VoiceClient {
       if (e.detail?.tab === 'chat') this._toggleChat(true);
     });
     this.dom.boardUndo.addEventListener('click', () => this.board?.undo());
+    this.dom.boardRedo?.addEventListener('click', () => this.board?.redo());
     this.dom.boardClear.addEventListener('click', () => this.board?.clear());
     this.dom.boardColor.addEventListener('input', () => {
       if (this.board) this.board.color = this.dom.boardColor.value;
