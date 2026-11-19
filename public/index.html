@@ -37,6 +37,44 @@
         <p class="hint">把编号告诉对方，对方就能呼叫你。每个打开页面的访问方都会自动获得一个唯一编号。</p>
       </section>
 
+      <section class="card meet-card">
+        <div class="card-title">多人会议 <span class="title-tag">NEW</span></div>
+        <form id="meetForm" class="call-form">
+          <input id="meetRoomInput" maxlength="16" placeholder="输入会议号（如 TEAM01）" autocomplete="off" aria-label="会议号">
+          <button id="meetJoinBtn" class="btn btn-primary" type="submit">加入会议</button>
+          <button id="meetLeaveBtn" class="btn btn-secondary hidden" type="button">离开</button>
+        </form>
+        <div class="call-options">
+          <label class="toggle"><input type="checkbox" id="meetVideo" checked> 开启视频</label>
+          <label>模式
+            <select id="meetMode" class="mini-select">
+              <option value="mesh">P2P Mesh（≤6 人）</option>
+              <option value="sfu">SFU 中转（多人）</option>
+            </select>
+          </label>
+          <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="可选"></label>
+        </div>
+        <p id="meetHint" class="hint">不同设备输入相同会议号即可进入同一会议；会议号 4~16 位字母数字。</p>
+      </section>
+
+      <section id="meetStage" class="card meet-stage hidden">
+        <div class="stage-top">
+          <span id="meetRoomLabel" class="stage-room">会议 ---</span>
+          <span id="meetModeLabel" class="stage-mode">Mesh</span>
+          <span id="meetCount" class="count">0 人</span>
+        </div>
+        <div id="meetGrid" class="meet-grid"></div>
+        <div class="meet-tools">
+          <button id="meetMicBtn" class="btn btn-secondary" type="button">静音</button>
+          <button id="meetCamBtn" class="btn btn-secondary" type="button">关闭摄像头</button>
+          <button id="shareBtn" class="btn btn-secondary" type="button" disabled title="下一阶段开放">共享屏幕</button>
+          <button id="boardBtn" class="btn btn-secondary" type="button" disabled title="下一阶段开放">白板</button>
+          <button id="fileBtn" class="btn btn-secondary" type="button" disabled title="下一阶段开放">传文件</button>
+          <button id="pipBtn" class="btn btn-secondary" type="button" disabled title="下一阶段开放">悬浮窗</button>
+          <button id="meetLeaveBtn2" class="btn btn-danger" type="button">离开会议</button>
+        </div>
+      </section>
+
       <section class="card call-card">
         <div class="card-title">拨号呼叫</div>
         <form id="callForm" class="call-form">
@@ -110,6 +148,9 @@
       <span><a href="/cert">手机端接入指引（为什么手机上没声音 / 怎么配置 HTTPS / 后台通话说明）</a></span>
     </footer>
   </div>
+  <script src="/vendor/mediasoup-client.js?v=__V__"></script>
+  <script src="/meeting.js?v=__V__"></script>
+  <script src="/sfu-client.js?v=__V__"></script>
   <script src="/app.js?v=__V__"></script>
 </body>
 </html>

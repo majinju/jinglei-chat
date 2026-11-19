@@ -5,12 +5,13 @@
   "description": "基于 WebRTC 的网页语音呼叫演示：自动分配编号、按编号呼叫、接听通话",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "start:https": "node scripts/start-https.js",
-    "tunnel": "node scripts/tunnel.js",
-    "serve": "node scripts/tunnel.js",
+    "start": "cross-env ENABLE_SFU=1 node server.js",
+    "start:https": "cross-env ENABLE_SFU=1 node scripts/start-https.js",
+    "tunnel": "cross-env ENABLE_SFU=1 node scripts/tunnel.js",
+    "serve": "cross-env ENABLE_SFU=1 node scripts/tunnel.js",
     "cert": "node scripts/gen-cert.js",
-    "test": "node --test test/*.test.js",
+    "build:vendor": "esbuild node_modules/mediasoup-client/lib/index.js --bundle --format=iife --global-name=mediasoupClient --outfile=public/vendor/mediasoup-client.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:unit": "node --test test/signaling.test.js",
     "test:integration": "node --test test/integration.test.js",
     "test:e2e": "node --test test/e2e.test.js"
@@ -19,9 +20,13 @@
     "node": ">=18"
   },
   "dependencies": {
+    "mediasoup": "^3.32.2",
+    "mediasoup-client": "^3.26.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "cross-env": "^10.1.0",
+    "esbuild": "^0.28.2",
     "playwright-core": "^1.49.0"
   }
 }

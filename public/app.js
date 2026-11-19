@@ -19,6 +19,13 @@ function getClientKey() {
   }
 }
 
+/** HTML 转义：渲染成员昵称等不可信文本时防止注入 */
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch]);
+}
+
 const STATUS_TEXT = {
   offline: '连接已断开，正在重连…',
   calling: '正在呼叫…',
@@ -82,6 +89,27 @@ class VoiceClient {
       recTime: document.getElementById('recTime'),
       recordCard: document.getElementById('recordCard'),
       recordings: document.getElementById('recordings'),
+      // 多人会议
+      meetForm: document.getElementById('meetForm'),
+      meetRoomInput: document.getElementById('meetRoomInput'),
+      meetJoinBtn: document.getElementById('meetJoinBtn'),
+      meetLeaveBtn: document.getElementById('meetLeaveBtn'),
+      meetLeaveBtn2: document.getElementById('meetLeaveBtn2'),
+      meetVideo: document.getElementById('meetVideo'),
+      meetMode: document.getElementById('meetMode'),
+      meetName: document.getElementById('meetName'),
+      meetHint: document.getElementById('meetHint'),
+      meetStage: document.getElementById('meetStage'),
+      meetRoomLabel: document.getElementById('meetRoomLabel'),
+      meetModeLabel: document.getElementById('meetModeLabel'),
+      meetCount: document.getElementById('meetCount'),
+      meetGrid: document.getElementById('meetGrid'),
+      meetMicBtn: document.getElementById('meetMicBtn'),
+      meetCamBtn: document.getElementById('meetCamBtn'),
+      shareBtn: document.getElementById('shareBtn'),
+      boardBtn: document.getElementById('boardBtn'),
+      fileBtn: document.getElementById('fileBtn'),
+      pipBtn: document.getElementById('pipBtn'),
     };
 
     this.ws = null;
@@ -138,6 +166,11 @@ class VoiceClient {
     /** pc 在页面后台期间失败：暂不挂断，回前台后尝试恢复 */
     this._failedWhileHidden = false;
     this._recoverTimer = null;
+
+    // ---- 多人会议 ----
+    /** @type {MeetingSession|null} 会议会话（与 1:1 通话互斥） */
+    this.meeting = null;
+    this.meetingActive = false;
 
     // 恢复上次记住的默认值：视频开关 / 接通自动录音
     try {
@@ -291,6 +324,10 @@ class VoiceClient {
   }
 
   onMessage(msg) {
+    // 多人会议模式：房间相关信令与 SDP/ICE 优先交给会议会话处理
+    // （会议与 1:1 呼叫互斥，因此不会误路由）
+    if (this.meetingActive && this.meeting?.onMessage(msg)) return;
+
     switch (msg.type) {
       case 'welcome':
         this.id = msg.id;
@@ -299,7 +336,18 @@ class VoiceClient {
         this.dom.myId.textContent = this.id;
         this.setBadge('online', '在线');
         // 通话中掉线重连：若媒体通道仍在则恢复通话，否则回到空闲
-        if (this.pc && ['connected', 'connecting'].includes(this.pc.connectionState)) {
+        if (this.meetingActive) {
+          // 会议中重连：Mesh 模式可重新 join（重建所有 pc）；
+          // SFU 模式需重建 transport，直接提示用户重新加入更可靠。
+          const roomId = this.meeting?.roomId;
+          if (this.meeting?.mode === 'sfu') {
+            this._leaveMeeting();
+            this.showToast('网络重连，请重新加入 SFU 会议', 5000);
+          } else if (roomId) {
+            this.meeting.joined = false;
+            this.meeting.send({ type: 'room-join', roomId, mode: this.meeting.mode, video: this.videoEnabled, name: this.id });
+          }
+        } else if (this.pc && ['connected', 'connecting'].includes(this.pc.connectionState)) {
           this.setStatus(this.pc.connectionState === 'connected' ? 'connected' : 'connecting', this.peerId);
         } else {
           this.setStatus('idle');
@@ -1099,6 +1147,123 @@ class VoiceClient {
 
   // ---------------- UI ----------------
 
+  // ---------------- 多人会议 ----------------
+
+  _ensureMeeting(mode = 'mesh') {
+    const Klass = mode === 'sfu' && window.SfuClientSession ? SfuClientSession : MeetingSession;
+    if (this.meeting && this.meeting instanceof Klass) return this.meeting;
+    // 切换模式：销毁旧会话，重建新会话
+    if (this.meeting) {
+      try { this.meeting.leave(); } catch { /* 忽略 */ }
+    }
+    this.meeting = new Klass({
+      send: (payload) => this.send(payload),
+      iceServers: this.iceServers,
+      onChange: () => this._renderMeeting(),
+      onEvent: (event) => this._onMeetingEvent(event),
+    });
+    return this.meeting;
+  }
+
+  async _joinMeeting(event) {
+    event.preventDefault();
+    if (this.state !== 'idle' || this.pc) {
+      this.showToast('请先结束当前通话再加入会议');
+      return;
+    }
+    if (this.meetingActive) return;
+    const roomId = this.dom.meetRoomInput.value.trim();
+    if (!roomId) {
+      this.showToast('请输入会议号');
+      return;
+    }
+    const video = this.dom.meetVideo.checked;
+    const mode = this.dom.meetMode.value;
+    const name = this.dom.meetName.value.trim() || this.id;
+    const meeting = this._ensureMeeting(mode);
+    meeting.iceServers = this.iceServers;
+    // 必须先标记激活：SFU 的 join() 内部要等待 sfu-join 应答，
+    // 若此时 meetingActive 仍为 false，应答会被 VoiceClient 当普通消息丢弃
+    this.meetingActive = true;
+    const ok = await meeting.join(roomId, { mode, video, name });
+    if (!ok) {
+      this.meetingActive = false;
+      return;
+    }
+    this.dom.meetJoinBtn.disabled = true;
+    this.dom.meetLeaveBtn.classList.remove('hidden');
+    this.dom.meetStage.classList.remove('hidden');
+    this.dom.meetRoomLabel.textContent = `会议 ${roomId.toUpperCase()}`;
+    this.dom.meetModeLabel.textContent = mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh';
+    this.dom.meetHint.textContent = '会议中：可共享屏幕、使用白板、传文件';
+    this.setStatus('meeting');
+    this._acquireWakeLock();
+    this._renderMeeting();
+  }
+
+  _leaveMeeting() {
+    if (!this.meetingActive) return;
+    this.meeting?.leave();
+    this.meetingActive = false;
+    this.dom.meetJoinBtn.disabled = false;
+    this.dom.meetLeaveBtn.classList.add('hidden');
+    this.dom.meetStage.classList.add('hidden');
+    this.dom.meetHint.textContent = '不同设备输入相同会议号即可进入同一会议；会议号 4~16 位字母数字。';
+    this.setStatus('idle');
+    this._releaseWakeLock();
+  }
+
+  _onMeetingEvent(event) {
+    switch (event.kind) {
+      case 'error': this.showToast(event.message, 5000); break;
+      case 'warn': this.showToast(event.message, 4000); break;
+      case 'info': this.showToast(event.message, 3000); break;
+      case 'peer-joined': this.showToast(`${event.name || event.id} 加入了会议`); break;
+      case 'peer-left': this.showToast(`成员 ${event.id} 离开了会议`); break;
+      case 'mode-changed':
+        this.meeting?.setMode(event.mode);
+        this.dom.meetModeLabel.textContent = event.mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh';
+        this.showToast(`会议已切换到 ${event.mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh'} 模式`, 4000);
+        break;
+      case 'peer-failed': this.showToast(`与 ${event.id} 的连接失败，可尝试切换会议模式`, 5000); break;
+      default: break;
+    }
+  }
+
+  _renderMeeting() {
+    if (!this.meetingActive || !this.meeting) return;
+    const streams = this.meeting.remoteStreams();
+    this.dom.meetCount.textContent = `${streams.length + 1} 人`;
+    const localStream = this.meeting.localStream;
+    const hasVideo = Boolean(localStream?.getVideoTracks().length);
+    const camOn = hasVideo && localStream.getVideoTracks()[0].enabled;
+    this.dom.meetCamBtn.textContent = camOn ? '关闭摄像头' : '开启摄像头';
+    this.dom.meetMicBtn.textContent = localStream?.getAudioTracks()[0]?.enabled === false ? '取消静音' : '静音';
+
+    // 本地画面
+    let html = `<div class="meet-tile tile-local">
+      <video id="meetLocalVideo" autoplay playsinline muted></video>
+      <span class="tile-name">我（${this.id}）</span>
+      ${!camOn ? '<span class="tile-off">摄像头已关</span>' : ''}
+    </div>`;
+    for (const peer of streams) {
+      html += `<div class="meet-tile" data-peer="${peer.id}">
+        <video autoplay playsinline></video>
+        <span class="tile-name">${escapeHtml(peer.name || peer.id)}</span>
+        ${!peer.hasVideo ? '<span class="tile-off">无画面</span>' : ''}
+      </div>`;
+    }
+    this.dom.meetGrid.innerHTML = html;
+
+    // 挂载流（innerHTML 重建后需重新绑定 srcObject）
+    const localVideo = this.dom.meetGrid.querySelector('#meetLocalVideo');
+    if (localVideo && localStream) localVideo.srcObject = localStream;
+    for (const peer of streams) {
+      const tile = this.dom.meetGrid.querySelector(`[data-peer="${peer.id}"] video`);
+      if (tile) tile.srcObject = peer.stream;
+    }
+  }
+
   _bindUI() {
     this.dom.copyBtn.addEventListener('click', () => this._copyId());
     this.dom.callForm.addEventListener('submit', (event) => {
@@ -1170,6 +1335,19 @@ class VoiceClient {
     this.dom.recordBtn.addEventListener('click', () => this._toggleRecording());
     // 通话中开关摄像头（只停用轨道采集，不重新协商）
     this.dom.camBtn.addEventListener('click', () => this._toggleCamera());
+
+    // ---- 多人会议 ----
+    this.dom.meetForm.addEventListener('submit', (e) => this._joinMeeting(e));
+    this.dom.meetLeaveBtn.addEventListener('click', () => this._leaveMeeting());
+    this.dom.meetLeaveBtn2.addEventListener('click', () => this._leaveMeeting());
+    this.dom.meetMicBtn.addEventListener('click', () => {
+      const enabled = this.meeting?.toggleMic();
+      if (enabled !== false) this._renderMeeting();
+    });
+    this.dom.meetCamBtn.addEventListener('click', () => {
+      const enabled = this.meeting?.toggleCamera();
+      if (enabled !== false) this._renderMeeting();
+    });
   }
 
   _startCall() {

@@ -371,3 +371,66 @@ test('视频通话标志随呼叫信令转发给被叫方', () => {
   hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
   assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, video: false });
 });
+
+// ---------------- 多人会议房间 ----------------
+
+test('房间加入：分配模式、同步已有成员、广播新人加入', () => {
+  const { hub, sockets, ids } = setup(3);
+  hub.handle(sockets[0], JSON.stringify({ type: 'room-join', roomId: 'test-room', mode: 'mesh', name: '甲', video: true }));
+  const joined = sockets[0].last('room-joined');
+  assert.equal(joined.roomId, 'TEST-ROOM');
+  assert.equal(joined.mode, 'mesh');
+  assert.equal(joined.selfId, ids[0]);
+  assert.deepEqual(joined.peers, []);
+
+  hub.handle(sockets[1], JSON.stringify({ type: 'room-join', roomId: 'test-room', mode: 'sfu', name: '乙' }));
+  const joined2 = sockets[1].last('room-joined');
+  assert.equal(joined2.mode, 'mesh'); // 房间模式以创建者为准，后来者不覆盖
+  assert.deepEqual(joined2.peers.map((p) => p.id), [ids[0]]);
+  assert.equal(joined2.peers[0].name, '甲');
+  assert.equal(joined2.peers[0].video, true);
+  assert.equal(sockets[0].last('room-peer-joined').id, ids[1]);
+});
+
+test('房间内 offer/ice 按 to 定向转发，且不发给房间外成员', () => {
+  const { hub, sockets, ids } = setup(3);
+  for (const s of sockets) hub.handle(s, JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
+  hub.handle(sockets[0], JSON.stringify({ type: 'offer', to: ids[1], sdp: { type: 'offer', sdp: 'v=0' } }));
+  assert.equal(sockets[1].last('offer').from, ids[0]);
+  assert.equal(sockets[2].last('offer'), undefined);
+  hub.handle(sockets[0], JSON.stringify({ type: 'ice', to: ids[1], candidate: { candidate: 'x' } }));
+  assert.equal(sockets[1].last('ice').candidate.candidate, 'x');
+  assert.equal(sockets[2].last('ice'), undefined);
+});
+
+test('room-signal 定向与广播两种路由', () => {
+  const { hub, sockets, ids } = setup(3);
+  for (const s of sockets) hub.handle(s, JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
+  hub.handle(sockets[0], JSON.stringify({ type: 'room-signal', to: ids[1], data: { kind: 'stroke', x: 1 } }));
+  assert.deepEqual(sockets[1].last('room-signal').data, { kind: 'stroke', x: 1 });
+  assert.equal(sockets[2].last('room-signal'), undefined);
+  hub.handle(sockets[0], JSON.stringify({ type: 'room-signal', data: { kind: 'clear' } }));
+  assert.deepEqual(sockets[1].last('room-signal').data, { kind: 'clear' });
+  assert.deepEqual(sockets[2].last('room-signal').data, { kind: 'clear' });
+});
+
+test('房间模式切换广播给全体成员，离场广播且空房间回收', () => {
+  const { hub, sockets, ids } = setup(2);
+  for (const s of sockets) hub.handle(s, JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
+  hub.handle(sockets[1], JSON.stringify({ type: 'room-mode', mode: 'sfu' }));
+  assert.equal(sockets[0].last('room-mode-changed').mode, 'sfu');
+  assert.equal(sockets[1].last('room-mode-changed').mode, 'sfu');
+  hub.handle(sockets[0], JSON.stringify({ type: 'room-leave' }));
+  assert.equal(sockets[1].last('room-peer-left').id, ids[0]);
+  hub.handle(sockets[1], JSON.stringify({ type: 'room-leave' }));
+  assert.equal(hub.rooms.size, 0);
+});
+
+test('会议与 1:1 呼叫互斥', () => {
+  const { hub, sockets, ids } = setup(2);
+  hub.handle(sockets[0], JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
+  hub.handle(sockets[0], JSON.stringify({ type: 'call', to: ids[1] }));
+  assert.equal(sockets[0].last('error').message, '请先离开会议再发起呼叫');
+  hub.handle(sockets[1], JSON.stringify({ type: 'call', to: ids[0] }));
+  assert.equal(sockets[1].last('busy').from, ids[0]);
+});

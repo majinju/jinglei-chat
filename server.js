@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { SignalingHub } = require('./lib/signaling');
+const { SfuService } = require('./lib/sfu');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -135,6 +136,23 @@ function createApp(options = {}) {
     lostTimeout: options.lostTimeout ?? (process.env.LOST_TIMEOUT ? Number(process.env.LOST_TIMEOUT) : 30_000),
     now: options.now,
   });
+  // SFU 模式：mediasoup worker 是独立进程，默认不启动以免影响单元测试；
+  // 设置 ENABLE_SFU=1 或传入 options.enableSfu 开启。
+  let sfu = null;
+  if (options.enableSfu === true || process.env.ENABLE_SFU === '1') {
+    sfu = new SfuService({
+      onLog: options.onLog,
+      announcedIp: process.env.SFU_ANNOUNCED_IP,
+      rtcMinPort: process.env.SFU_RTC_MIN_PORT ? Number(process.env.SFU_RTC_MIN_PORT) : undefined,
+      rtcMaxPort: process.env.SFU_RTC_MAX_PORT ? Number(process.env.SFU_RTC_MAX_PORT) : undefined,
+    });
+    // 先初始化 worker 再注入 hub：否则信令到达时 sfu.handle() 会在 worker 就绪前执行
+    sfu.ready = sfu.init().then(() => hub.setSfu(sfu)).catch((err) => {
+      console.error(`[SFU] 初始化失败，SFU 模式不可用：${err.message}`);
+      hub.setSfu(null);
+    });
+  }
+
   const wss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (req, socket, head) => {
@@ -175,6 +193,7 @@ function createApp(options = {}) {
     await new Promise((resolve) => wss.close(resolve));
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
+    if (sfu) await sfu.close();
   }
 
   return { server, wss, hub, close };

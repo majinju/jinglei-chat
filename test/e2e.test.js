@@ -612,3 +612,67 @@ browserTest('真实切标签页（窗口在后台）：通话保持不断，双�
     await context.close();
   }
 });
+
+// ---------------- 多人会议（Mesh）----------------
+
+test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画面与声音', { timeout: 60000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const context = await browser.newContext({ permissions: ['microphone', 'camera'] });
+  try {
+    const pages = [];
+    for (let i = 0; i < 3; i += 1) {
+      const page = await context.newPage();
+      await page.goto(baseUrl);
+      await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      pages.push(page);
+    }
+
+    for (const [index, page] of pages.entries()) {
+      await page.locator('#meetRoomInput').fill('E2EROOM');
+      await page.locator('#meetName').fill(`成员${index + 1}`);
+      await page.locator('#meetJoinBtn').click();
+      await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
+    }
+
+    // 等待三人的两两连接全部建立（每端 2 条）
+    for (const [index, page] of pages.entries()) {
+      await page.waitForFunction(() => {
+        const m = window.__voiceClient?.meeting;
+        if (!m) return false;
+        const list = [...m.connections.values()];
+        return list.length === 2 && list.every((c) => c.pc.connectionState === 'connected');
+      }, null, { timeout: 25000 });
+      const count = await page.evaluate(() => window.__voiceClient.meeting.connections.size);
+      assert.equal(count, 2, `成员${index + 1} 应与另外两人各建一条连接`);
+    }
+
+    // 网格中每人应看到 3 个画面（1 本地 + 2 远端）
+    for (const page of pages) {
+      assert.equal(await page.locator('.meet-tile').count(), 3);
+    }
+
+    // 远端确实收到音频字节（真实媒体流，不只是连接 state）
+    const stats = await pages[0].evaluate(async () => {
+      const m = window.__voiceClient.meeting;
+      const results = [];
+      for (const c of m.connections.values()) {
+        const report = await c.pc.getStats();
+        let bytes = 0;
+        report.forEach((s) => {
+          if (s.type === 'inbound-rtp' && s.kind === 'audio') bytes = Math.max(bytes, s.bytesReceived || 0);
+        });
+        results.push(bytes);
+      }
+      return results;
+    });
+    assert.ok(stats.every((bytes) => bytes > 0), `每人应收到对端音频字节，实际 ${stats.join(',')}`);
+
+    // 一人离开：其余两端连接数降为 1
+    await pages[2].locator('#meetLeaveBtn2').click();
+    for (const page of pages.slice(0, 2)) {
+      await page.waitForFunction(() => window.__voiceClient.meeting?.connections.size === 1, null, { timeout: 10000 });
+    }
+  } finally {
+    await context.close();
+  }
+});
