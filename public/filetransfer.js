@@ -21,24 +21,51 @@ class FileTransfer {
     this.onChange = options.onChange ?? (() => {});
     this.onEvent = options.onEvent ?? (() => {});
     this.selfId = options.selfId ?? null;
+    this.pending = new Map();   // id → { file, name, size, to } 待用户确认发送
     this.sending = new Map();  // id → { file, chunks, index, to, name, canceled }
-    this.receiving = new Map(); // id → { name, size, mime, chunks, received, total, from }
+    this.receiving = new Map(); // id → { name, size, mime, chunks, received, chunksData, from, accepted }
     this.seq = 0;
     this.chunkSize = 8 * 1024;
   }
 
   setSelfId(id) { this.selfId = id; }
 
-  /** 选择文件后调用；to 为空表示广播给房间所有人 */
-  async sendFile(file, to = null) {
+  /** 离会时释放资源：取消所有在传任务并清空状态，阻止旧的 setTimeout 循环继续发分片 */
+  dispose() {
+    for (const task of this.sending.values()) task.canceled = true;
+    this.pending.clear();
+    this.sending.clear();
+    this.receiving.clear();
+  }
+
+  /** 选择文件后只登记到待发送列表，不发送任何信令；返回 id 供后续 sendPending 使用 */
+  prepareFile(file, to = null) {
     if (!file) return null;
     const id = `f${Date.now().toString(36)}${++this.seq}`;
+    this.pending.set(id, { file, name: file.name, size: file.size, to });
+    this._emit({ kind: 'pending-add', id, name: file.name, size: file.size, to });
+    return id;
+  }
+
+  /** 用户点「发送」后：从 pending 取出，进入 sending 并发出 ft-offer */
+  sendPending(id) {
+    const task = this.pending.get(id);
+    if (!task) return false;
+    this.pending.delete(id);
+    const { file, to } = task;
     const chunks = Math.ceil(file.size / this.chunkSize);
     this.sending.set(id, { file, chunks, index: 0, to, name: file.name, canceled: false });
     this._emit({ kind: 'send-start', id, name: file.name, size: file.size, to });
     this.send({ type: 'room-signal', to: to ?? undefined, data: {
       kind: 'ft-offer', id, name: file.name, size: file.size, mime: file.type, chunks,
     } });
+    return true;
+  }
+
+  /** 兼容旧调用：登记后立即发送（新 UI 使用 prepareFile + sendPending 两步） */
+  async sendFile(file, to = null) {
+    const id = this.prepareFile(file, to);
+    if (id) this.sendPending(id);
     return id;
   }
 
@@ -69,7 +96,7 @@ class FileTransfer {
         task.index += 1;
         this._emit({ kind: 'send-progress', id, progress: task.index / task.chunks });
         setTimeout(sendNext, 0);
-      });
+      }).catch((err) => this._emit({ kind: 'error', message: `文件读取失败：${err.message}` }));
     };
     sendNext();
   }
@@ -78,10 +105,18 @@ class FileTransfer {
   onMessage(from, data) {
     switch (data.kind) {
       case 'ft-offer': {
+        const chunks = data.chunks;
+        const validId = typeof data.id === 'string' && data.id.length > 0;
+        const validName = typeof data.name === 'string' && data.name.length > 0;
+        const validChunks = Number.isInteger(chunks) && chunks > 0 && chunks <= 10000;
+        if (!validId || !validName || !validChunks) {
+          this._emit({ kind: 'error', message: '收到非法文件传输请求' });
+          return true;
+        }
         const task = {
           id: data.id, name: data.name, size: data.size, mime: data.mime,
-          chunks: data.chunks, received: 0, from,
-          chunksData: new Array(data.chunks),
+          chunks, received: 0, from, accepted: false,
+          chunksData: new Array(chunks),
         };
         this.receiving.set(data.id, task);
         this._emit({ kind: 'incoming-offer', id: data.id, name: data.name, size: data.size, from });
@@ -97,8 +132,10 @@ class FileTransfer {
       case 'ft-chunk': {
         const task = this.receiving.get(data.id);
         if (!task) return true;
-        if (task.chunksData[data.index] === undefined) {
-          task.chunksData[data.index] = data.data;
+        const index = data.index;
+        if (!Number.isInteger(index) || index < 0 || index >= task.chunks) return true;
+        if (task.chunksData[index] === undefined) {
+          task.chunksData[index] = data.data;
           task.received += 1;
         }
         this._emit({ kind: 'recv-progress', id: data.id, progress: task.received / task.chunks });
@@ -122,7 +159,8 @@ class FileTransfer {
 
   accept(id) {
     const task = this.receiving.get(id);
-    if (!task) return;
+    if (!task || task.accepted) return;
+    task.accepted = true;
     this.send({ type: 'room-signal', to: task.from, data: { kind: 'ft-accept', id } });
   }
 
@@ -134,6 +172,12 @@ class FileTransfer {
   }
 
   cancel(id) {
+    // 待发送项尚未发出任何信令，仅从 pending 移除即可
+    if (this.pending.has(id)) {
+      this.pending.delete(id);
+      this._emit({ kind: 'pending-cancel', id });
+      return;
+    }
     const task = this.sending.get(id) ?? this.receiving.get(id);
     if (!task) return;
     if (this.sending.has(id)) this.sending.get(id).canceled = true;

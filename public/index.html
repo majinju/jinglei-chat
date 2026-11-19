@@ -27,6 +27,10 @@
       <span class="media-warn-link">处理办法：<a href="/cert">查看手机端接入指引</a>，或改用 localhost 访问</span>
     </div>
 
+    <!-- 接收文件时常驻卡片：即使文件面板隐藏也能点「接收」。放在 #filePanel 之前，
+         确保 [data-accept] first() 命中这里，不与面板内的接收行冲突。 -->
+    <div id="fileIncoming" class="file-incoming hidden" role="status"></div>
+
     <main class="grid">
       <section class="card id-card">
         <div class="card-title">你的编号</div>

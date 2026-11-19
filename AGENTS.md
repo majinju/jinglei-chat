@@ -1,0 +1,62 @@
+# AGENTS.md — webth 开发指引
+
+面向后续 AI Agent 与开发者，简明列出约定。详细设计见 `DESIGN.md`，阶段计划见 `PLAN-P0.md`。
+
+## 项目定位
+
+WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU）+ 白板 + 桌面共享 + 文件传输 + 悬浮窗。
+技术栈：Node.js 原生 HTTP + `ws` 信令 + WebRTC + `mediasoup`（SFU）+ SQLite（权限/聊天）+ 原生前端 JS。
+
+## 目录结构
+
+- `server.js` — 启动编排（HTTP/WS/SFU 组装）
+- `lib/` — 服务端模块（signaling / sfu / db / services）
+- `public/` — 前端（app.js 门面 + core/ + features/）
+- `desktop/` — Electron 置顶悬浮窗
+- `scripts/` — 证书、HTTPS、隧道、nginx UDP 配置片段
+- `test/` — 单元 / 集成 / E2E / 部署验证 / 真实UI测试
+
+## 开发要求
+
+1. **模块化**：业务职责分层，不往 `app.js`/`server.js` 堆逻辑；模块间用注入的 `send/onChange/onEvent` 通信。
+2. **配置外置**：密钥、公网 IP、SMTP 凭据一律走环境变量，提供 `.env.example`，禁止硬编码。
+3. **安全**：文件名/用户输入的 HTML 属性输出必须 `escapeHtml`；网络入参（如文件 chunks）必须校验；密码用 bcrypt 哈希。
+4. **YAGNI/DRY**：只做被要求的，重复逻辑抽取但不过度抽象。
+
+## 测试
+
+> 教训：旧测试用假设备 + 直调内部 API + 只查状态字段，导致"黑屏/文件失效"假绿。
+> 新测试必须走**真实 UI 点击 + 像素/文件落地校验**。
+
+- 本地全量：`npm test`（47 项，串行）
+- 真实 UI：`npm run test:real-ui`（需本机 Chrome，走 locator 点击 + 截图 + 文件落地）
+- 部署验证：`npm run test:deployed`（需 `DEPLOY_URL` 指向已部署地址）
+- 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
+
+## 本地启动
+
+```bash
+npm install
+npm start                       # HTTP :3000，含 SFU
+npm run test:real-ui            # 真实 UI 回归
+```
+
+## 部署服务端测试
+
+部署在 `root@192.0.2.10:/data/webth`，Docker + 宝塔 nginx HTTPS 反代（2006）+ frp 内网穿透。
+
+1. 服务器拉取：`cd /data/webth && git fetch origin main && git reset --hard origin/main`
+2. 重建：`docker compose up -d --build`（mediasoup worker 首次编译约 15 分钟）
+3. nginx HTTPS 反代：2006 → 容器 3006；HTTP 静态与 WSS 信令走此端口。
+4. **公网视频（关键坑）**：WebRTC 媒体走 UDP，HTTPS 反代转不了。
+   - nginx `stream{}` 已配 UDP `40000-40015` 同端口透传到容器（片段见 `scripts/nginx-udp-webth.conf`）；
+   - 需在 **frpc**（另一台服务器）做同样 UDP `40000-40015` 同端口映射；
+   - SFU 公告地址 `SFU_ANNOUNCED_IP=example.com`（ICE 候选指向域名，靠 frp 透传）。
+5. 验证：`curl -k https://example.com:2006/` 应 200；`docker logs webth` 应见 `[SFU] mediasoup worker 已启动`；真机公网双设备入会视频非黑屏。
+
+## 公网的坑（必记）
+
+- `example.com` 解析到 CDN 节点，**CDN 只转 HTTP/TCP，WebRTC 的 UDP 媒体穿不过** → 必须 frp 同端口 UDP 映射绕过。
+- 只映射 2006（HTTPS）能通信令、能入会，但**媒体黑屏**——缺的是 UDP 段映射。
+- mediasoup 每个 transport 随机占用端口段内一个 UDP 端口，故整段 40000-40015 都要透传且端口不变。
+- 本地测试用 `SFU_ANNOUNCED_IP=127.0.0.1` 避免绕外网；公网部署才用域名。
