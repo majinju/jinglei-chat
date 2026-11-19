@@ -48,8 +48,8 @@ function remoteNode(code) {
   const b64 = Buffer.from(code, 'utf8').toString('base64');
   const remote = [
     `echo ${b64} | base64 -d > /tmp/webth-p7.js`,
-    `docker cp /tmp/webth-p7.js webth:/tmp/webth-p7.js >/dev/null`,
-    `docker exec webth node /tmp/webth-p7.js`,
+    `docker cp /tmp/webth-p7.js webth:/app/webth-p7.js >/dev/null`,
+    `docker exec -w /app webth node webth-p7.js`,
     `rm -f /tmp/webth-p7.js`,
   ].join(' && ');
   return sshExec(remote);
@@ -289,7 +289,7 @@ function localDateTime(offsetMs) {
     check('两名参会者都显示在会议中', (await a.locator('#meetGrid .meet-tile').count()) >= 2);
 
     // 静音/摄像头图标与轨道状态（需求 4/5）
-    check('默认静音有斜线标记', await a.locator('#meetMicBtn .tool-off-mark').evaluate((n) => n.classList.contains('visible')));
+    check('默认静音有斜线标记', await a.locator('#meetMicBtn').evaluate((n) => n.querySelector('.tool-off-mark')?.classList.contains('visible')));
     check('默认静音轨道禁用', await a.evaluate(() => window.__voiceClient.meeting.localStream.getAudioTracks()[0].enabled === false));
     await a.locator('#meetMicBtn').click();
     await a.waitForFunction(() => !document.getElementById('meetMicBtn').classList.contains('is-muted'), null, { timeout: 5000 });
@@ -298,7 +298,7 @@ function localDateTime(offsetMs) {
     await a.waitForFunction(() => document.getElementById('meetMicBtn').classList.contains('is-muted'), null, { timeout: 5000 });
     await a.screenshot({ path: `${OUT}/06-mic-toggle.png` });
 
-    check('默认摄像头关闭标记', await a.locator('#meetCamBtn .tool-off-mark').evaluate((n) => n.classList.contains('visible')));
+    check('默认摄像头关闭标记', await a.locator('#meetCamBtn').evaluate((n) => n.querySelector('.tool-off-mark')?.classList.contains('visible')));
     await a.locator('#meetCamBtn').click();
     await a.waitForFunction(() => (window.__voiceClient.meeting.localStream?.getVideoTracks() || []).length > 0, null, { timeout: 10000 });
     check('按需开启摄像头成功', await a.evaluate(() => {

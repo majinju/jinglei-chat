@@ -1365,13 +1365,14 @@ class VoiceClient {
     // 加入已有会议：必须校验会议号存在 + 密码正确（需求 14/18）
     const check = await this._checkMeeting(roomId, password);
     if (check && check.ok === false) {
+      const reason = check.reason || (check.needPassword ? '该会议设置了密码，请输入会议密码' : '无法加入该会议');
       if (check.needPassword) {
         this.dom.meetPassword.classList.remove('hidden');
         this.dom.meetPassword.focus();
       }
-      this.showToast(check.reason || '无法加入该会议');
+      this.showToast(reason);
       if (this.dom.meetCheckHint) {
-        this.dom.meetCheckHint.textContent = check.reason || '';
+        this.dom.meetCheckHint.textContent = reason;
         this.dom.meetCheckHint.classList.remove('hidden');
       }
       return;
