@@ -263,11 +263,24 @@ sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NO
 
 ### 8.3 测试命令
 ```bash
-npm test              # 本地全量（47 项，不含需真实服务器的专项）
-npm run test:real-ui  # 真实 UI（需 DEPLOY_URL / CHROME_PATH）
-npm run test:deployed # 部署验证（10 项）
+npm test                        # 本地全量（49 项，不含需真实服务器的专项）
+npm run test:real-ui            # 真实 UI（需 DEPLOY_URL / CHROME_PATH）
+npm run test:deployed           # 部署验证（10 项）
 node test/public-udp-verify.js  # 公网 UDP 专项（HEADFUL=1）
+node test/public-p0-verify.js   # 公网 P0 综合（tab/视频/白板/文件/共享，HEADFUL=1）
 ```
+
+### 8.4 公网 P0 综合验证结果（部署后必跑）
+`test/public-p0-verify.js` 有头 Chrome 真实点击 `https://example.com:2006`：
+| 项 | 结果 | 证据 |
+|---|---|---|
+| ① tab 切换 | PASS | call/meeting 面板可见性切换正确 |
+| ② SFU 视频非黑屏 | PASS | 像素 min45/max117 |
+| ③ SFU 白板同步 | PASS | 对端 strokes>0 |
+| ④ SFU 文件传输 | PASS | 下载落地内容一致 |
+| ⑤ SFU 共享对端可见 | PASS | 对端出现 `.tile-share[data-sharer]` |
+
+部署后 `npm test` 49/49 + 公网 5/5 全绿。
 
 ---
 
