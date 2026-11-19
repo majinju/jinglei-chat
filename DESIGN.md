@@ -1,107 +1,106 @@
-# webth v3.0 设计文档（待确认）
+# webth v3.0 完整设计文档
 
-> 状态：**头脑风暴产物，等待用户签字确认**。确认后才进入实施计划与编码。
-> 目标：修复公网部署缺陷 + 复盘重构为模块化架构 + 新增权限系统与持久化群聊。
+> **文档状态**：待用户签字确认。确认后才进入 P1-P5 实施。
+> **版本**：v3.0-draft-2（相对 draft-1 补齐：接口协议、UI 设计、安全、测试策略、部署拓扑、P0 验证结论）
+> **目标**：修复公网部署缺陷 → 复盘并模块化重构 → 新增权限系统与持久化群聊。
+> **交付分支**：P0 已在 `feat/v3-modular-chat-auth` 完成并合并 `main`（提交 `7b1c941`）。
 
 ---
 
-## 一、现状复盘（基于真实证据，不是猜测）
+## 0. 文档控制
 
-### 1.1 现有实现盘点
+| 项 | 内容 |
+|---|---|
+| 范围 | WebRTC 语音/视频呼叫 + 多人会议（Mesh/SFU）+ 协作工具（白板/共享/文件）+ 权限 + 群聊 |
+| 非目标 | 不做音视频录制回放服务、不做数据库主从、不做原生 App（Electron 壳仅保留现状） |
+| 确认方式 | 用户在本文件末尾"待确认清单"逐项确认，或指出需调整项 |
+| 变更后动作 | 确认后每阶段单独写实施计划（2-5 分钟任务）并 TDD 执行 |
+
+---
+
+## 1. 项目定位与现状
+
+### 1.1 定位
+一个用于演示与面试展示的 WebRTC 实时通信项目：1:1 语音/视频通话、多人会议、桌面共享、白板、文件传输，现扩展权限与群聊，并修复公网部署的黑屏问题。
+
+### 1.2 技术栈
+- **前端**：原生 JS（ES2022）+ WebSocket + mediasoup-client（vendor 预打包）+ Canvas 白板 + Document PiP。
+- **后端**：Node.js 20 + `ws` + mediasoup（SFU）+ 静态文件服务；即将引入 SQLite（`better-sqlite3`）。
+- **部署**：Docker 多阶段构建（glibc 基础镜像编译 mediasoup worker）→ 宿主机 nginx（HTTP/HTTPS 反代 + stream UDP 透传）→ frp 内网穿透 → 公网域名 `example.com:2006`。
+
+### 1.3 现有模块盘点
 
 | 模块 | 现状 | 问题 |
 |---|---|---|
 | `server.js` | 单文件 ~230 行，HTTP 静态 + WS 升级 + SFU 注入混在一起 | 路由、信令、配置职责耦合 |
-| `public/app.js` | 单文件 ~1800 行，1:1 通话 + 会议 + 录音 + PiP + UI 渲染全在里面 | 巨型文件，改一处易回归，测试难写 |
+| `public/app.js` | 单文件 ~1866 行，1:1 通话 + 会议 + 录音 + PiP + UI 渲染全在里面 | 巨型文件，改一处易回归 |
 | `lib/signaling.js` | 内存态信令中枢，编号/房间/呼叫状态机 | 无持久化，重启即失忆 |
-| `lib/sfu.js` | mediasoup Worker/Router/Transport | 公告 IP 配置为内网值，公网不可用 |
-| `public/filetransfer.js` | 选文件即发送，接收按钮在隐藏面板 | 交互缺陷：无独立发送按钮、进度卡 0、对端无感知 |
-| `test/` | E2E 用假设备 + 直调内部 API + 只查状态字段 | **测试假绿**：没走真实 UI 点击、没校验像素/落地 |
+| `lib/sfu.js` | mediasoup Worker/Router/Transport | 公告 IP 原为内网值（已修） |
+| `public/filetransfer.js` | 选文件即发送，接收按钮在隐藏面板 | 交互缺陷（已修） |
+| `test/` | 原 E2E 用假设备 + 直调内部 API + 只查状态字段 | **测试假绿**（已建立真实 UI 测试体系） |
 
-### 1.2 三个"测试没测出来"的真实缺陷（根因已定位）
-
-1. **远端视频黑屏**：截图实证本端有画面、远端整块黑。根因是网络层——`example.com` 走 CDN（198.51.100.10），WebRTC 的 UDP 媒体流无法穿透 CDN；且 SFU 公告 IP 为内网 `192.0.2.10`。**Mesh 与 SFU 都会黑**。
-2. **文件传输失效**：选文件立即发 `ft-offer`，但发送要等接收方回 `ft-accept` 才开始；"接收"按钮在默认 `hidden` 的 `filePanel` 里，对端看不到 → 进度永远 0。
-3. **白板**：产品逻辑本身正常（滚动到可见后 pointer 生效、strokes 正确）。风险点在白板区位于长页面下方，真机小屏可能需滚动才可见 —— 需 UX 改进（打开白板时自动滚入视口）。
-
-### 1.3 我的测试为什么"没效果"（必须修正的方法论）
-
-- 用 `--use-fake-device` 只验证"连接建立"，没验证"真实画面渲染"；
-- 直接调 `files.sendFile()` / 读 `board.strokes`，绕过了真人点击路径；
-- headless 下 `videoWidth>0` ≠ 屏幕上有画面。
-
-**改进**：新测试一律走 `page.locator().click()` 真实点击 + 截图/像素/下载文件落地校验；公网专项测试直连 `https://example.com:2006`。
-
----
-
-## 二、改进方向（模块化重构原则）
-
-1. **后端分层**：`server.js` 瘦身为启动编排；职责拆到 `lib/http.js`（静态/路由）、`lib/ws.js`（连接管理）、`lib/config.js`（配置校验）、`lib/db.js`（SQLite）、各业务 service。
-2. **前端拆分**：`app.js` 拆为 `core/`（WebSocket、状态机）+ `features/`（call / meeting / chat / recording / pip / whiteboard / files）+ `ui/`（渲染）；保留 `window.__voiceClient` 门面兼容现有测试。
-3. **依赖倒置**：业务模块不直接碰 DOM / WebSocket，通过注入的 `send` / `onChange` 接口通信（现有 meeting/whiteboard 已是此模式，推广之）。
-4. **配置外置**：所有密钥、公网 IP、SMTP 凭据走环境变量，提供 `.env.example`，绝不硬编码。
-5. **YAGNI**：只做被要求的，不提前造抽象。
-
----
-
-## 三、需求规划（确认范围）
-
-### A. 公网视频修复（用户选：方案 A — frp 透传 UDP）
-- **网络链路**：公网用户 → `example.com:2006`（frp + nginx HTTPS 反代）→ webth:3006。
-- **根因**：HTTPS 反代只转 TCP；WebRTC 媒体走 UDP（mediasoup 监听 `40000-40200/udp`），UDP 没穿透 → 黑屏。nginx 已编译 `stream` 模块，防火墙已开 UDP 段。
-- **方案（我已经在服务器侧做）**：
-  1. mediasoup 的 UDP 端口段收窄为 **40000-40015（16 个端口）**，满足十来人演示；
-  2. nginx `stream{}` 新增 UDP 反代：把这 16 个公网 UDP 端口转到容器对应端口；
-  3. SFU 公告 IP 设为 `example.com`（客户端 ICE 候选指向域名，由 frp 透传）；
-  4. docker-compose 映射 UDP 40000-40015。
-- **需要你配合（frp 在另一台服务器，我操作不到）**：在 frpc 里把 **UDP 40000-40015** 做同端口映射（协议选 udp），映射完成后告诉我，我更新设计状态并做真机验证。
-- **Mesh 模式说明**：Mesh 走浏览器间 P2P，仍需 STUN/TURN 打洞；frp 场景下 Mesh 跨网可能仍不通。本期以 **SFU 模式**作为公网主用方案，Mesh 保留给局域网演示。
-- 验收：真机从公网用**两台不同设备**加入同一会议（SFU 模式），双方视频画面可见、共享画面可见，非黑屏。
-
-### B. 权限系统（用户选：真实 SMTP + SQLite）
-- 预置账号：手机号 `13800000000`、邮箱 `admin@example.com`、姓名、密码（密码不明文存储，bcrypt 哈希；首次启动由 seed 脚本按环境变量创建）。
-- 流程：注册/登录表单 → 输入手机/邮箱/姓名/密码 → 发送邮箱验证码 → 校验 → 签发会话 token → 受保护功能需登录。
-- 邮箱验证码：真实 SMTP 发送，配置走环境变量（`SMTP_HOST/PORT/USER/PASS/FROM`），提供 `.env.example` 与常见邮箱配置指引；验证码 6 位、5 分钟过期、错误次数限制。
-- 用户表字段：`id, phone, email, name, password_hash, verified, created_at`。
-- 验收：注册→收邮件→填码→登录→访问受保护页；错误验证码被拒；未登录被拦截。
-
-### C. 聊天功能（用户选：会议群聊 + 持久化）
-- 入口：会议内"聊天"面板，与白板/文件并列。
-- 能力：文字消息、表情选择器、图片传输、文件传输（**把现有文件传输整合进聊天窗口**，保留原入口兼容）；消息气泡展示（自己/他人区分、头像、时间）。
-- 历史持久化：所有群聊消息写入 SQLite `messages` 表，进入会议时按 `room_id` 加载最近 N 条；支持增量推送。
-- 图片：base64 走信令通道（复用文件分片机制），单图限制大小，避免撑爆 WS 帧。
-- 验收：多人会议中 A 发文字/表情/图片/文件，B 实时收到且刷新后历史仍在。
-
-### D. 文件传输交互修复
-- 改为两步：**选择文件 → 列表显示"待发送" → 点"发送"确认**；进度实时刷新。
-- 接收提示：**常驻在聊天窗口的接收卡片**（不再藏于隐藏面板），提供"接收/拒绝"，对端即时可见。
-- 验收：真人点击路径下，发送进度到 100%，对端收到并落地校验内容一致。
-
-### E. AGENTS.md（简明扼要）
-- 内容：项目定位、目录结构、开发规范（模块化/测试要求）、本地测试命令、部署服务端测试步骤、环境变量说明、公网的坑（CDN/UDP/SFU IP）。
-- 面向后续 AI Agent 与开发者，控制在 1-2 屏。
-
----
-
-## 四、架构设计（目标态）
-
+### 1.4 关键约束：网络拓扑
 ```
-后端
-server.js                 启动编排（监听端口、组装各 service）
+公网用户 ──HTTPS:2006──> example.com(CDN/frp)
+                            │ frp 透传
+                            ▼
+                     nginx(192.0.2.10)
+                       ├─ http  : 反代 → webth:3000（HTTP + WebSocket 信令）
+                       └─ stream: UDP 40000-40015 透传 → webth:40000-40015（媒体）
+```
+- 信令走 TCP（HTTP/WS 反代可转）；
+- **媒体走 UDP**（mediasoup 动态端口），必须靠 frp 的 UDP 映射 + nginx stream 透传，HTTPS 端口映射无法替代。
+
+---
+
+## 2. 复盘：三个缺陷的根因与修复状态
+
+### 2.1 公网视频黑屏 —— ✅ P0 已修复并验证
+- **根因**：① `example.com` 前置 CDN（198.51.100.10），HTTPS 反代只转 TCP，WebRTC 的 UDP 媒体流穿不过；② SFU 公告 IP 原为内网 `192.0.2.10`；③ Mesh 跨公网无 TURN 打洞失败。
+- **修复**：UDP 端口段收窄为 40000-40015（16 个）；nginx stream 同端口 UDP 透传；SFU 公告 IP 改为 `example.com`；frpc 侧由用户完成 UDP 40000-40015 同端口映射；防火墙放行。
+- **验证证据**（`test/public-udp-verify.js`，有头 Chrome + 真实点击 UI + 像素采样 + getStats）：
+  - 截图：两端 tile 均显示绿色测试画面（非黑屏），计时器走动；
+  - ICE 候选：`local 192.168.1.21 → remote 198.51.100.10:40000/40003/40007/40015/udp`，状态 `succeeded`；
+  - 收发字节：`tx ≈ 300KB / rx ≈ 300KB`；`producers=2, consumers=2`；
+  - 结论：公网 SFU 视频链路已打通。
+- **Mesh 说明**：Mesh 是浏览器间 P2P，跨公网仍需 TURN 打洞。本期公网主用 **SFU 模式**，Mesh 保留给局域网演示（或后续补 TURN）。
+
+### 2.2 文件传输失效 —— ✅ P0 已修复
+- **根因**：选文件立即发 `ft-offer`，但发送要等接收方回 `ft-accept` 才开始；"接收"按钮藏在默认 `hidden` 的 `filePanel` 里，对端看不到 → 进度永远 0。
+- **修复**：改为两步交互（选择 → 待发送行 → 点"发送"确认）；接收方常驻接收卡片（`data-accept`）；新增 `pending` Map + `prepareFile`/`sendPending`；加固离会清理、防重复 accept、入参校验、XSS 转义。
+- **验证**：RED 测试精确抓到缺陷 → GREEN 后 3/3 真实 UI 测试通过（含下载文件落地内容一致校验）。
+
+### 2.3 白板可见性 —— ⚠️ 待 UX 改进
+- 产品逻辑正常（滚动到可见后 pointer 生效、strokes 正确）。
+- 风险：白板区在长页面下方，真机小屏可能需滚动才可见。
+- 改进：打开白板时自动 `scrollIntoView`。列入 P4。
+
+### 2.4 测试假绿 —— ✅ 已修正方法论
+- 旧测试用 `--use-fake-device` 只验证"连接建立"，直调 `files.sendFile()` / 读 `board.strokes`，绕过真人点击；headless 下 `videoWidth>0` ≠ 屏幕有画面。
+- 新测试体系（`test/real-ui.test.js`、`test/public-udp-verify.js`）：一律 `page.locator().click()` 真实点击 + 截图/像素/下载文件落地校验；公网专项直连 `https://example.com:2006`。
+
+---
+
+## 3. 目标架构（模块化）
+
+### 3.1 后端分层
+```
+server.js                 启动编排（监听端口、组装 service、优雅关闭）
 lib/
   config.js               环境变量解析 + 校验 + 默认值
   http.js                 静态资源 + 页面路由
-  ws.js                   WebSocket 连接生命周期
+  ws.js                   WebSocket 连接生命周期 + 消息分发
   signaling.js            呼叫/房间状态机（保留，去耦合）
   sfu.js                  mediasoup（公告 IP 配置化）
-  db.js                   SQLite 连接 + 迁移
+  db.js                   SQLite 连接 + 迁移 + 种子
   services/
-    auth.js               注册/登录/验证码/token
+    auth.js               注册/登录/验证码/token/鉴权中间件
     mail.js               SMTP 发送封装
     chat.js               消息存取 + 广播
-    files.js              文件元数据（可选持久化）
+```
 
-前端
+### 3.2 前端模块化
+```
 public/
   app.js                  门面 + 编排（瘦身到 ~300 行）
   core/
@@ -114,34 +113,223 @@ public/
   styles.css
 ```
 
-数据模型（SQLite）：
+### 3.3 设计原则
+1. **依赖倒置**：业务模块不直接碰 DOM/WebSocket，通过注入的 `send` / `onChange` / `onEvent` 通信（现有 meeting/whiteboard/files 已是此模式，推广之）。
+2. **门面兼容**：保留 `window.__voiceClient`，现有测试与调试接口不破坏。
+3. **配置外置**：密钥、公网 IP、SMTP 凭据全走环境变量，提供 `.env.example`，绝不硬编码。
+4. **YAGNI**：只做被要求的，不提前造抽象。
+5. **每阶段可独立验证**：RED → GREEN → 重构 → 评审 → 提交。
+
+---
+
+## 4. 需求规格
+
+### 4.1 权限系统（P2）
+**账号**：预置管理员 —— 手机号 `13800000000`、邮箱 `admin@example.com`、姓名（待用户指定，默认"管理员"）、密码（按此前选择由系统生成强密码并告知一次，bcrypt 哈希后入库）。
+
+**注册/登录流程**：
+1. 表单输入：手机号、邮箱、姓名、密码；
+2. 点击"发送验证码" → 服务端生成 6 位码（5 分钟过期、错误尝试上限 5 次）→ SMTP 发送到填写邮箱；
+3. 填入验证码 → 提交 → 服务端校验 → 签发会话 token（`httpOnly` Cookie + SQLite session 表，24 小时过期）；
+4. 未登录访问受保护功能（会议/聊天/文件）→ 拦截并跳转登录页。
+
+**SMTP 配置**：环境变量 `SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS / SMTP_FROM`，提供 `.env.example` 与 QQ/163/企业邮箱配置指引。**授权码不在对话中明文传输，由用户在服务器 `.env` 填写。**
+
+**验收**：注册 → 收真实邮件 → 填码 → 登录 → 访问受保护页成功；错误验证码被拒；未登录被拦截；错误次数超限被锁定。
+
+### 4.2 聊天系统（P3）
+**入口**：会议内"聊天"面板，与白板/文件/共享并列。
+
+**能力**：
+- 文字消息（多行、Enter 发送 / Shift+Enter 换行）；
+- 表情选择器（常用 emoji 面板，点击插入）；
+- 图片传输（复用文件分片机制，base64 走信令，单图 ≤ 2MB 限制）；
+- 文件传输（**把现有文件传输整合进聊天窗口**，保留原"传文件"入口兼容）；
+- 消息气泡展示：自己/他人区分、头像（姓名首字）、时间戳、发送状态（发送中/已送达）；
+- 历史持久化：所有群聊消息写 SQLite `messages` 表，进入会议按 `room_id` 加载最近 100 条，新消息增量推送。
+
+**验收**：多人会议中 A 发文字/表情/图片/文件，B 实时收到；刷新页面后历史仍在；图片/文件可下载且内容一致。
+
+### 4.3 文件传输交互（P0 已完成，见 2.2）
+
+### 4.4 白板 UX 改进（P4）
+打开白板时自动 `scrollIntoView`，确保小屏可见；保留现有归一化坐标、撤销、清空、同步逻辑。
+
+### 4.5 AGENTS.md（P4 已完成）
+面向后续 AI Agent 与开发者的简明指引：项目定位、目录结构、开发规范、本地测试命令、部署服务端测试步骤、环境变量、公网的坑（CDN/UDP/SFU IP）。控制 1-2 屏。
+
+---
+
+## 5. 接口设计
+
+### 5.1 WebSocket 信令协议（现有 + 新增）
+
+| 类型 | 方向 | 载荷 | 说明 | 状态 |
+|---|---|---|---|---|
+| `hello` / `id` | 双向 | `{id}` | 连接分配编号 | 现有 |
+| `call` / `incoming` | 双向 | `{to, video}` | 1:1 呼叫 | 现有 |
+| `accept` / `hangup` | 双向 | `{to}` | 接听/挂断 | 现有 |
+| `offer` / `answer` / `ice` | 双向 | `{to, sdp/candidate}` | WebRTC 协商 | 现有 |
+| `room-join` / `room-joined` / `room-leave` | 双向 | `{roomId, mode, name}` | 加入/离开会议 | 现有 |
+| `room-mode` | 双向 | `{mode}` | Mesh/SFU 切换 | 现有 |
+| `room-signal` | 双向 | `{from, data}` | 房间内定向/广播透传（白板/文件/聊天复用） | 现有 |
+| `sfu-join` / `sfu-produce` / `sfu-consumer` 等 | 双向 | `{rid, kind, ...}` | mediasoup 协商，`rid` 关联请求应答 | 现有 |
+| `auth-register` / `auth-login` | C→S | `{phone,email,name,password,code?}` | 注册/登录请求 | **新增 P2** |
+| `auth-result` | S→C | `{ok, token?, error?}` | 认证结果 | **新增 P2** |
+| `chat-send` / `chat-message` | 双向 | `{roomId, kind:'text'\|'emoji'\|'image'\|'file', content, meta}` | 群聊消息 | **新增 P3** |
+| `chat-history` / `chat-history-result` | 双向 | `{roomId, limit}` / `{messages[]}` | 历史加载 | **新增 P3** |
+
+**约定**：所有房间内协作消息（白板 `wb-*`、文件 `ft-*`、聊天 `chat-*`）统一走 `room-signal` 信封，服务端按 `to` 定向或房间广播，不感知业务 payload。
+
+### 5.2 HTTP REST API（新增 P2/P3）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `POST` | `/api/auth/send-code` | 发送邮箱验证码 `{email}` | 否（限流） |
+| `POST` | `/api/auth/register` | 注册（含验证码校验） | 否 |
+| `POST` | `/api/auth/login` | 登录 | 否 |
+| `POST` | `/api/auth/logout` | 登出 | 是 |
+| `GET` | `/api/me` | 当前用户信息 | 是 |
+| `GET` | `/api/rooms/:id/messages?limit=100` | 聊天历史 | 是 |
+
+### 5.3 鉴权约定
+- 会话 token 通过 `httpOnly; SameSite=Lax; Secure`（HTTPS）Cookie 下发；
+- WebSocket 升级时校验 Cookie 中的 token，未认证连接仅允许 `hello`，其余类型拒绝；
+- 服务端所有 `chat-*` / `room-join` 消息校验 token 有效性。
+
+---
+
+## 6. 数据模型（SQLite）
+
+```sql
+users(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, email TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL, password_hash TEXT NOT NULL, verified INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL)
+email_codes(email TEXT PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL,
+            attempts INTEGER DEFAULT 0)
+messages(id INTEGER PRIMARY KEY, room_id TEXT NOT NULL, sender_id INTEGER NOT NULL,
+         kind TEXT NOT NULL, content TEXT, meta TEXT, created_at TEXT NOT NULL)
+sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)
 ```
-users(id, phone UNIQUE, email UNIQUE, name, password_hash, verified, created_at)
-email_codes(email, code, expires_at, attempts)
-messages(id, room_id, sender_id, kind, content, meta, created_at)
-sessions(token, user_id, expires_at)
+- 迁移：启动时执行幂等 `CREATE TABLE IF NOT EXISTS`；种子账号由 `SEED_*` 环境变量控制首次创建。
+- 索引：`messages(room_id, created_at)`、`email_codes(expires_at)`。
+- 存储位置：`DATA_DIR/webth.db`（Docker volume 持久化）。
+
+---
+
+## 7. 安全设计
+
+| 风险 | 措施 |
+|---|---|
+| 密码泄露 | bcrypt（cost ≥ 10）哈希，绝不存明文、绝不日志打印 |
+| 会话劫持 | `httpOnly + Secure + SameSite=Lax` Cookie；token 随机 32 字节；24h 过期；登出即删 |
+| 验证码爆破 | 6 位码、5 分钟过期、每邮箱 5 次错误上限、60s 发送间隔 |
+| XSS | 所有用户内容（昵称、消息、文件名）渲染前 `escapeHtml`；CSP 头 |
+| WS 消息伪造 | 服务端校验 token + 房间成员身份；`room-signal` 的 `from` 以连接身份为准，不信客户端自报 |
+| 文件传输滥用 | 分片大小/index 校验、总大小上限、`<input type=file>` 类型/大小前端提示 |
+| 凭据外泄 | SMTP / 种子密码全走环境变量；`.env` 加入 `.gitignore`；提供 `.env.example` |
+
+---
+
+## 8. 测试策略
+
+### 8.1 分层
+- **单元测试**：signaling 状态机、配置解析、DB 迁移、auth 逻辑（node:test）。
+- **集成测试**：HTTP API + WebSocket 协议（真实 server 实例）。
+- **真实 UI 测试**（反假绿核心）：`playwright-core` 驱动有头 Chrome，`page.locator().click()` 真实点击，校验像素/下载落地/截图。
+- **公网专项**：直连 `https://example.com:2006`，SFU 视频 + ICE 候选 + 文件传输。
+
+### 8.2 反假绿铁律
+1. 不直接调用 `window.__voiceClient.*` 的业务方法完成测试动作（读状态断言可以）；
+2. 视频必须采样像素（min/max 差值 > 10）且 `!paused && readyState>=2`；
+3. 文件必须 `waitForEvent('download')` 并读取内容比对；
+4. 涉及画布先 `scrollIntoView`；
+5. 用 `waitForFunction` 条件等待，不用固定 sleep（媒体稳定等待除外）。
+
+### 8.3 测试命令
+```bash
+npm test              # 本地全量（47 项，不含需真实服务器的专项）
+npm run test:real-ui  # 真实 UI（需 DEPLOY_URL / CHROME_PATH）
+npm run test:deployed # 部署验证（10 项）
+node test/public-udp-verify.js  # 公网 UDP 专项（HEADFUL=1）
 ```
 
 ---
 
-## 五、分阶段实施路线（每阶段可独立验证）
+## 9. 部署设计
 
-| 阶段 | 内容 | 验收 |
+### 9.1 网络链路（关键）
+- 信令：`公网:2006 → frp → nginx http 反代 → webth:3000`（TCP，WebSocket 可用）。
+- 媒体：`公网 UDP 40000-40015 → frp UDP 同端口映射 → nginx stream 同端口透传 → webth:40000-40015`（SFU 动态端口，整段同端口）。
+- SFU 公告 IP：`example.com`（ICE 候选指向公网域名，由 frp 转发）。
+- 防火墙：放行 TCP 2006、UDP 40000-40015。
+
+### 9.2 Docker 多阶段构建
+- **builder**：`node:20-bookworm-slim` + `python3 python3-pip make g++`，源码编译 mediasoup worker（预编译二进制不兼容当前环境）；
+- **runtime**：仅保留编译产物 + 运行依赖，镜像小；
+- **端口**：`127.0.0.1:3006:3000`（TCP）、`40000-40015:40000-40015/udp`。
+
+### 9.3 环境变量清单
+```env
+NODE_ENV=production
+PORT=3000
+ENABLE_SFU=1
+SFU_ANNOUNCED_IP=example.com
+SFU_RTC_MIN_PORT=40000
+SFU_RTC_MAX_PORT=40015
+STUN_URL=stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
+# P2 新增
+SMTP_HOST=          SMTP_PORT=          SMTP_SECURE=
+SMTP_USER=          SMTP_PASS=          SMTP_FROM=
+SEED_PHONE=13800000000   SEED_EMAIL=admin@example.com
+SEED_NAME=管理员          SEED_PASSWORD=   # 生成强密码填此处
+SESSION_SECRET=     # 随机 32 字节
+DATA_DIR=/data
+```
+
+### 9.4 部署流程
+1. `git push origin main` → 服务器 `cd /data/webth && git fetch && git reset --hard origin/main`；
+2. `docker compose build && docker compose up -d --force-recreate`（代码变更必须强制重建，否则旧镜像继续运行）；
+3. 验证：`docker logs` 看 SFU worker 启动、`curl -k https://example.com:2006` 返回 200；
+4. 跑公网专项测试 + 真人双设备验证。
+
+---
+
+## 10. 实施路线（每阶段 RED → GREEN → 评审 → 提交）
+
+| 阶段 | 内容 | 验收 | 状态 |
+|---|---|---|---|
+| **P0** | 真实 UI 测试体系 + 文件传输交互修复 + 公网 UDP 配置 + AGENTS.md | 公网视频非黑屏（ICE+像素证据）、文件传输真实点击链路通过 | ✅ 已完成（提交 `7b1c941`） |
+| **P1** | 基础工程：`config.js`/`db.js` 模块化 + SQLite 迁移 + `.env.example` | 单测通过、种子账号可建 | 待确认后开始 |
+| **P2** | 权限系统：注册/登录/邮箱验证码/token + 前端登录页 | 真实邮件流程端到端通过、未登录被拦截 | 待确认后开始 |
+| **P3** | 聊天系统：群聊窗口 + 文字/表情/图片 + 文件整合 + 历史持久化 | 多人实时 + 刷新历史端到端通过 | 待确认后开始 |
+| **P4** | 前端 `app.js` 模块化重构 + 白板 UX + AGENTS.md 复核 | 全量测试无回归 | 待确认后开始 |
+| **P5** | 部署服务器 + 公网真机验证 + 打 tag v3.0.0 | 部署地址真人验证全绿 | 待确认后开始 |
+
+> 每个阶段开始前向用户呈现该阶段实施计划；每个任务派全新上下文子代理，两段式评审（规格符合度 + 代码质量）。
+
+---
+
+## 11. 风险与权衡
+
+| 风险 | 影响 | 应对 |
 |---|---|---|
-| P0 | 修复测试体系（真实 UI 测试）+ 文件传输交互 + 公网 SFU IP 配置 | 用户真人公网双击验证黑屏/文件 |
-| P1 | 基础工程：config/db 模块化 + SQLite 迁移 + .env.example | 单测通过，种子账号可建 |
-| P2 | 权限系统：注册/登录/邮箱验证码/token + 前端登录页 | 真实邮件流程端到端通过 |
-| P3 | 聊天系统：群聊窗口 + 文字/表情/图片 + 文件整合 + 历史持久化 | 多人 + 刷新历史端到端通过 |
-| P4 | 前端 app.js 模块化重构 + AGENTS.md | 全量测试通过，无回归 |
-| P5 | 部署服务器 + 公网真机验证 + 提交 tag | 部署地址真人验证全绿 |
-
-> 每阶段遵循 superpowers：先写会失败的测试（RED）→ 最小实现（GREEN）→ 重构 → 评审 → 提交。
+| frp UDP 映射变动 | 公网视频再次黑屏 | 保留 `public-udp-verify.js`，部署后必跑；ICE 候选可快速定位 |
+| Mesh 跨网仍不通 | 用户误以为"会议全坏" | UI 明确标注公网推荐 SFU；文档写清 Mesh 局限 |
+| mediasoup node 版本警告 | 未来升级可能不兼容 | 当前运行正常；P1 评估升级 node22 或锁定兼容版本 |
+| 前端大重构回归 | 现有功能被破坏 | 门面 `window.__voiceClient` 不变 + 每步全量测试 + 分阶段提交 |
+| SMTP 凭据缺失 | P2 无法端到端验证 | 用户填 `.env` 后可测；开发期可提供演示模式开关（页面显示验证码）便于自测 |
 
 ---
 
-## 六、需要你补充/确认的事项
+## 12. 待确认清单（请逐项确认或指出调整）
 
-1. **公网 IP 具体值**：探测到多个出口 IP（112.120.49.85 / 27.10.52.140），请确认哪个是稳定可用于 UDP 直连的公网 IP，或提供可直连的 `sfu.` 子域名。
-2. **SMTP 授权码**：不在对话里明文给我。请在部署服务器的 `.env` 中自行填写（我会提供模板和指引），或告诉我邮箱服务商（QQ/163/企业邮箱）以便写好默认配置模板。
-3. **预置账号密码**：请指定初始密码（或让我生成一个强密码并告知你）。
-4. **是否同意以上架构与阶段划分**：确认后我才开 worktree 写实施计划并开工。
+1. **整体架构**：后端分层 + 前端模块化 + 门面兼容 + 配置外置，是否同意？
+2. **权限流程**：预置账号（手机 `13800000000` / 邮箱 `admin@example.com`）；姓名默认"管理员"是否可？密码由系统生成强密码并告知一次是否同意？
+3. **SMTP**：确认由你在服务器 `.env` 填授权码（我不接触明文）；邮箱服务商是？（QQ/163/企业邮箱，决定模板默认值）
+4. **聊天范围**：会议内群聊 + 文字/表情/图片/文件整合 + SQLite 历史持久化，是否同意？是否需要一对一私聊（当前设计**不含**，属后续）？
+5. **公网策略**：公网主用 SFU（已验证可用）、Mesh 仅局域网演示，是否接受？
+6. **阶段顺序**：P1 基础工程 → P2 权限 → P3 聊天 → P4 前端重构 → P5 部署，是否同意？
+7. **演示模式开关**：开发/自测期是否需要"页面显示验证码"的开关（便于无 SMTP 时验证流程）？
+
+> 请回复"确认"或列出需调整项。确认后我按阶段逐个写实施计划并开工。
