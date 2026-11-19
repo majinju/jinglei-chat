@@ -162,38 +162,32 @@ async function sampleSharePixels(page) {
       pixels = await sampleSharePixels(b);
       shareOk = pixels.w > 0 && (pixels.mx - pixels.mn) > 10;
       if (!shareOk) {
-        const diag = await b.evaluate(() => {
+        const collect = (page) => page.evaluate(() => {
           const c = window.__voiceClient;
           const m = c?.meeting;
           const conns = [...(m?.connections?.values() || [])].map((cn) => ({
             id: cn.id, polite: cn.polite, pc: cn.pc?.connectionState, sig: cn.pc?.signalingState,
-            dir: cn.videoTransceiver?.direction,
-            senders: cn.pc?.getSenders().map((s) => ({ kind: s.track?.kind, state: s.track?.readyState })),
-            recv: cn.pc?.getReceivers().map((r) => ({ kind: r.track?.kind, muted: r.track?.muted, state: r.track?.readyState })),
-            stream: cn.stream?.getTracks().map((t) => ({ kind: t.kind, muted: t.muted, state: t.readyState })),
+            hasVT: !!cn.videoTransceiver,
+            tr: cn.pc?.getTransceivers().map((t) => ({
+              mid: t.mid, dir: t.direction, cur: t.currentDirection,
+              send: t.sender.track?.kind || null, recvMuted: t.receiver.track?.muted,
+            })),
+            stream: cn.stream?.getTracks().map((t) => ({ kind: t.kind, muted: t.muted })),
+            sdpLocal: (cn.pc?.localDescription?.sdp || '').split('\n').filter((l) => l.startsWith('m=video') || /^a=(sendrecv|sendonly|recvonly|inactive)/.test(l)),
+            sdpRemote: (cn.pc?.remoteDescription?.sdp || '').split('\n').filter((l) => l.startsWith('m=video') || /^a=(sendrecv|sendonly|recvonly|inactive)/.test(l)),
           }));
           const v = document.querySelector('#meetShareVideo');
           return {
-            mode: m?.mode, sharerId: c?.sharerId, conns,
-            tile: v ? { src: !!v.srcObject, tracks: v.srcObject?.getTracks().map((t) => ({ kind: t.kind, muted: t.muted, state: t.readyState })) } : null,
-          };
-        });
-        console.log('[P4] B端诊断:', JSON.stringify(diag));
-        const diagA = await a.evaluate(() => {
-          const m = window.__voiceClient?.meeting;
-          return {
+            localTracks: m?.localStream?.getTracks().map((t) => ({ kind: t.kind, enabled: t.enabled })),
+            sharerId: c?.sharerId, conns,
+            tile: v ? { src: !!v.srcObject, tracks: v.srcObject?.getTracks().map((t) => ({ kind: t.kind, muted: t.muted })) } : null,
             screen: m?.screenStream?.getTracks().map((t) => ({ kind: t.kind, state: t.readyState })),
-            conns: [...(m?.connections?.values() || [])].map((cn) => ({
-              id: cn.id, dir: cn.videoTransceiver?.direction,
-              senders: cn.pc?.getSenders().map((s) => ({ kind: s.track?.kind, state: s.track?.readyState })),
-            })),
           };
         });
-        console.log('[P4] A端诊断:', JSON.stringify(diagA));
-        const traceA = await a.evaluate(() => window.__trace || []);
-        console.log('[P4] A端 WebRTC 调用轨迹:', JSON.stringify(traceA));
-        const traceB = await b.evaluate(() => window.__trace || []);
-        console.log('[P4] B端 WebRTC 调用轨迹:', JSON.stringify(traceB));
+        console.log('[P4] B端诊断:', JSON.stringify(await collect(b)));
+        console.log('[P4] A端诊断:', JSON.stringify(await collect(a)));
+        console.log('[P4] A端轨迹:', JSON.stringify(await a.evaluate(() => window.__trace || [])));
+        console.log('[P4] B端轨迹:', JSON.stringify(await b.evaluate(() => window.__trace || [])));
       }
     } catch (e) {
       console.log('  共享失败:', String(e).slice(0, 160));

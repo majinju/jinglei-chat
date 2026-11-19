@@ -121,6 +121,21 @@ class MeetingSession {
           || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
         if (sender) await sender.replaceTrack(track);
         else connection.pc.addTrack(track, stream);
+        // P4 修复补充：预建的 transceiver 若从未进入 SDP（mid=null），replaceTrack 后
+        // 媒体仍无处可发。此时由共享方主动发一次 offer 把 video m-line 谈进 SDP。
+        // 对端此刻处于 stable，不会触发 glare 忽略。
+        const vt = connection.videoTransceiver;
+        if (vt && vt.mid === null && connection.pc.signalingState === 'stable') {
+          try {
+            connection.makingOffer = true;
+            await connection.pc.setLocalDescription();
+            this.send({ type: 'offer', to: connection.id, sdp: connection.pc.localDescription });
+          } catch (err) {
+            console.warn('[会议] 共享重协商失败', err);
+          } finally {
+            connection.makingOffer = false;
+          }
+        }
       }
       track.onended = () => {
         // 只上报事件，由 app.js 的 _stopScreenShare 统一停轨/清状态/广播，避免双重调用
