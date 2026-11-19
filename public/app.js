@@ -87,12 +87,15 @@ class VoiceClient {
       meetJoinBtn: document.getElementById('meetJoinBtn'),
       meetLeaveBtn: document.getElementById('meetLeaveBtn'),
       meetLeaveBtn2: document.getElementById('meetLeaveBtn2'),
-      meetQuickBtn: document.getElementById('meetQuickBtn'),
+      meetTabs: document.getElementById('meetTabs'),
+      meetNewTopic: document.getElementById('meetNewTopic'),
+      meetNewPassword: document.getElementById('meetNewPassword'),
+      meetStartBtn: document.getElementById('meetStartBtn'),
+      joinMeetAudio: document.getElementById('joinMeetAudio'),
+      joinMeetVideo: document.getElementById('joinMeetVideo'),
       meetAudio: document.getElementById('meetAudio'),
       meetPassword: document.getElementById('meetPassword'),
       meetCheckHint: document.getElementById('meetCheckHint'),
-      meetScheduleOpen: document.getElementById('meetScheduleOpen'),
-      meetSchedulePanel: document.getElementById('meetSchedulePanel'),
       schedTopic: document.getElementById('schedTopic'),
       schedStart: document.getElementById('schedStart'),
       schedEnd: document.getElementById('schedEnd'),
@@ -139,12 +142,14 @@ class VoiceClient {
       appShell: document.getElementById('appShell'),
       navChat: document.getElementById('navChat'),
       navContacts: document.getElementById('navContacts'),
+      navMoments: document.getElementById('navMoments'),
       navMeet: document.getElementById('navMeet'),
       tabCall: document.getElementById('tabCall'),
       panelCall: document.getElementById('panelCall'),
       viewChatList: document.getElementById('viewChatList'),
       viewContacts: document.getElementById('viewContacts'),
       viewMeet: document.getElementById('viewMeet'),
+      momentsView: document.getElementById('momentsView'),
       contactsPanel: document.getElementById('contactsPanel'),
       chatWindow: document.getElementById('chatWindow'),
       chatEmpty: document.getElementById('chatEmpty'),
@@ -1260,14 +1265,19 @@ class VoiceClient {
     const isChat = name === 'chat';
     const isContacts = name === 'contacts';
     const isMeet = name === 'meet';
+    const isMoments = name === 'moments';
     // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
     if (!isContacts && this._addFriendOpen) {
       this._addFriendOpen = false;
       this.chat?.closeAddFriend?.();
     }
+    if (!isContacts) this.chat?.closeContactProfile?.();
     this.dom.navChat.classList.toggle('active', isChat);
     this.dom.navContacts.classList.toggle('active', isContacts);
     this.dom.navMeet.classList.toggle('active', isMeet);
+    this.dom.navMoments?.classList.toggle('active', isMoments);
+    // 聊聊：列表栏收起，主区域全宽展示动态流
+    this.dom.appShell?.classList.toggle('moments-mode', isMoments);
     this.dom.viewChatList.classList.toggle('hidden', !isChat);
     this.dom.viewContacts.classList.toggle('hidden', !isContacts);
     this.dom.viewMeet.classList.toggle('hidden', !isMeet);
@@ -1278,19 +1288,29 @@ class VoiceClient {
       this.dom.chatEmpty.classList.toggle('hidden', Boolean(dmOpen));
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
+      this.dom.momentsView?.classList.add('hidden');
       this._onChatViewEvent('chat-nav');
     } else if (isMeet) {
       this.dom.chatWindow.classList.add('hidden');
       this.dom.chatEmpty.classList.add('hidden');
       this.dom.meetStage.classList.toggle('hidden', !this.meetingActive);
       this.dom.meetEmpty.classList.toggle('hidden', this.meetingActive);
+      this.dom.momentsView?.classList.add('hidden');
       // 进入会议入口时刷新预定会议列表
       this._loadMyMeetings();
+    } else if (isMoments) {
+      this.dom.chatWindow.classList.add('hidden');
+      this.dom.chatEmpty.classList.add('hidden');
+      this.dom.meetStage.classList.add('hidden');
+      this.dom.meetEmpty.classList.add('hidden');
+      this.dom.momentsView?.classList.remove('hidden');
+      this.moments?.load();
     } else {
       this.dom.chatWindow.classList.add('hidden');
       this.dom.chatEmpty.classList.add('hidden');
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
+      this.dom.momentsView?.classList.add('hidden');
     }
     this.dom.contactsPanel.classList.toggle('hidden', !(isContacts && this._addFriendOpen));
     // 通讯录不占用主区域内容，给一块说明空态，避免大屏右侧大片留白
@@ -1385,14 +1405,16 @@ class VoiceClient {
       }
       return;
     }
-    await this._doJoin(roomId, check?.topic);
+    const video = this.dom.joinMeetVideo?.checked === true;   // 默认不开启
+    const audio = this.dom.joinMeetAudio?.checked === true;   // 默认静音
+    await this._doJoin(roomId, check?.topic, { video, audio });
   }
 
-  /** 真正执行入会（校验通过后调用） */
-  async _doJoin(roomId, topic) {
-    const video = this.dom.meetVideo.checked;
-    const audio = this.dom.meetAudio?.checked === true; // 默认静音
-    const mode = this.dom.meetMode.value;
+  /** 真正执行入会（校验通过后调用）；opts.video/audio 覆盖入会音视频选项 */
+  async _doJoin(roomId, topic, opts = {}) {
+    const video = opts.video ?? this.dom.meetVideo?.checked === true;
+    const audio = opts.audio ?? this.dom.meetAudio?.checked === true;
+    const mode = this.dom.meetMode?.value || 'mesh';
     const name = this.dom.meetName.value.trim() || this.authUser?.name || this.id;
     if (this.dom.meetCheckHint) this.dom.meetCheckHint.classList.add('hidden');
     const meeting = this._ensureMeeting(mode);
@@ -1428,20 +1450,38 @@ class VoiceClient {
     this._renderMeeting();
   }
 
-  /** 发起新会议：从服务端取不重复会议号并以发起者身份入会（需求 18） */
+  /** P8 需求6：发起会议——先填名称/密码/选项，点「发起会议」才创建并入会 */
   async _startNewMeeting() {
     if (this.meetingActive) { this.showToast('你已在会议中'); return; }
+    if (this.state !== 'idle' || this.pc) { this.showToast('请先结束当前通话再发起会议'); return; }
+    const topic = String(this.dom.meetNewTopic?.value || '').trim() || '静雷会议';
+    const password = String(this.dom.meetNewPassword?.value || '').trim();
     try {
-      const res = await fetch('/api/meetings/new-room');
+      const res = await fetch('/api/meetings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, password, scheduledStart: Date.now() }),
+      });
       const data = await res.json();
-      if (!data.roomId) throw new Error('获取会议号失败');
-      this.dom.meetRoomInput.value = data.roomId;
-      this.dom.meetPassword.value = '';
-      this.showToast(`已创建会议 ${data.roomId}`);
-      await this._doJoin(data.roomId);
+      if (!res.ok) throw new Error(data.message || '发起会议失败');
+      const roomId = data.meeting.roomId;
+      const video = this.dom.meetVideo?.checked === true;
+      const audio = this.dom.meetAudio?.checked === true;
+      this.showToast(`已创建会议 ${roomId}`);
+      await this._doJoin(roomId, topic, { video, audio });
     } catch (err) {
       this.showToast(err.message || '发起会议失败');
     }
+  }
+
+  /** P8 需求6：会议页四标签切换 */
+  _showMeetTab(name) {
+    this.dom.meetTabs?.querySelectorAll('.meet-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mtab === name);
+    });
+    document.querySelectorAll('.meet-pane').forEach((p) => {
+      p.classList.toggle('hidden', p.dataset.mpane !== name);
+    });
+    if (name === 'mine') this._loadMyMeetings();
   }
 
   /** 预定会议（需求 16）：主题/时间范围/密码 */
@@ -1464,47 +1504,63 @@ class VoiceClient {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || '预定失败');
       this.showToast(`已预定会议 ${data.meeting.roomId}`);
-      this.dom.meetSchedulePanel?.classList.add('hidden');
       this.dom.schedTopic.value = '';
       this.dom.schedPassword.value = '';
-      this._loadMyMeetings();
+      this._showMeetTab('mine');
     } catch (err) {
       this.showToast(err.message || '预定会议失败');
     }
   }
 
-  /** 加载我预定的会议列表 */
+  /** P8 需求6：我的会议——按时间倒序，含预定/进行中/历史，可看录像 */
   async _loadMyMeetings() {
     const box = this.dom.myMeetingList;
     if (!box) return;
     try {
-      const res = await fetch('/api/meetings');
-      const data = await res.json();
-      const meetings = (data.meetings || []).filter((m) => m.status !== 'ended');
-      if (!meetings.length) { box.innerHTML = '<p class="hint">暂无预定会议</p>'; return; }
+      const [mRes, rRes] = await Promise.all([fetch('/api/meetings'), fetch('/api/records?scope=meeting')]);
+      const data = await mRes.json();
+      const records = rRes.ok ? (await rRes.json()).records || [] : [];
+      const meetings = data.meetings || [];
+      if (!meetings.length) { box.innerHTML = '<p class="hint">暂无会议</p>'; return; }
+      const recFor = (roomId) => records.filter((r) => r.roomId === roomId && r.hasFile);
       box.innerHTML = meetings.map((m) => {
         const time = m.scheduledStart
           ? new Date(m.scheduledStart).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
           : '未定时';
-        const status = m.status === 'live' ? '进行中' : '已预定';
-        return `<button class="my-meeting-row" data-join-room="${escapeHtml(m.roomId)}" type="button">
-          <span class="mm-room">${escapeHtml(m.roomId)}</span>
-          <span class="mm-topic">${escapeHtml(m.topic || '静雷会议')}</span>
-          <span class="mm-time">${escapeHtml(time)} · ${status}${m.hasPassword ? ' · 密码' : ''}</span>
-        </button>`;
+        const statusMap = { live: ['进行中', 'mm-live'], scheduled: ['预定中', 'mm-sched'], ended: ['已结束', 'mm-ended'] };
+        const [statusLabel, statusCls] = statusMap[m.status] || ['预定中', 'mm-sched'];
+        const joinable = m.status === 'live' || m.status === 'scheduled';
+        const recs = recFor(m.roomId);
+        return `<div class="my-meeting-row${joinable ? ' joinable' : ''}" data-join-room="${escapeHtml(m.roomId)}" role="button" tabindex="0">
+          <div class="mm-main">
+            <span class="mm-topic">${escapeHtml(m.topic || '静雷会议')}</span>
+            <span class="mm-room">${escapeHtml(m.roomId)}</span>
+            <span class="mm-time">${escapeHtml(time)}</span>
+          </div>
+          <span class="mm-status ${statusCls}">${statusLabel}${m.hasPassword ? ' · 密码' : ''}</span>
+          ${recs.length ? `<span class="mm-recs">${recs.map((r) => `<a class="mm-rec" href="/api/records/${r.id}/media" target="_blank" rel="noopener">▶ ${r.kind === 'meeting-video' ? '录像' : '录音'} ${escapeHtml(new Date(r.startedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }))}</a>`).join('')}</span>` : ''}
+        </div>`;
       }).join('');
-      box.querySelectorAll('[data-join-room]').forEach((b) => b.addEventListener('click', () => {
-        this.dom.meetRoomInput.value = b.dataset.joinRoom;
-        if (m_hasPassword(meetings, b.dataset.joinRoom)) {
-          this.dom.meetPassword.classList.remove('hidden');
-          this.dom.meetPassword.focus();
-          this.showToast('该会议设置了密码，请输入');
-        } else {
-          this.dom.meetPassword.value = '';
-          this.dom.meetForm.requestSubmit();
-        }
-      }));
-      function m_hasPassword(list, room) { const x = list.find((v) => v.roomId === room); return x?.hasPassword; }
+      box.querySelectorAll('[data-join-room]').forEach((row) => {
+        if (!row.classList.contains('joinable')) return;
+        const goJoin = () => {
+          const roomId = row.dataset.joinRoom;
+          this._showMeetTab('join');
+          this.dom.meetRoomInput.value = roomId;
+          const target = meetings.find((v) => v.roomId === roomId);
+          if (target?.hasPassword) {
+            this.dom.meetPassword.focus();
+            this.showToast('该会议设置了密码，请输入后加入');
+          } else {
+            this.dom.meetJoinBtn?.focus();
+          }
+        };
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.mm-rec')) return; // 点录像不触发加入
+          goJoin();
+        });
+        row.addEventListener('keydown', (e) => { if (e.key === 'Enter') goJoin(); });
+      });
     } catch { /* 列表加载失败不打断主流程 */ }
   }
 
@@ -2124,6 +2180,7 @@ class VoiceClient {
     // 三大主导航
     this.dom.navChat.addEventListener('click', () => this._switchNav('chat'));
     this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
+    this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
     this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
     // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
     this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
@@ -2187,17 +2244,18 @@ class VoiceClient {
     // 通话中开关摄像头（只停用轨道采集，不重新协商）
     this.dom.camBtn.addEventListener('click', () => this._toggleCamera());
 
-    // ---- 多人会议 ----
-    this.dom.meetForm.addEventListener('submit', (e) => this._joinMeeting(e));
-    // 发起新会议：服务端生成唯一会议号（不与有效会议重复）
-    this.dom.meetQuickBtn?.addEventListener('click', () => this._startNewMeeting());
-    // 预定会议面板开关
-    this.dom.meetScheduleOpen?.addEventListener('click', () => {
-      this.dom.meetSchedulePanel?.classList.toggle('hidden');
+    // ---- 多人会议（P8 需求6：四标签） ----
+    this.dom.meetTabs?.querySelectorAll('.meet-tab').forEach((b) => {
+      b.addEventListener('click', () => this._showMeetTab(b.dataset.mtab));
     });
-    this.dom.schedCancel?.addEventListener('click', () => {
-      this.dom.meetSchedulePanel?.classList.add('hidden');
+    // 加入会议按钮（独立按钮，不再是 form 提交）
+    this.dom.meetJoinBtn?.addEventListener('click', () => this._joinMeeting());
+    this.dom.meetRoomInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this._joinMeeting();
     });
+    // 发起会议：先填名称/密码/选项再点按钮
+    this.dom.meetStartBtn?.addEventListener('click', () => this._startNewMeeting());
+    this.dom.schedCancel?.addEventListener('click', () => this._showMeetTab('start'));
     this.dom.schedSubmit?.addEventListener('click', () => this._submitSchedule());
     this.dom.meetLeaveBtn.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetLeaveBtn2.addEventListener('click', () => this._leaveMeeting());
@@ -2438,6 +2496,8 @@ class VoiceClient {
   // P3：把当前登录用户注入聊天模块（用于区分自己的消息）
   client.authUser = user;
   if (user && client.chat) client.chat.setMyUserId(user.id);
+  // P8：聊聊（朋友圈式动态）
+  client.moments = window.createMoments?.({ myUserId: user?.id, myName: user?.name });
   // 供自动化测试读取内部状态
   window.__voiceClient = client;
 })();

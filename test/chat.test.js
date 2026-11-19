@@ -157,3 +157,34 @@ test('chat: 未知非聊天类型不处理（交回 signaling）', (t) => {  con
   assert.equal(chat.handle(1, { type: 'room-join', roomId: 'X' }), false);
   assert.equal(chat.handle(1, { type: 'call', to: 'p2' }), false);
 });
+
+test('chat: 私聊历史分页——每页 20 条、hasMore、beforeSeq 向前翻页', (t) => {
+  const { db, hub, sent, mkClient } = setup(t);
+  mkClient(1); mkClient(2);
+  createUser(db, { phone: '13700000001', email: 'pg1@t.cn', name: '甲', passwordHash: 'x' });
+  createUser(db, { phone: '13700000002', email: 'pg2@t.cn', name: '乙', passwordHash: 'x' });
+  sendFriendRequest(db, 1, 2); acceptFriendRequest(db, 2, 1);
+  const chat = createChatService({ db, hub });
+  // 连续发 45 条私聊消息
+  for (let i = 1; i <= 45; i += 1) {
+    chat.handle(1, { type: 'dm-send', toUserId: 2, kind: 'text', content: `m${i}`, clientMid: `pg-${i}` });
+  }
+  const history = (beforeSeq) => {
+    sent.length = 0;
+    chat.handle(1, { type: 'dm-history', peerId: 2, limit: 20, ...(beforeSeq ? { beforeSeq } : {}) });
+    return sent.find((s) => s.payload.type === 'chat-history-result')?.payload;
+  };
+  const p1 = history();
+  assert.equal(p1.messages.length, 20, '第一页 20 条');
+  assert.equal(p1.hasMore, true, '还有更早消息');
+  assert.equal(p1.messages[0].content, 'm26', '第一页从 m26 开始（最新 m45）');
+  assert.equal(p1.messages[19].content, 'm45');
+  const p2 = history(p1.messages[0].seq);
+  assert.equal(p2.messages.length, 20, '第二页 20 条');
+  assert.equal(p2.hasMore, true);
+  assert.equal(p2.messages[0].content, 'm6');
+  const p3 = history(p2.messages[0].seq);
+  assert.equal(p3.messages.length, 5, '最后一页 5 条');
+  assert.equal(p3.hasMore, false, '没有更早消息');
+  assert.equal(p3.messages[0].content, 'm1');
+});

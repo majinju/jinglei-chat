@@ -44,6 +44,10 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
         <span id="navMeetBadge" class="rail-badge hidden">0</span>
       </button>
+      <button id="navMoments" class="rail-btn" type="button" aria-label="聊聊">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8" opacity=".0"/><path d="M12 7c-1.8 2.2-1.8 3.6 0 5s1.8 2.8 0 5" opacity=".0"/><path d="M7 13.5c1.5 2 3.2 3 5 3s3.5-1 5-3"/><circle cx="9" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.5" r="1" fill="currentColor" stroke="none"/></svg>
+        <span id="navMomentsBadge" class="rail-badge hidden">0</span>
+      </button>
       <div class="rail-foot">
         <div id="connBadge" class="conn-dot conn-wait" title="连接中…"></div>
         <button id="authUserInfo" class="rail-avatar hidden" type="button" title="个人设置" aria-label="个人设置"></button>
@@ -60,7 +64,7 @@
       <div id="viewChatList" class="listpage">
         <header class="list-head">
           <h2>聊天</h2>
-          <input id="convFilter" class="list-search" placeholder="搜索联系人" autocomplete="off">
+          <input id="convFilter" class="list-search" placeholder="搜索联系人" autocomplete="off" aria-autocomplete="list" name="conv_filter_q" role="searchbox">
         </header>
         <div id="convList" class="conv-list"></div>
       </div>
@@ -73,6 +77,9 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </header>
+        <div class="contact-filter-wrap">
+          <input id="contactFilter" class="list-search" placeholder="搜索联系人（姓名 / 手机号）" autocomplete="new-password" name="contact_filter_q">
+        </div>
         <div id="pendingBox" class="pending-box hidden">
           <div class="pending-title">好友申请 <span id="pendingCount" class="mini-count"></span></div>
           <div id="pendingList"></div>
@@ -95,56 +102,104 @@
         <div id="contactSearchResult" class="contacts-search-result"></div>
       </div>
 
+      <!-- 联系人个人资料页（P8 需求7：点击联系人查看，可备注，底部发起沟通） -->
+      <div id="contactProfile" class="contact-profile hidden">
+        <header class="list-head">
+          <button id="contactProfileBack" class="icon-btn" type="button" title="返回">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h2>个人资料</h2>
+        </header>
+        <div class="contact-profile-body scroll-y">
+          <div class="contact-profile-hero">
+            <div id="cpAvatar" class="settings-avatar">用</div>
+            <div id="cpName" class="contact-profile-name">—</div>
+            <div id="cpAccount" class="contact-profile-account">—</div>
+            <span id="cpOnline" class="contact-profile-online">离线</span>
+          </div>
+          <div class="settings-group">
+            <h3>备注与资料</h3>
+            <label class="cp-field">备注名称<input id="cpRemark" maxlength="30" placeholder="给对方设置一个备注名" autocomplete="off"></label>
+            <label class="cp-field">备注资料<textarea id="cpNote" rows="4" maxlength="500" placeholder="记录关于对方的备注信息" autocomplete="off"></textarea></label>
+            <button id="cpSave" class="btn btn-primary btn-sm" type="button">保存备注</button>
+          </div>
+          <div class="settings-group">
+            <h3>基本信息</h3>
+            <div class="cp-field-static"><span>手机号</span><b id="cpPhone">—</b></div>
+            <div class="cp-field-static"><span>邮箱</span><b id="cpEmail">—</b></div>
+            <div class="cp-field-static"><span>用户ID</span><b id="cpUid">—</b></div>
+          </div>
+        </div>
+        <div class="contact-profile-actions">
+          <button id="cpChat" class="btn btn-primary" type="button">发起聊天</button>
+          <button id="cpVideo" class="btn btn-ghost" type="button">视频通话</button>
+          <button id="cpVoice" class="btn btn-ghost" type="button">语音通话</button>
+        </div>
+      </div>
+
       <!-- 会议首页 -->
+      <!-- 会议首页（P8 需求6：四标签 —— 发起 / 加入 / 预定 / 我的会议） -->
       <div id="viewMeet" class="listpage hidden">
         <header class="list-head"><h2>会议</h2></header>
+        <nav id="meetTabs" class="meet-tabs" role="tablist">
+          <button class="meet-tab active" data-mtab="start" type="button">发起会议</button>
+          <button class="meet-tab" data-mtab="join" type="button">加入会议</button>
+          <button class="meet-tab" data-mtab="sched" type="button">预定会议</button>
+          <button class="meet-tab" data-mtab="mine" type="button">我的会议</button>
+        </nav>
         <div class="meet-home">
-          <button id="meetQuickBtn" class="meet-quick" type="button">
-            <span class="meet-quick-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
-            </span>
-            <span class="meet-quick-label">发起新会议</span>
-            <span class="meet-quick-sub">自动生成唯一会议号</span>
-          </button>
-          <button id="meetScheduleOpen" class="meet-schedule-open" type="button">＋ 预定会议</button>
-          <form id="meetForm" class="meet-join">
-            <label class="meet-join-label" for="meetRoomInput">加入会议</label>
-            <input id="meetRoomInput" maxlength="16" placeholder="输入会议号" autocomplete="off" aria-label="会议号">
-            <input id="meetPassword" class="meet-pwd" type="password" maxlength="20" placeholder="会议密码（如有）" autocomplete="off" aria-label="会议密码">
-            <button id="meetJoinBtn" class="btn btn-primary" type="submit">加入会议</button>
-            <button id="meetLeaveBtn" class="btn btn-ghost hidden" type="button">离开</button>
-            <p id="meetCheckHint" class="meet-check-hint hidden"></p>
+          <!-- 发起会议 -->
+          <section id="meetTabStart" class="meet-pane" data-mpane="start">
+            <h3>发起会议</h3>
+            <label>会议名称<input id="meetNewTopic" maxlength="30" placeholder="例如：项目周会" autocomplete="off"></label>
+            <label>会议密码（可空）<input id="meetNewPassword" type="password" maxlength="20" placeholder="不填则无密码" autocomplete="new-password"></label>
             <div class="meet-opts">
               <label class="toggle"><input type="checkbox" id="meetAudio"> 入会开启麦克风</label>
               <label class="toggle"><input type="checkbox" id="meetVideo"> 入会开启摄像头</label>
+            </div>
+            <button id="meetStartBtn" class="btn btn-primary meet-cta" type="button">发起会议</button>
+            <p class="hint">发起后自动生成唯一有效会议号，可把会议号分享给他人加入。</p>
+          </section>
+
+          <!-- 加入会议 -->
+          <section id="meetTabJoin" class="meet-pane hidden" data-mpane="join">
+            <h3>加入会议</h3>
+            <label>会议号<input id="meetRoomInput" maxlength="16" placeholder="输入会议号" autocomplete="off" aria-label="会议号"></label>
+            <label>会议密码<input id="meetPassword" class="meet-pwd" type="password" maxlength="20" placeholder="无密码可留空" autocomplete="new-password" aria-label="会议密码"></label>
+            <div class="meet-opts">
+              <label class="toggle"><input type="checkbox" id="joinMeetAudio"> 入会开启麦克风</label>
+              <label class="toggle"><input type="checkbox" id="joinMeetVideo"> 入会开启摄像头</label>
+              <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="默认账号姓名" autocomplete="off"></label>
               <label>模式
               <select id="meetMode" class="mini-select">
                 <option value="mesh">P2P Mesh（≤6 人）</option>
                 <option value="sfu">SFU 中转（多人）</option>
               </select>
               </label>
-              <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="默认账号姓名"></label>
             </div>
-            <p id="meetHint" class="hint">发起会议自动生成唯一会议号；加入会议需会议号正确。</p>
-          </form>
-
-          <!-- 预定会议面板 -->
-          <section id="meetSchedulePanel" class="meet-schedule hidden">
-            <h3>预定会议</h3>
-            <label>主题<input id="schedTopic" maxlength="30" placeholder="例如：项目周会"></label>
-            <label>开始时间<input id="schedStart" type="datetime-local"></label>
-            <label>结束时间<input id="schedEnd" type="datetime-local"></label>
-            <label>会议密码（可空）<input id="schedPassword" type="password" maxlength="20" placeholder="不填则无密码"></label>
-            <div class="meet-schedule-actions">
-              <button id="schedSubmit" class="btn btn-primary btn-sm" type="button">预定</button>
-              <button id="schedCancel" class="btn btn-ghost btn-sm" type="button">取消</button>
-            </div>
+            <button id="meetJoinBtn" class="btn btn-primary meet-cta" type="button">加入会议</button>
+            <button id="meetLeaveBtn" class="btn btn-ghost meet-cta hidden" type="button">离开会议</button>
+            <p id="meetCheckHint" class="meet-check-hint hidden"></p>
+            <p id="meetHint" class="hint">加入会议必须有对应的有效会议（使用中或预定中）。</p>
           </section>
 
-          <!-- 我预定的会议 -->
-          <section id="myMeetings" class="my-meetings">
+          <!-- 预定会议 -->
+          <section id="meetTabSched" class="meet-pane hidden" data-mpane="sched">
+            <h3>预定会议</h3>
+            <label>会议主题<input id="schedTopic" maxlength="30" placeholder="例如：项目周会" autocomplete="off"></label>
+            <label>开始时间<input id="schedStart" type="datetime-local"></label>
+            <label>结束时间<input id="schedEnd" type="datetime-local"></label>
+            <label>会议密码（可空）<input id="schedPassword" type="password" maxlength="20" placeholder="不填则无密码" autocomplete="new-password"></label>
+            <button id="schedSubmit" class="btn btn-primary meet-cta" type="button">预定会议</button>
+            <button id="schedCancel" class="btn btn-ghost meet-cta hidden" type="button">返回</button>
+            <p id="schedHint" class="hint">预定的会议到时间后，在「我的会议」里点击即可加入。</p>
+          </section>
+
+          <!-- 我的会议 -->
+          <section id="meetTabMine" class="meet-pane hidden" data-mpane="mine">
             <h3>我的会议</h3>
-            <div id="myMeetingList" class="my-meeting-list"><p class="hint">暂无预定会议</p></div>
+            <p class="hint">按会议时间倒序；进行中/预定中的点击可直接加入。</p>
+            <div id="myMeetingList" class="my-meeting-list"><p class="hint">暂无会议</p></div>
           </section>
         </div>
       </div>
@@ -163,7 +218,16 @@
             <span id="chatTitle" class="chat-title">选择一个会话</span>
             <span id="chatSub" class="chat-sub"></span>
           </div>
-          <div class="chat-win-actions">
+        </header>
+        <div id="chatLog" class="chat-log"></div>
+        <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
+        <form id="chatForm" class="chat-form chat-form-v2">
+          <!-- P8 需求8：功能按钮上移到独立一栏（含音视频发起） -->
+          <div class="chat-toolbar">
+            <button id="chatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
+            <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
+            <label class="icon-btn chat-file-label" title="发文件">📎<input id="chatFileInput" type="file" multiple class="hidden"></label>
+            <span class="chat-toolbar-sep"></span>
             <button id="dmCallVoice" class="icon-btn" type="button" title="语音通话">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
             </button>
@@ -171,15 +235,10 @@
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
             </button>
           </div>
-        </header>
-        <div id="chatLog" class="chat-log"></div>
-        <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
-        <form id="chatForm" class="chat-form">
-          <button id="chatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
-          <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
-          <label class="icon-btn chat-file-label" title="发文件">📎<input id="chatFileInput" type="file" multiple class="hidden"></label>
-          <input id="chatInput" class="chat-input" placeholder="输入消息，Enter 发送" autocomplete="off" maxlength="2000">
-          <button id="chatSend" class="btn btn-primary btn-sm" type="submit">发送</button>
+          <div class="chat-input-row">
+            <textarea id="chatInput" class="chat-input-area" placeholder="输入消息，Enter 发送，Shift+Enter 换行" autocomplete="off" maxlength="2000" rows="2"></textarea>
+            <button id="chatSend" class="btn btn-primary btn-sm" type="submit">发送</button>
+          </div>
         </form>
         <div id="chatToast" class="chat-toast hidden"></div>
       </section>
@@ -249,12 +308,16 @@
             </button>
           </div>
           <div id="meetChatLog" class="chat-log"></div>
-          <form id="meetChatForm" class="chat-form">
-            <button id="meetChatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
-            <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="meetChatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
-            <label class="icon-btn chat-file-label" title="发文件">📎<input id="meetChatFileInput" type="file" multiple class="hidden"></label>
-            <input id="meetChatInput" class="chat-input" placeholder="发送到会议" autocomplete="off" maxlength="2000">
-            <button class="btn btn-primary btn-sm" type="submit">发送</button>
+          <form id="meetChatForm" class="chat-form chat-form-v2">
+            <div class="chat-toolbar">
+              <button id="meetChatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
+              <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="meetChatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
+              <label class="icon-btn chat-file-label" title="发文件">📎<input id="meetChatFileInput" type="file" multiple class="hidden"></label>
+            </div>
+            <div class="chat-input-row">
+              <textarea id="meetChatInput" class="chat-input-area" placeholder="发送到会议，Enter 发送，Shift+Enter 换行" autocomplete="off" maxlength="2000" rows="2"></textarea>
+              <button class="btn btn-primary btn-sm" type="submit">发送</button>
+            </div>
           </form>
           <div id="meetChatEmojiPicker" class="chat-emoji-picker hidden"></div>
         </div>
@@ -324,6 +387,28 @@
         <p class="empty-sub">发起新会议自动生成会议号，或输入已有会议号加入</p>
       </section>
       </div><!-- /#panelMeeting -->
+
+      <!-- P8 需求10：聊聊（朋友圈式动态） -->
+      <section id="momentsView" class="moments-view hidden">
+        <header class="moments-head">
+          <h2>聊聊</h2>
+          <button id="momentsRefresh" class="icon-btn" type="button" title="刷新">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>
+          </button>
+        </header>
+        <div class="moments-body scroll-y">
+          <div class="moments-composer">
+            <textarea id="momentsText" rows="3" maxlength="2000" placeholder="这一刻的想法…"></textarea>
+            <div class="moments-composer-bar">
+              <label class="icon-btn" title="添加图片">🖼️<input id="momentsImages" type="file" accept="image/*" multiple class="hidden"></label>
+              <span id="momentsImgCount" class="moments-img-count"></span>
+              <button id="momentsPublish" class="btn btn-primary btn-sm" type="button">发布</button>
+            </div>
+            <div id="momentsPreview" class="moments-preview"></div>
+          </div>
+          <div id="momentsFeed" class="moments-feed"><p class="hint">加载中…</p></div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -385,72 +470,74 @@
   <div id="toast" class="toast hidden" role="status"></div>
   <audio id="remoteAudio" autoplay playsinline"></audio>
 
-  <!-- 个人设置面板（头像入口） -->
-  <div id="settingsModal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-label="个人设置">
-    <div class="modal-card settings-card">
-      <header class="settings-head">
-        <h2>设置</h2>
-        <button id="settingsClose" class="icon-btn" type="button" title="关闭" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+  <!-- P8：个人设置二级菜单页（替代原弹窗，覆盖三栏） -->
+  <div id="settingsPage" class="settings-page hidden" role="region" aria-label="个人设置">
+    <aside class="settings-side">
+      <header class="settings-side-head">
+        <button id="settingsBack" class="icon-btn" type="button" title="返回" aria-label="返回">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
+        <h2>设置</h2>
       </header>
-      <div class="settings-body scroll-y">
-        <div id="settingsHint" class="settings-hint-line hidden" role="status"></div>
+      <nav class="settings-nav">
+        <button class="settings-nav-item active" type="button" data-settings="profile">
+          <span class="settings-nav-ico">👤</span><span>个人资料</span>
+        </button>
+        <button class="settings-nav-item" type="button" data-settings="system">
+          <span class="settings-nav-ico">⚙️</span><span>系统设置</span>
+        </button>
+        <button class="settings-nav-item" type="button" data-settings="records">
+          <span class="settings-nav-ico">🎙️</span><span>录音录像记录</span>
+        </button>
+        <button class="settings-nav-item" type="button" data-settings="about">
+          <span class="settings-nav-ico">ℹ️</span><span>关于</span>
+        </button>
+      </nav>
+    </aside>
 
-        <section class="settings-group">
-          <h3>个人资料</h3>
-          <div class="settings-profile">
-            <div id="settingsAvatar" class="settings-avatar">用</div>
-            <div class="settings-fields">
-              <div class="settings-field readonly" data-field="name">
-                <span>姓名</span>
-                <strong id="settingsNameText">—</strong>
-                <button id="settingsEditName" class="btn btn-ghost btn-xs edit-field" data-edit="name" type="button">修改</button>
-              </div>
-              <div id="settingsNameEditor" class="settings-name-editor hidden">
-                <input id="settingsName" maxlength="20" placeholder="输入显示姓名" autocomplete="off">
-                <button id="settingsSaveProfile" class="btn btn-primary btn-sm save-field" data-save="name" type="button">保存</button>
-                <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
-              </div>
-              <div class="settings-field readonly" data-field="phone">
-                <span>手机号</span>
-                <strong id="settingsPhone">—</strong>
-                <button class="btn btn-ghost btn-xs edit-field" data-edit="phone" type="button">修改</button>
-              </div>
-              <div id="editor-phone" class="settings-name-editor hidden">
-                <input id="settingsPhoneInput" maxlength="20" placeholder="输入新手机号" autocomplete="off">
-                <button class="btn btn-primary btn-sm save-field" data-save="phone" type="button">保存</button>
-                <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
-              </div>
-              <div class="settings-field readonly" data-field="email">
-                <span>邮箱</span>
-                <strong id="settingsEmail">—</strong>
-                <button class="btn btn-ghost btn-xs edit-field" data-edit="email" type="button">修改</button>
-              </div>
-              <div id="editor-email" class="settings-name-editor hidden">
-                <input id="settingsEmailInput" type="email" maxlength="60" placeholder="输入新邮箱" autocomplete="off">
-                <button class="btn btn-primary btn-sm save-field" data-save="email" type="button">保存</button>
-                <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
-              </div>
-              <!-- 改手机/邮箱时出现的邮箱验证码行 -->
-              <div id="profileVerify" class="profile-verify hidden">
-                <p class="settings-note">修改手机/邮箱需验证本人：验证码已发送至当前绑定邮箱 <b id="verifyEmailLabel"></b></p>
-                <div class="profile-verify-row">
-                  <input id="profileCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="off">
-                  <button id="profileSendCode" class="btn btn-ghost btn-sm" type="button">发送验证码</button>
-                </div>
-                <div id="profileDevCode" class="auth-devcode hidden"></div>
-              </div>
+    <div class="settings-main scroll-y">
+      <div id="settingsHint" class="settings-hint-line hidden" role="status"></div>
+
+      <!-- 个人资料 -->
+      <section class="settings-pane" data-settings-pane="profile">
+        <h3 class="settings-pane-title">个人资料</h3>
+        <div class="settings-profile">
+          <div id="settingsAvatar" class="settings-avatar">用</div>
+          <div class="settings-fields">
+            <div class="settings-field readonly" data-field="name">
+              <span>姓名</span><strong id="settingsNameText">—</strong>
+              <button class="btn btn-ghost btn-xs edit-field" data-edit="name" type="button">修改</button>
+            </div>
+            <div id="settingsNameEditor" class="settings-name-editor hidden">
+              <input id="settingsName" maxlength="20" placeholder="输入显示姓名" autocomplete="off">
+              <button class="btn btn-primary btn-sm save-field" data-save="name" type="button">保存</button>
+              <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
+            </div>
+            <div class="settings-field readonly" data-field="phone">
+              <span>手机号</span><strong id="settingsPhone">—</strong>
+              <button class="btn btn-ghost btn-xs edit-field" data-edit="phone" type="button">修改</button>
+            </div>
+            <div class="settings-field readonly" data-field="email">
+              <span>邮箱</span><strong id="settingsEmail">—</strong>
+              <button class="btn btn-ghost btn-xs edit-field" data-edit="email" type="button">修改</button>
             </div>
           </div>
-        </section>
+        </div>
+        <div class="settings-group">
+          <h3>聊天记录</h3>
+          <p class="settings-note">导出全部私聊记录为 JSON 文件，包含每条消息的时间与内容。</p>
+          <button id="exportChatBtn" class="btn btn-ghost btn-sm" type="button">导出聊天记录</button>
+        </div>
+      </section>
 
-        <section class="settings-group">
+      <!-- 系统设置 -->
+      <section class="settings-pane hidden" data-settings-pane="system">
+        <h3 class="settings-pane-title">系统设置</h3>
+        <div class="settings-group">
           <h3>主题</h3>
           <div id="themeOptions" class="theme-options"></div>
-        </section>
-
-        <section class="settings-group">
+        </div>
+        <div class="settings-group">
           <h3>消息通知</h3>
           <div class="settings-row">
             <div>
@@ -459,34 +546,61 @@
             </div>
             <button id="notifyToggle" class="btn btn-ghost btn-sm" type="button">开启</button>
           </div>
-        </section>
-
-        <section class="settings-group">
-          <h3>录音 / 录像记录</h3>
-          <p class="settings-note">私聊通话录音与会议录制统一记录，按时间、对象或会议号搜索，可播放与导出。</p>
-          <div class="records-search">
-            <input id="recordSearch" placeholder="搜索对象或会议号" autocomplete="off">
-            <button id="recordRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
-          </div>
-          <div id="recordList" class="record-list"><p class="hint">加载中…</p></div>
-        </section>
-
-        <section class="settings-group">
-          <h3>聊天记录</h3>
-          <p class="settings-note">导出全部私聊记录为 JSON 文件，包含每条消息的时间与内容。</p>
-          <button id="exportChatBtn" class="btn btn-ghost btn-sm" type="button">导出聊天记录</button>
-        </section>
-
-        <section class="settings-group">
+        </div>
+        <div class="settings-group">
           <h3>账号</h3>
           <button id="settingsLogout" class="btn btn-ghost btn-sm danger-text" type="button">退出登录</button>
-        </section>
+        </div>
+      </section>
 
-        <section class="settings-group about">
-          <h3>关于</h3>
-          <p class="about-name">静雷聊天 <span id="aboutVersion" class="about-version"></span></p>
-          <p class="settings-note">静雷聊天：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · SQLite</p>
-        </section>
+      <!-- 录音录像记录 -->
+      <section class="settings-pane hidden" data-settings-pane="records">
+        <h3 class="settings-pane-title">录音录像记录</h3>
+        <p class="settings-note">私聊通话录音与会议录制统一记录，按时间、对象或会议号搜索，可播放、下载或批量下载。</p>
+        <div class="records-search">
+          <input id="recordSearch" placeholder="搜索对象或会议号" autocomplete="off">
+          <button id="recordRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
+          <button id="recordBatchDownload" class="btn btn-primary btn-sm" type="button">批量下载</button>
+        </div>
+        <div id="recordList" class="record-list"><p class="hint">加载中…</p></div>
+        <div id="recordPager" class="record-pager"></div>
+      </section>
+
+      <!-- 关于 -->
+      <section class="settings-pane hidden" data-settings-pane="about">
+        <h3 class="settings-pane-title">关于</h3>
+        <p class="about-name">静雷聊天 <span id="aboutVersion" class="about-version"></span></p>
+        <p class="settings-note">静雷聊天：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · MySQL</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- P8 需求4：手机号/邮箱修改独立弹窗：验证码在上 → 信息设置 → 操作按钮在下 -->
+  <div id="profileEditModal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-label="修改资料">
+    <div class="modal-card profile-edit-card">
+      <header class="modal-head">
+        <h3 id="profileEditTitle">修改资料</h3>
+        <button id="profileEditClose" class="icon-btn" type="button" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="profile-edit-body">
+        <div class="verify-block">
+          <p class="settings-note">① 先验证邮箱：验证码已发送至当前绑定邮箱 <b id="verifyEmailLabel"></b></p>
+          <div class="profile-verify-row">
+            <input id="profileCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="off">
+            <button id="profileSendCode" class="btn btn-ghost btn-sm" type="button">发送验证码</button>
+          </div>
+          <div id="profileDevCode" class="auth-devcode hidden"></div>
+        </div>
+        <div class="info-block">
+          <p class="settings-note">② 设置新信息</p>
+          <input id="profileEditInput" maxlength="60" autocomplete="off" placeholder="输入新信息">
+        </div>
+        <div class="modal-actions">
+          <button id="profileEditCancel" class="btn btn-ghost" type="button">取消</button>
+          <button id="profileEditSave" class="btn btn-primary" type="button">确认修改</button>
+        </div>
       </div>
     </div>
   </div>
@@ -517,6 +631,7 @@
   <script src="/filetransfer.js?v=__V__"></script>
   <script src="/auth-ui.js?v=__V__"></script>
   <script src="/chat.js?v=__V__"></script>
+  <script src="/moments.js?v=__V__"></script>
   <script src="/settings.js?v=__V__"></script>
   <script src="/app.js?v=__V__"></script>
 </body>

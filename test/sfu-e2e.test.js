@@ -98,6 +98,7 @@ test('SFU 模式：三人加入会议后每人订阅到两条远端流并收到�
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      await page.locator('[data-mtab="join"]').click();
       pages.push(page);
     }
 
@@ -140,6 +141,7 @@ test('屏幕共享：A 共享后 B 收到 share-start 信令并渲染独立共�
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      await page.locator('[data-mtab="join"]').click();
       pages.push(page);
     }
     const [A, B] = pages;
@@ -239,6 +241,7 @@ test('屏幕共享 Mesh 模式：B 经 _onMeetingEvent 的 signal 分支收到�
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      await page.locator('[data-mtab="join"]').click();
       pages.push(page);
     }
     const [A, B] = pages;

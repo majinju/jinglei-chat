@@ -705,6 +705,7 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      await page.locator('[data-mtab="join"]').click();
       pages.push(page);
     }
 
@@ -771,6 +772,7 @@ test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      await page.locator('[data-mtab="join"]').click();
       ensureMeeting('WBOARD');
       await page.locator('#meetRoomInput').fill('WBOARD');
       await page.locator('#meetJoinBtn').click();
@@ -810,6 +812,7 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      await page.locator('[data-mtab="join"]').click();
       ensureMeeting('FTROOM');
       await page.locator('#meetRoomInput').fill('FTROOM');
       await page.locator('#meetJoinBtn').click();
@@ -911,6 +914,7 @@ browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 },
       await p.goto(baseUrl);
       await p.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await p.locator('#navMeet').click();
+      await p.locator('[data-mtab="join"]').click();
       ensureMeeting('MOBILEMEET');
       await p.locator('#meetRoomInput').fill('MOBILEMEET');
       await p.locator('#meetJoinBtn').click();
@@ -951,7 +955,10 @@ browserTest('设置面板：资料默认只读，点修改才可编辑', { timeo
   const { context, page } = await newPage(u);
   try {
     await page.locator('#authUserInfo').click();
-    await page.waitForSelector('#settingsModal:not(.hidden)', { timeout: 5000 });
+    await page.waitForSelector('#settingsPage:not(.hidden)', { timeout: 5000 });
+
+    // P8：设置改为二级菜单，默认停在个人资料分区
+    assert.equal(await page.locator('[data-settings-pane="profile"]').isVisible(), true, '默认个人资料分区');
 
     // 打开时不抢焦点、不进入编辑态
     assert.equal(await page.locator('#settingsNameEditor').isVisible(), false, '默认应只读');
@@ -960,13 +967,13 @@ browserTest('设置面板：资料默认只读，点修改才可编辑', { timeo
     assert.notEqual(focusedId, 'settingsName', '进入设置不应自动聚焦姓名输入框');
 
     // 点「修改」进入编辑态并聚焦
-    await page.locator('#settingsEditName').click();
+    await page.locator('.edit-field[data-edit="name"]').click();
     await page.waitForSelector('#settingsNameEditor:not(.hidden)', { timeout: 3000 });
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'settingsName');
 
     // 改名保存后回到只读展示
     await page.locator('#settingsName').fill('设置丙改');
-    await page.locator('#settingsSaveProfile').click();
+    await page.locator('.settings-pane [data-save="name"]').click();
     await page.waitForFunction(
       () => document.getElementById('settingsNameText')?.textContent === '设置丙改',
       null, { timeout: 8000 },

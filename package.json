@@ -20,13 +20,13 @@
     "test:p6c": "node test/p6c-deployed.js",
     "test:p6c:local": "node test/p6c-visual.js",
     "test:p7:api": "node test/p7-api-check.js",
-    "test:p7:local": "node test/p7-local.js",
-    "test:p7": "node test/p7-deployed.js",
     "test:p1": "node --test test/config.test.js test/db.test.js",
     "test:p2": "node --test test/db-auth.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js",
     "test:unit": "node --test test/signaling.test.js",
     "test:integration": "node --test test/integration.test.js",
-    "test:e2e": "node --test test/e2e.test.js"
+    "test:e2e": "node --test test/e2e.test.js",
+    "test:p8:local": "node test/p8-local.js",
+    "test:p8": "node test/p8-deployed.js"
   },
   "engines": {
     "node": ">=18"

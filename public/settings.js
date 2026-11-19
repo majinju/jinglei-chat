@@ -1,178 +1,34 @@
 'use strict';
 
 /**
- * 个人设置面板（public/settings.js）
- *
- * 入口：信号轨底部头像按钮。面板内容：
- *   个人资料（姓名/手机/邮箱全字段可改；手机/邮箱需邮箱验证码核验）
- *   主题切换（商务蓝/石墨黑/浅色，走 window.Theme）
- *   录音/录像记录（时间/时长/对象、搜索、播放、导出）
- *   消息通知、聊天记录导出、账号退出（二次确认）、关于
+ * 个人设置（P8 二级菜单版）
+ * 入口：rail 底部头像 → 打开 #settingsPage（覆盖三栏），左侧四个分区：
+ *   个人资料 / 系统设置（主题+通知）/ 录音录像记录 / 关于
+ * 手机号与邮箱修改走独立弹窗 #profileEditModal：先验证邮箱验证码 → 新信息 → 确认。
+ * 对外接口保持 window.SettingsPanel = { init, open, close, setUser, refreshRecords }
+ * 与 window.WebthNotify 不变，app.js 无需改动调用方式。
  */
 (function () {
   const $ = (id) => document.getElementById(id);
 
-  let user = null;         // 当前登录用户（由 app.js 注入）
-  let onLogout = null;     // 退出回调
-  let appVersion = '';     // 关于页版本号
+  let user = null;
+  let onLogout = null;
+  let appVersion = '';
   let bound = false;
-  let pendingField = null; // 正在编辑的字段：name | phone | email
+  let currentPane = 'profile';
+  let editingField = null; // name | phone | email（phone/email 用弹窗）
+  const RECORD_PAGE_SIZE = 10;
+  let recordPage = 1;
+  let recordPages = 1;
+  let recordTotal = 0;
 
   function avatarChar(u) {
     const base = (u && (u.name || u.phone || u.email)) || '用';
     return String(base).trim().charAt(0).toUpperCase();
   }
 
-  function accountOf(u) {
-    if (!u) return '';
-    return u.phone || u.email || '';
-  }
-
-  function render() {
-    if (!user) return;
-    const avatar = $('settingsAvatar');
-    if (avatar) avatar.textContent = avatarChar(user);
-    const nameText = $('settingsNameText');
-    if (nameText) nameText.textContent = user.name || '未设置';
-    const phone = $('settingsPhone');
-    if (phone) phone.textContent = user.phone || '未绑定';
-    const email = $('settingsEmail');
-    if (email) email.textContent = user.email || '未绑定';
-    const ver = $('aboutVersion');
-    if (ver) ver.textContent = appVersion ? `v${appVersion}` : '';
-  }
-
-  // ---------- 全字段编辑 ----------
-  const EDIT_INPUTS = { name: 'settingsName', phone: 'settingsPhoneInput', email: 'settingsEmailInput' };
-  const EDIT_PANELS = { name: 'settingsNameEditor', phone: 'editor-phone', email: 'editor-email' };
-  const FIELD_VALUES = { name: (u) => u?.name, phone: (u) => u?.phone, email: (u) => u?.email };
-
-  function startEdit(field) {
-    // 先收起其他编辑态
-    ['name', 'phone', 'email'].forEach((f) => stopEdit(f, true));
-    pendingField = field;
-    const editor = $(EDIT_PANELS[field]);
-    const input = $(EDIT_INPUTS[field]);
-    const row = document.querySelector(`.settings-field[data-field="${field}"]`);
-    if (!editor || !input) return;
-    input.value = FIELD_VALUES[field](user) || '';
-    editor.classList.remove('hidden');
-    row?.classList.add('hidden');
-    // 手机/邮箱需验证码：展示验证码区（姓名不需要）
-    const verify = $('profileVerify');
-    if (verify) verify.classList.toggle('hidden', field === 'name');
-    if (field !== 'name') {
-      const label = $('verifyEmailLabel');
-      if (label) label.textContent = user?.email || '';
-      const dev = $('profileDevCode');
-      if (dev) dev.classList.add('hidden');
-    }
-    input.focus();
-    input.select();
-  }
-
-  function stopEdit(field, silent) {
-    const editor = $(EDIT_PANELS[field]);
-    const row = document.querySelector(`.settings-field[data-field="${field}"]`);
-    if (editor) editor.classList.add('hidden');
-    row?.classList.remove('hidden');
-    const input = $(EDIT_INPUTS[field]);
-    if (input) input.value = FIELD_VALUES[field](user) || '';
-    if (pendingField === field) pendingField = null;
-    if (!silent) $('profileVerify')?.classList.add('hidden');
-  }
-
-  function stopAllEdit() {
-    ['name', 'phone', 'email'].forEach((f) => stopEdit(f, true));
-    pendingField = null;
-    $('profileVerify')?.classList.add('hidden');
-  }
-
-  async function sendVerifyCode() {
-    const btn = $('profileSendCode');
-    if (btn) btn.disabled = true;
-    try {
-      const res = await fetch('/api/me/send-code', { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || '发送失败');
-      if (data.devCode) {
-        const dev = $('profileDevCode');
-        if (dev) {
-          dev.textContent = `演示验证码：${data.devCode}`;
-          dev.classList.remove('hidden');
-        }
-      }
-      setHint('验证码已发送到当前绑定邮箱', 'ok');
-      $('profileCode')?.focus();
-    } catch (err) {
-      setHint(err.message || '发送失败', 'warn');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  async function saveField(field) {
-    if (!pendingField && !field) return;
-    field = field || pendingField;
-    const input = $(EDIT_INPUTS[field]);
-    if (!input) return;
-    const value = input.value.trim();
-    if (!value) return setHint('内容不能为空', 'warn');
-    if (value === FIELD_VALUES[field](user)) { stopEdit(field); return; }
-
-    const body = { [field]: value };
-    if (field === 'phone' || field === 'email') {
-      const code = String($('profileCode')?.value || '').trim();
-      if (!code) return setHint('请先获取并填写邮箱验证码', 'warn');
-      body.code = code;
-    }
-    const btn = document.querySelector(`[data-save="${field}"]`);
-    if (btn) btn.disabled = true;
-    try {
-      const res = await fetch('/api/me', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || '保存失败');
-      user = { ...user, ...(data.user || {}) };
-      render();
-      stopEdit(field);
-      setHint('资料已保存', 'ok');
-      // 同步 rail 头像与聊天侧显示名
-      const railAvatar = document.getElementById('authUserInfo');
-      if (railAvatar) {
-        railAvatar.textContent = avatarChar(user);
-        railAvatar.title = `${user.name || ''}（${accountOf(user)}）`;
-      }
-      window.dispatchEvent(new CustomEvent('webth:profile', { detail: { user } }));
-    } catch (err) {
-      setHint(err.message || '保存失败', 'warn');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  function renderThemes() {
-    const box = $('themeOptions');
-    if (!box || !window.Theme) return;
-    const active = window.Theme.current();
-    box.innerHTML = window.Theme.THEMES.map((t) => `
-      <button class="theme-option${t.id === active ? ' active' : ''}" type="button" data-theme-id="${t.id}">
-        <span class="theme-swatch" aria-hidden="true">
-          ${t.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}
-        </span>
-        <span class="theme-name">${t.name}</span>
-        <span class="theme-desc">${t.desc}</span>
-      </button>
-    `).join('');
-    box.querySelectorAll('[data-theme-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        window.Theme.apply(btn.dataset.themeId);
-        box.querySelectorAll('.theme-option').forEach((b) => b.classList.toggle('active', b === btn));
-      });
-    });
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
   function setHint(text, tone = 'info') {
@@ -187,81 +43,169 @@
     }
   }
 
-  // ---------- 录音/录像记录 ----------
-  function fmtDuration(sec) {
-    const s = Math.max(0, Number(sec) || 0);
-    const m = Math.floor(s / 60);
-    return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  // ---------- 渲染 ----------
+  function render() {
+    if (!user) return;
+    const avatar = $('settingsAvatar');
+    if (avatar) avatar.textContent = avatarChar(user);
+    const nameText = $('settingsNameText');
+    if (nameText) nameText.textContent = user.name || '未设置';
+    const phone = $('settingsPhone');
+    if (phone) phone.textContent = user.phone || '未绑定';
+    const email = $('settingsEmail');
+    if (email) email.textContent = user.email || '未绑定';
+    const ver = $('aboutVersion');
+    if (ver) ver.textContent = appVersion ? `v${appVersion}` : '';
   }
 
-  async function refreshRecords() {
-    const box = $('recordList');
-    if (!box) return;
-    const q = String($('recordSearch')?.value || '').trim();
+  function switchPane(name) {
+    currentPane = name;
+    document.querySelectorAll('.settings-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.settings === name));
+    document.querySelectorAll('[data-settings-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.settingsPane !== name));
+    if (name === 'records') refreshRecords(1);
+    if (name === 'system') renderThemes();
+  }
+
+  // ---------- 姓名行内编辑 ----------
+  function startNameEdit() {
+    const editor = $('settingsNameEditor');
+    const row = document.querySelector('.settings-field[data-field="name"]');
+    const input = $('settingsName');
+    if (!editor || !input) return;
+    input.value = user?.name || '';
+    editor.classList.remove('hidden');
+    row?.classList.add('hidden');
+    input.focus();
+    input.select();
+  }
+  function stopNameEdit() {
+    const editor = $('settingsNameEditor');
+    const row = document.querySelector('.settings-field[data-field="name"]');
+    editor?.classList.add('hidden');
+    row?.classList.remove('hidden');
+  }
+  async function saveName() {
+    const input = $('settingsName');
+    if (!input) return;
+    const value = input.value.trim();
+    if (!value) return setHint('姓名不能为空', 'warn');
+    if (value === user?.name) { stopNameEdit(); return; }
     try {
-      const res = await fetch(`/api/records?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
-      const records = data.records || [];
-      if (!records.length) {
-        box.innerHTML = `<p class="hint">${q ? '没有匹配的记录' : '暂无录音/录像记录'}</p>`;
-        return;
-      }
-      box.innerHTML = records.map((r) => {
-        const isMeeting = r.scope === 'meeting';
-        const who = isMeeting ? `会议 ${r.roomId || ''}` : (r.peerName || '私聊');
-        const kindName = (r.kind || '').includes('video') ? '录像' : '录音';
-        const time = new Date(r.startedAt).toLocaleString('zh-CN', { hour12: false });
-        const icon = kindName === '录像' ? '🎬' : '🎙️';
-        return `<div class="record-row" data-id="${r.id}">
-          <span class="record-row-icon">${icon}</span>
-          <span class="record-row-info">
-            <b>${kindName} · ${escapeHtml(who)}</b>
-            <small>${escapeHtml(time)} · 时长 ${fmtDuration(r.durationSec)}${r.hasFile ? '' : ' · 无文件'}</small>
-          </span>
-          ${r.hasFile ? `<audio controls preload="none" src="/api/records/${r.id}/media"></audio>
-            <a class="btn btn-ghost btn-xs" href="/api/records/${r.id}/download" download>导出</a>` : ''}
-          <button class="btn btn-ghost btn-xs record-del" data-del="${r.id}" type="button">删除</button>
-        </div>`;
-      }).join('');
-      box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-        const id = b.dataset.del;
-        const res = await fetch(`/api/records?id=${id}`, { method: 'DELETE' });
-        if (res.ok) { setHint('记录已删除', 'ok'); refreshRecords(); }
-      }));
-    } catch {
-      box.innerHTML = '<p class="hint">记录加载失败</p>';
+      const res = await fetch('/api/me', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || '保存失败');
+      user = { ...user, ...(data.user || {}) };
+      render();
+      stopNameEdit();
+      setHint('姓名已保存', 'ok');
+      syncRailAvatar();
+    } catch (err) { setHint(err.message || '保存失败', 'warn'); }
+  }
+
+  function syncRailAvatar() {
+    const railAvatar = document.getElementById('authUserInfo');
+    if (railAvatar) {
+      railAvatar.textContent = avatarChar(user);
+      railAvatar.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
     }
   }
 
-  function escapeHtml(s) {
-    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // ---------- 手机/邮箱修改弹窗（需求4：验证码 → 信息 → 按钮）----------
+  function openProfileEdit(field) {
+    editingField = field;
+    const title = $('profileEditTitle');
+    const input = $('profileEditInput');
+    if (title) title.textContent = field === 'phone' ? '修改手机号' : '修改邮箱';
+    if (input) {
+      input.value = '';
+      input.placeholder = field === 'phone' ? '输入新手机号' : '输入新邮箱';
+      input.type = field === 'phone' ? 'tel' : 'email';
+      input.maxLength = field === 'phone' ? 20 : 60;
+    }
+    const label = $('verifyEmailLabel');
+    if (label) label.textContent = user?.email || '';
+    const code = $('profileCode');
+    if (code) code.value = '';
+    $('profileDevCode')?.classList.add('hidden');
+    $('profileEditModal')?.classList.remove('hidden');
+    setTimeout(() => $('profileCode')?.focus?.({ preventScroll: true }), 30);
+  }
+  function closeProfileEdit() {
+    $('profileEditModal')?.classList.add('hidden');
+    editingField = null;
   }
 
-  function exportChat() {
-    setHint('正在导出…');
-    window.location.href = '/api/chat/export';
-    setTimeout(() => setHint('已开始下载（JSON）', 'ok'), 600);
-  }
-
-  // ---------- 退出确认 ----------
-  function askLogout() { $('logoutConfirm')?.classList.remove('hidden'); }
-  function hideLogout() { $('logoutConfirm')?.classList.add('hidden'); }
-  async function doLogout() {
-    hideLogout();
+  async function sendVerifyCode() {
+    const btn = $('profileSendCode');
+    if (btn) btn.disabled = true;
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } catch { /* 忽略网络错误，仍然回到登录页 */ }
-    if (typeof onLogout === 'function') onLogout();
-    else window.location.reload();
+      const res = await fetch('/api/me/send-code', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || '发送失败');
+      if (data.devCode) {
+        const dev = $('profileDevCode');
+        if (dev) { dev.textContent = `演示验证码：${data.devCode}`; dev.classList.remove('hidden'); }
+      }
+      setHint('验证码已发送到当前绑定邮箱', 'ok');
+      $('profileCode')?.focus();
+    } catch (err) {
+      setHint(err.message || '发送失败', 'warn');
+    } finally { if (btn) btn.disabled = false; }
   }
 
-  // ---------------- 桌面通知 ----------------
+  async function saveProfileField() {
+    if (!editingField) return;
+    const field = editingField;
+    const input = $('profileEditInput');
+    const value = String(input?.value || '').trim();
+    if (!value) return setHint('内容不能为空', 'warn');
+    if (value === user?.[field]) { closeProfileEdit(); return; }
+    const code = String($('profileCode')?.value || '').trim();
+    if (!/^\d{6}$/.test(code)) return setHint('请先获取并填写 6 位邮箱验证码', 'warn');
+    const btn = $('profileEditSave');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/me', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: value, code }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || '保存失败');
+      user = { ...user, ...(data.user || {}) };
+      render();
+      setHint('资料已保存', 'ok');
+      syncRailAvatar();
+      window.dispatchEvent(new CustomEvent('webth:profile', { detail: { user } }));
+      closeProfileEdit();
+    } catch (err) { setHint(err.message || '保存失败', 'warn'); }
+    finally { if (btn) btn.disabled = false; }
+  }
+
+  // ---------- 主题 ----------
+  function renderThemes() {
+    const box = $('themeOptions');
+    if (!box || !window.Theme) return;
+    const active = window.Theme.current();
+    box.innerHTML = window.Theme.THEMES.map((t) => `
+      <button class="theme-option${t.id === active ? ' active' : ''}" type="button" data-theme-id="${t.id}">
+        <span class="theme-swatch" aria-hidden="true">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+        <span class="theme-name">${t.name}</span>
+        <span class="theme-desc">${t.desc}</span>
+      </button>`).join('');
+    box.querySelectorAll('[data-theme-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.Theme.apply(btn.dataset.themeId);
+        box.querySelectorAll('.theme-option').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+  }
+
+  // ---------- 通知 ----------
   const NOTIFY_KEY = 'webth-notify';
-
-  function notifyEnabled() {
-    try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch { return false; }
-  }
-
+  function notifyEnabled() { try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch { return false; } }
   function renderNotify() {
     const btn = $('notifyToggle');
     if (!btn) return;
@@ -273,22 +217,18 @@
     btn.classList.toggle('on', on);
     btn.dataset.state = on ? 'on' : 'off';
   }
-
   async function toggleNotify() {
     if (typeof window.Notification === 'undefined') return;
     if (notifyEnabled() && Notification.permission === 'granted') {
       try { localStorage.setItem(NOTIFY_KEY, '0'); } catch { /* ignore */ }
-      renderNotify();
-      return setHint('已关闭桌面通知', 'ok');
+      renderNotify(); return setHint('已关闭桌面通知', 'ok');
     }
     const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
     if (perm !== 'granted') { renderNotify(); return setHint('浏览器未授权通知，请在地址栏权限中允许', 'warn'); }
     try { localStorage.setItem(NOTIFY_KEY, '1'); } catch { /* ignore */ }
-    renderNotify();
-    setHint('已开启桌面通知', 'ok');
+    renderNotify(); setHint('已开启桌面通知', 'ok');
     pushNotify('静雷聊天', '桌面通知已开启');
   }
-
   function pushNotify(title, body) {
     if (!notifyEnabled()) return;
     if (typeof window.Notification === 'undefined' || Notification.permission !== 'granted') return;
@@ -297,55 +237,147 @@
       n.onclick = () => { window.focus(); n.close(); };
     } catch { /* 部分环境禁止直接构造 */ }
   }
-
   window.WebthNotify = { push: pushNotify, enabled: notifyEnabled };
 
-  function open() {
-    const modal = $('settingsModal');
-    if (!modal) return;
-    render();
-    renderThemes();
-    renderNotify();
-    stopAllEdit(); // 每次打开都是只读展示态，不抢焦点
-    refreshRecords();
-    modal.classList.remove('hidden');
-    $('settingsClose')?.focus?.({ preventScroll: true });
+  // ---------- 录音录像记录（需求5：分页 + 播放 + 下载 + 批量下载）----------
+  function fmtDuration(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+  async function refreshRecords(page = recordPage) {
+    const box = $('recordList');
+    if (!box) return;
+    const q = String($('recordSearch')?.value || '').trim();
+    try {
+      const res = await fetch(`/api/records?q=${encodeURIComponent(q)}&page=${page}&pageSize=${RECORD_PAGE_SIZE}`);
+      const data = await res.json();
+      const records = data.records || [];
+      recordPage = data.page || 1;
+      recordPages = data.pages || 1;
+      recordTotal = data.total || 0;
+      if (!records.length) {
+        box.innerHTML = `<p class="hint">${q ? '没有匹配的记录' : '暂无录音/录像记录'}</p>`;
+      } else {
+        box.innerHTML = records.map((r) => {
+          const isMeeting = r.scope === 'meeting';
+          const who = isMeeting ? `会议 ${r.roomId || ''}` : (r.peerName || '私聊');
+          const kindName = (r.kind || '').includes('video') ? '录像' : '录音';
+          const time = new Date(r.startedAt).toLocaleString('zh-CN', { hour12: false });
+          const icon = kindName === '录像' ? '🎬' : '🎙️';
+          return `<div class="record-row" data-id="${r.id}">
+            <input type="checkbox" class="record-check" data-check="${r.id}" ${r.hasFile ? '' : 'disabled'} aria-label="选择该记录">
+            <span class="record-row-icon">${icon}</span>
+            <span class="record-row-info">
+              <b>${kindName} · ${escapeHtml(who)}</b>
+              <small>${escapeHtml(time)} · 时长 ${fmtDuration(r.durationSec)}${r.hasFile ? '' : ' · 无文件'}</small>
+            </span>
+            ${r.hasFile ? `<audio controls preload="none" src="/api/records/${r.id}/media"></audio>
+              <a class="btn btn-ghost btn-xs" href="/api/records/${r.id}/download" download>下载</a>` : ''}
+            <button class="btn btn-ghost btn-xs record-del" data-del="${r.id}" type="button">删除</button>
+          </div>`;
+        }).join('');
+        box.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+          const id = b.dataset.del;
+          const res = await fetch(`/api/records?id=${id}`, { method: 'DELETE' });
+          if (res.ok) { setHint('记录已删除', 'ok'); refreshRecords(recordPage); }
+        }));
+      }
+      const pager = $('recordPager');
+      if (pager) {
+        pager.innerHTML = recordPages > 1
+          ? `<button class="btn btn-ghost btn-xs" data-page="prev" ${recordPage <= 1 ? 'disabled' : ''}>上一页</button>
+             <span>第 ${recordPage} / ${recordPages} 页 · 共 ${recordTotal} 条</span>
+             <button class="btn btn-ghost btn-xs" data-page="next" ${recordPage >= recordPages ? 'disabled' : ''}>下一页</button>`
+          : `<span>共 ${recordTotal} 条</span>`;
+        pager.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => {
+          const p = b.dataset.page === 'prev' ? recordPage - 1 : recordPage + 1;
+          if (p >= 1 && p <= recordPages) refreshRecords(p);
+        }));
+      }
+    } catch { box.innerHTML = '<p class="hint">记录加载失败</p>'; }
   }
 
+  function batchDownload() {
+    const ids = [...document.querySelectorAll('.record-check:checked')].map((c) => Number(c.dataset.check));
+    if (!ids.length) return setHint('请先勾选要下载的记录', 'warn');
+    // 逐个触发浏览器下载（后端已有鉴权 /download 路由，避免引入 zip 依赖）
+    ids.forEach((id, i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = `/api/records/${id}/download`;
+      a.download = '';
+      document.body.appendChild(a); a.click(); a.remove();
+    }, i * 250));
+    setHint(`已开始下载 ${ids.length} 个文件`, 'ok');
+  }
+
+  function exportChat() { setHint('正在导出…'); window.location.href = '/api/chat/export'; setTimeout(() => setHint('已开始下载（JSON）', 'ok'), 600); }
+
+  // ---------- 退出确认 ----------
+  function askLogout() { $('logoutConfirm')?.classList.remove('hidden'); }
+  function hideLogout() { $('logoutConfirm')?.classList.add('hidden'); }
+  async function doLogout() {
+    hideLogout();
+    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    if (typeof onLogout === 'function') onLogout(); else window.location.reload();
+  }
+
+  // ---------- 打开/关闭 ----------
+  function open() {
+    const page = $('settingsPage');
+    if (!page) return;
+    render(); renderThemes(); renderNotify();
+    stopNameEdit();
+    switchPane('profile');
+    page.classList.remove('hidden');
+    if (currentPane === 'records') refreshRecords(1);
+    $('settingsBack')?.focus?.({ preventScroll: true });
+  }
   function close() {
-    $('settingsModal')?.classList.add('hidden');
+    $('settingsPage')?.classList.add('hidden');
+    closeProfileEdit();
     hideLogout();
   }
 
   function bind() {
     if (bound) return;
     bound = true;
-    $('settingsClose')?.addEventListener('click', close);
-    $('settingsModal')?.addEventListener('click', (e) => {
-      if (e.target.id === 'settingsModal') close();
+    $('settingsBack')?.addEventListener('click', close);
+    document.querySelectorAll('.settings-nav-item').forEach((b) => b.addEventListener('click', () => switchPane(b.dataset.settings)));
+    // 姓名行内编辑
+    document.querySelectorAll('.edit-field[data-edit="name"]').forEach((b) => b.addEventListener('click', startNameEdit));
+    $('settingsSaveProfile')?.addEventListener('click', saveName);
+    document.querySelectorAll('.settings-pane [data-save="name"]').forEach((b) => b.addEventListener('click', saveName));
+    document.querySelectorAll('.cancel-field').forEach((b) => b.addEventListener('click', stopNameEdit));
+    $('settingsName')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') saveName();
+      if (e.key === 'Escape') stopNameEdit();
     });
-    // 全字段编辑：委托点击「修改」「保存」「取消」
-    document.querySelectorAll('.edit-field').forEach((b) => b.addEventListener('click', () => startEdit(b.dataset.edit)));
-    document.querySelectorAll('.save-field').forEach((b) => b.addEventListener('click', () => saveField(b.dataset.save)));
-    document.querySelectorAll('.cancel-field').forEach((b) => b.addEventListener('click', () => { stopAllEdit(); setHint('已取消修改', 'info'); }));
-    // 兼容旧 id
-    $('settingsSaveProfile')?.addEventListener('click', () => saveField('name'));
-    $('settingsEditName')?.addEventListener('click', () => startEdit('name'));
-    Object.values(EDIT_INPUTS).forEach((id) => $(id)?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') saveField(pendingField);
-      if (e.key === 'Escape') { e.stopPropagation(); stopAllEdit(); }
-    }));
+    // 手机/邮箱 → 弹窗
+    document.querySelectorAll('.edit-field[data-edit="phone"]').forEach((b) => b.addEventListener('click', () => openProfileEdit('phone')));
+    document.querySelectorAll('.edit-field[data-edit="email"]').forEach((b) => b.addEventListener('click', () => openProfileEdit('email')));
+    $('profileEditClose')?.addEventListener('click', closeProfileEdit);
+    $('profileEditCancel')?.addEventListener('click', closeProfileEdit);
+    $('profileEditModal')?.addEventListener('click', (e) => { if (e.target.id === 'profileEditModal') closeProfileEdit(); });
     $('profileSendCode')?.addEventListener('click', sendVerifyCode);
-    $('recordRefresh')?.addEventListener('click', refreshRecords);
-    $('recordSearch')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') refreshRecords(); });
+    $('profileEditSave')?.addEventListener('click', saveProfileField);
+    $('profileEditInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveProfileField(); });
+    // 记录
+    $('recordRefresh')?.addEventListener('click', () => refreshRecords(1));
+    $('recordSearch')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') refreshRecords(1); });
+    $('recordBatchDownload')?.addEventListener('click', batchDownload);
     $('exportChatBtn')?.addEventListener('click', exportChat);
     $('notifyToggle')?.addEventListener('click', toggleNotify);
+    // 退出
     $('settingsLogout')?.addEventListener('click', askLogout);
     $('logoutCancel')?.addEventListener('click', hideLogout);
     $('logoutConfirmBtn')?.addEventListener('click', doLogout);
     $('logoutConfirm')?.addEventListener('click', (e) => { if (e.target.id === 'logoutConfirm') hideLogout(); });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { if (!$('logoutConfirm')?.classList.contains('hidden')) hideLogout(); else close(); }
+      if (e.key !== 'Escape') return;
+      if (!$('logoutConfirm')?.classList.contains('hidden')) hideLogout();
+      else if (!$('profileEditModal')?.classList.contains('hidden')) closeProfileEdit();
+      else if (!$('settingsPage')?.classList.contains('hidden')) close();
     });
   }
 
@@ -353,17 +385,13 @@
     user = options.user || null;
     onLogout = options.onLogout || null;
     bind();
-    try {
-      const res = await fetch('/api/config');
-      const cfg = await res.json();
-      appVersion = cfg.version || '';
-    } catch { /* 忽略 */ }
+    try { const cfg = await (await fetch('/api/config')).json(); appVersion = cfg.version || ''; } catch { /* ignore */ }
     render();
   }
 
   window.SettingsPanel = {
     init, open, close,
     setUser: (u) => { user = u; render(); },
-    refreshRecords,
+    refreshRecords: () => refreshRecords(recordPage),
   };
 })();

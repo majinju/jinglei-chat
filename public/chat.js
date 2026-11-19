@@ -12,11 +12,16 @@
  */
 
 function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFriend, onViewChanged }) {
+  const PAGE_SIZE = 20; // P8：聊天记录分页大小
+
   const state = {
     myUserId: null,
     roomHistoryLoaded: new Set(),
     roomMessages: [],
+    roomHasMore: false,      // P8：会议聊天是否还有更早消息
     dmMessages: new Map(),   // peerId → messages
+    dmHasMore: new Map(),    // P8：peerId → 是否还有更早消息
+    contactFilter: '',       // P8：通讯录本地搜索关键词
     currentDm: null,         // 当前打开的私聊 peerId
     currentDmName: '',
     friends: [],             // [{id,name,phone,email,unread,online}]
@@ -191,15 +196,33 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
   }
 
   // ---------- 私聊窗口 ----------
-  function renderDm() {
+  function renderDm(opts = {}) {
     const log = el('chatLog');
     if (!log) return;
-    const msgs = state.currentDm ? (state.dmMessages.get(state.currentDm) || []) : [];
+    const peerId = state.currentDm;
+    const msgs = peerId ? (state.dmMessages.get(peerId) || []) : [];
+    const prevHeight = log.scrollHeight;
+    const prevTop = log.scrollTop;
+    const more = peerId && state.dmHasMore.get(peerId)
+      ? '<div class="chat-more"><button type="button" data-load-more="dm">↑ 加载更多消息</button></div>'
+      : '';
     log.innerHTML = msgs.length
-      ? msgs.map((m, i) => bubbleHtml(m, m.mine, i, 'dm')).join('')
+      ? more + msgs.map((m, i) => bubbleHtml(m, m.mine, i, 'dm')).join('')
       : '<div class="chat-empty">还没有消息，打个招呼吧～</div>';
     bindImageViewer(log);
-    log.scrollTop = log.scrollHeight;
+    const loadBtn = log.querySelector('[data-load-more="dm"]');
+    if (loadBtn) loadBtn.addEventListener('click', () => loadMoreDm(peerId));
+    // 加载更早消息时保持原滚动位置，否则滚到底部
+    if (opts.keepScroll) log.scrollTop = Math.max(0, log.scrollHeight - prevHeight + prevTop);
+    else log.scrollTop = log.scrollHeight;
+  }
+
+  /** P8：向前翻页加载更早的私聊消息 */
+  function loadMoreDm(peerId) {
+    const arr = state.dmMessages.get(peerId) || [];
+    const oldest = arr.length ? arr[0].seq : 0;
+    if (!oldest) return;
+    sendQ({ type: 'dm-history', peerId, limit: PAGE_SIZE, beforeSeq: oldest });
   }
 
   /** 打开私聊：切主视图、加载历史、推进已读水位 */
@@ -219,7 +242,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       sub.textContent = f?.online ? '在线' : '离线';
       sub.classList.toggle('on', Boolean(f?.online));
     }
-    send({ type: 'dm-history', peerId: state.currentDm });
+    send({ type: 'dm-history', peerId: state.currentDm, limit: PAGE_SIZE });
     renderDm();
     renderConvList();
     onViewChanged?.('chat-open');
@@ -267,14 +290,30 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
   }
 
   // ---------- 会议群聊抽屉 ----------
-  function renderRoom() {
+  function renderRoom(opts = {}) {
     const log = el('meetChatLog');
     if (!log) return;
+    const prevHeight = log.scrollHeight;
+    const prevTop = log.scrollTop;
+    const more = state.roomHasMore
+      ? '<div class="chat-more"><button type="button" data-load-more="room">↑ 加载更多消息</button></div>'
+      : '';
     log.innerHTML = state.roomMessages.length
-      ? state.roomMessages.map((m, i) => bubbleHtml(m, m.mine, i, 'room')).join('')
+      ? more + state.roomMessages.map((m, i) => bubbleHtml(m, m.mine, i, 'room')).join('')
       : '<div class="chat-empty">还没有消息，来说第一句吧～</div>';
     bindImageViewer(log);
-    log.scrollTop = log.scrollHeight;
+    const loadBtn = log.querySelector('[data-load-more="room"]');
+    if (loadBtn) loadBtn.addEventListener('click', loadMoreRoom);
+    if (opts.keepScroll) log.scrollTop = Math.max(0, log.scrollHeight - prevHeight + prevTop);
+    else log.scrollTop = log.scrollHeight;
+  }
+
+  /** P8：向前翻页加载更早的会议消息 */
+  function loadMoreRoom() {
+    const arr = state.roomMessages;
+    const oldest = arr.length ? arr[0].seq : 0;
+    if (!oldest) return;
+    sendQ({ type: 'chat-history', roomId: getRoomId(), limit: PAGE_SIZE, beforeSeq: oldest });
   }
 
   function pushRoomMessage(msg) {
@@ -350,13 +389,22 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       list.innerHTML = `<div class="conv-empty">还没有好友<br>点右上角「＋」搜索添加</div>`;
       return;
     }
-    const online = state.friends.filter((f) => f.online);
-    const offline = state.friends.filter((f) => !f.online);
+    // P8：本地过滤（备注名 / 姓名 / 手机号 / 邮箱）
+    const kw = (state.contactFilter || '').trim().toLowerCase();
+    const all = state.friends.filter((f) => !kw || [f.remark, f.name, f.phone, f.email]
+      .some((v) => String(v || '').toLowerCase().includes(kw)));
+    if (!all.length) {
+      list.innerHTML = `<div class="conv-empty">没有匹配的联系人</div>`;
+      return;
+    }
+    const online = all.filter((f) => f.online);
+    const offline = all.filter((f) => !f.online);
+    const displayName = (f) => f.remark || f.name || '';
     const rowHtml = (f) => `
-      <div class="contact-row" data-friend="${Number(f.id)}" data-name="${esc(f.name || '')}">
-        <span class="contact-avatar${f.online ? '' : ' offline'}">${esc(avatarChar(f.name))}</span>
+      <div class="contact-row" data-friend="${Number(f.id)}" data-name="${esc(displayName(f))}">
+        <span class="contact-avatar${f.online ? '' : ' offline'}">${esc(avatarChar(displayName(f)))}</span>
         <span class="contact-main">
-          <span class="contact-name">${esc(f.name || '')}</span>
+          <span class="contact-name">${esc(displayName(f))}${f.remark ? `<em class="pending-tag">${esc(f.name || '')}</em>` : ''}</span>
           <span class="contact-sub">${esc(f.phone || f.email || '')}</span>
         </span>
         <span class="contact-status${f.online ? ' on' : ''}" title="${f.online ? '在线' : '离线'}"></span>
@@ -376,10 +424,58 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       e.stopPropagation();
       onCallFriend?.(Number(b.dataset.callFriend), false);
     }));
+    // P8 需求7：点击联系人进入个人资料页（备注 + 发起沟通）
     list.querySelectorAll('.contact-row').forEach((row) => row.addEventListener('click', () => {
-      openDm(Number(row.dataset.friend), row.dataset.name);
+      openContactProfile(Number(row.dataset.friend));
     }));
   }
+
+  // ---------- P8 需求7：联系人个人资料页 ----------
+  let profilePeerId = null;
+  function openContactProfile(peerId) {
+    const page = el('contactProfile');
+    const listPage = el('viewContacts');
+    if (!page) return;
+    profilePeerId = peerId;
+    const f = state.friends.find((x) => Number(x.id) === peerId);
+    const shown = f ? (f.remark || f.name) : '';
+    setText('cpName', shown || '—');
+    setText('cpAccount', f ? (f.phone || f.email || '') : '');
+    setText('cpPhone', f?.phone || '—');
+    setText('cpEmail', f?.email || '—');
+    setText('cpUid', String(peerId));
+    const onlineTag = el('cpOnline');
+    if (onlineTag) {
+      onlineTag.textContent = f?.online ? '在线' : '离线';
+      onlineTag.classList.toggle('on', Boolean(f?.online));
+    }
+    const avatar = el('cpAvatar');
+    if (avatar) avatar.textContent = avatarChar(shown);
+    // 备注输入：先用列表已有数据，再向服务端拉完整资料
+    const remarkInput = el('cpRemark');
+    const noteInput = el('cpNote');
+    if (remarkInput) remarkInput.value = f?.remark || '';
+    if (noteInput) noteInput.value = f?.note || '';
+    page.classList.remove('hidden');
+    listPage?.classList.add('hidden');
+    onViewChanged?.('contact-profile-open');
+    send({ type: 'friend-profile', peerId });
+  }
+  function closeContactProfile() {
+    const page = el('contactProfile');
+    if (!page || page.classList.contains('hidden')) return;
+    page.classList.add('hidden');
+    el('viewContacts')?.classList.remove('hidden');
+    onViewChanged?.('contact-profile-close');
+  }
+  function saveContactRemark() {
+    if (!profilePeerId) return;
+    send({
+      type: 'friend-remark', peerId: profilePeerId,
+      remark: el('cpRemark')?.value ?? '', note: el('cpNote')?.value ?? '',
+    });
+  }
+  function setText(id, v) { const n = el(id); if (n) n.textContent = v; }
 
   function renderSearchResult() {
     const box = el('contactSearchResult');
@@ -439,15 +535,32 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       case 'dm-message':
         pushDmMessage(msg.peerId ?? msg.message?.senderId, msg.message);
         return true;
-      case 'chat-history-result':
+      case 'chat-history-result': {
+        const incoming = (msg.messages || []).map((m) => ({ ...m, mine: m.senderId === state.myUserId }));
+        const isOlderPage = Boolean(msg.beforeSeq);
         if (msg.scope === 'room') {
-          state.roomMessages = (msg.messages || []).map((m) => ({ ...m, mine: m.senderId === state.myUserId }));
-          renderRoom();
+          if (isOlderPage) {
+            const known = new Set(state.roomMessages.map((m) => m.seq));
+            state.roomMessages = [...incoming.filter((m) => !known.has(m.seq)), ...state.roomMessages];
+          } else {
+            state.roomMessages = incoming;
+          }
+          state.roomHasMore = Boolean(msg.hasMore);
+          renderRoom({ keepScroll: isOlderPage });
         } else if (msg.scope === 'dm') {
-          state.dmMessages.set(Number(msg.peerId), (msg.messages || []).map((m) => ({ ...m, mine: m.senderId === state.myUserId })));
-          if (state.currentDm === Number(msg.peerId)) { renderDm(); markRead(Number(msg.peerId)); }
+          const pid = Number(msg.peerId);
+          if (isOlderPage) {
+            const arr = state.dmMessages.get(pid) || [];
+            const known = new Set(arr.map((m) => m.seq));
+            state.dmMessages.set(pid, [...incoming.filter((m) => !known.has(m.seq)), ...arr]);
+          } else {
+            state.dmMessages.set(pid, incoming);
+          }
+          state.dmHasMore.set(pid, Boolean(msg.hasMore));
+          if (state.currentDm === pid) { renderDm({ keepScroll: isOlderPage }); if (!isOlderPage) markRead(pid); }
         }
         return true;
+      }
       case 'dm-list-result':
         state.dmList = msg.conversations || [];
         renderConvList();
@@ -457,6 +570,36 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
         state.friends = msg.friends || [];
         renderContacts();
         updateBadges();
+        return true;
+      // P8：好友资料回包——填充个人资料页备注
+      case 'friend-profile-result':
+        if (msg.profile) {
+          const p = msg.profile;
+          const f = state.friends.find((x) => Number(x.id) === Number(p.id));
+          if (f) { f.remark = p.remark || ''; f.note = p.note || ''; }
+          const remarkInput = el('cpRemark');
+          const noteInput = el('cpNote');
+          if (remarkInput && !remarkInput.value) remarkInput.value = p.remark || '';
+          if (noteInput && !noteInput.value) noteInput.value = p.note || '';
+          const phoneEl = el('cpPhone'); if (phoneEl) phoneEl.textContent = p.phone || '—';
+          const emailEl = el('cpEmail'); if (emailEl) emailEl.textContent = p.email || '—';
+          const nameEl = el('cpName');
+          if (nameEl && p.remark) nameEl.textContent = p.remark;
+        }
+        return true;
+      // P8：备注保存回包
+      case 'friend-remark-result':
+        if (msg.ok && Number(msg.peerId) === profilePeerId) {
+          const f = state.friends.find((x) => Number(x.id) === Number(msg.peerId));
+          if (f) {
+            f.remark = el('cpRemark')?.value?.trim() || '';
+            f.note = el('cpNote')?.value || '';
+          }
+          renderContacts();
+          const nameEl = el('cpName');
+          if (nameEl) nameEl.textContent = f?.remark || f?.name || '';
+          say('备注已保存');
+        }
         return true;
       case 'friend-pending-result':
         state.pending = msg.pending || [];
@@ -564,6 +707,17 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     reader.readAsDataURL(file);
   }
 
+  /** P8：textarea 多行输入——Enter 提交，Shift+Enter / Ctrl+Enter 换行 */
+  function bindMultilineSubmit(textarea, form) {
+    if (!textarea || !form) return;
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
+  }
+
   // ---------- 绑定 UI ----------
   function bindUI() {
     // 私聊窗口
@@ -575,6 +729,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       if (input && v && v.trim()) sendDm('text', v.trim());
       if (input) input.value = '';
     });
+    // P8 需求8：多行输入——Enter 发送，Shift+Enter 换行
+    bindMultilineSubmit(el('chatInput'), form);
     const emojiBtn = el('chatEmojiBtn');
     emojiBtn?.addEventListener('click', () => {
       const picker = el('chatEmojiPicker');
@@ -596,6 +752,34 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     });
     el('chatBackBtn')?.addEventListener('click', closeDm);
     el('convFilter')?.addEventListener('input', renderConvList);
+    // P8 需求9：启动时清掉浏览器对搜索框的自动填充（误当用户名）
+    {
+      const cf = el('convFilter');
+      if (cf) {
+        cf.value = '';
+        cf.addEventListener('change', () => { cf.dataset.touched = '1'; });
+        new MutationObserver(() => {
+          if (cf.value && cf.dataset.touched !== '1' && document.activeElement !== cf) cf.value = '';
+        }).observe(cf, { attributes: true, attributeFilter: ['value'] });
+      }
+    }
+    // P8 需求9：通讯录本地搜索
+    el('contactFilter')?.addEventListener('input', (e) => {
+      state.contactFilter = e.target?.value || '';
+      renderContacts();
+    });
+
+    // P8 需求7：联系人个人资料页操作
+    el('contactProfileBack')?.addEventListener('click', closeContactProfile);
+    el('cpSave')?.addEventListener('click', saveContactRemark);
+    el('cpChat')?.addEventListener('click', () => {
+      if (!profilePeerId) return;
+      const f = state.friends.find((x) => Number(x.id) === profilePeerId);
+      closeContactProfile();
+      openDm(profilePeerId, f?.remark || f?.name || '');
+    });
+    el('cpVideo')?.addEventListener('click', () => { if (profilePeerId) onCallFriend?.(profilePeerId, true); });
+    el('cpVoice')?.addEventListener('click', () => { if (profilePeerId) onCallFriend?.(profilePeerId, false); });
 
     // 呼叫按钮（聊天窗口头部）
     el('dmCallVoice')?.addEventListener('click', () => {
@@ -625,6 +809,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       if (input && v && v.trim()) sendRoom('text', v.trim());
       if (input) input.value = '';
     });
+    bindMultilineSubmit(el('meetChatInput'), meetForm);
     el('meetChatEmojiBtn')?.addEventListener('click', () => {
       const picker = el('meetChatEmojiPicker');
       if (!picker) return;
@@ -658,7 +843,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     const roomId = getRoomId();
     if (roomId && !state.roomHistoryLoaded.has(roomId)) {
       state.roomHistoryLoaded.add(roomId);
-      send({ type: 'chat-history', roomId, limit: 100 });
+      send({ type: 'chat-history', roomId, limit: PAGE_SIZE });
     }
   }
 
@@ -673,6 +858,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
 
   return {
     onMessage, bindUI, onRoomJoined, openDm, closeDm, refresh, closeAddFriend,
+    closeContactProfile,
     getState: () => state,
     setMyUserId: (id) => { state.myUserId = id; },
     updateBadges,
