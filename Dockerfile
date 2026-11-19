@@ -6,7 +6,7 @@ FROM node:20-bookworm-slim AS builder
 WORKDIR /app
 # mediasoup worker 需源码编译（预编译二进制对 glibc/ CPU 有兼容要求）
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ \
+ && apt-get install -y --no-install-recommends python3 python3-pip make g++ \
  && rm -rf /var/lib/apt/lists/*
 ENV MEDIASOUP_SKIP_WORKER_PREBUILT_DOWNLOAD=true
 
