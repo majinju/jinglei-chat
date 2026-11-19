@@ -201,41 +201,28 @@ browserTest('测试B：文件传输真实 UI 路径（待发送 → 发送 → �
 
     const content = 'real-ui file transfer path\n'.repeat(200);
 
-    // 全程只走真实 UI：打开面板 → 点"选择文件" → setInputFiles
-    await sender.page.locator('#fileBtn').click();
-    await sender.page.locator('#filePanel').waitFor({ state: 'visible', timeout: 5000 });
-    await sender.page.locator('#filePick').click();
-    await sender.page.locator('#fileInput').setInputFiles({
+    // P7：全程只走会议聊天 UI：打开聊天 → 选择文件 → 双方气泡落地
+    await sender.page.locator('#meetChatBtn').click();
+    await receiver.page.locator('#meetChatBtn').click();
+    await sender.page.locator('#meetChatFileInput').setInputFiles({
       name: 'real-ui.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from(content),
     });
 
-    // 关键期望：选文件后应先进入"待发送"列表，有一个 [data-send]「发送」按钮。
-    await sender.page.locator('#fileList .file-row').first().waitFor({ state: 'visible', timeout: 5000 });
-    const sendButton = sender.page.locator('[data-send]').first();
-    assert.ok(
-      await sender.page.locator('[data-send]').count() > 0,
-      `选择文件后应出现「待发送」行及 [data-send]「发送」按钮；当前文件列表：${await sender.page.locator('#fileList').innerText()}`,
-    );
-    await sendButton.click();
-
-    // 接收方即使没打开 #filePanel，也应该有可见的接收提示（含 data-accept）
-    assert.equal(
-      await receiver.page.locator('#filePanel').isVisible(),
-      false,
-      '本测试刻意不打开接收方的文件面板，接收提示应常驻可见',
-    );
-    const acceptButton = receiver.page.locator('[data-accept]').first();
-    await acceptButton.waitFor({ state: 'visible', timeout: 12000 });
-
-    const downloadPromise = receiver.page.waitForEvent('download', { timeout: 20000 });
-    await acceptButton.click();
-    const download = await downloadPromise;
-    assert.equal(download.suggestedFilename(), 'real-ui.txt');
-    const downloadPath = await download.path();
-    assert.equal(fs.readFileSync(downloadPath, 'utf8'), content, '下载文件的内容应与发送内容一致');
-    t.diagnostic('文件已通过真实 UI 路径落地并校验一致');
+    for (const page of [sender.page, receiver.page]) {
+      await page.waitForFunction(
+        () => Boolean(document.querySelector('#meetChatLog .chat-file a[download="real-ui.txt"]')),
+        null, { timeout: 12000 },
+      );
+      const href = await page.locator('#meetChatLog .chat-file a').getAttribute('href');
+      assert.equal(
+        Buffer.from(String(href).split(',')[1] || '', 'base64').toString('utf8'),
+        content,
+        '会议聊天中的文件内容应与发送内容一致',
+      );
+    }
+    t.diagnostic('文件已通过会议聊天真实 UI 路径落地并校验一致');
   } finally {
     await sender.context.close();
     await receiver.context.close();

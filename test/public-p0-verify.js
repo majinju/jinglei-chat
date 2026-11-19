@@ -116,22 +116,24 @@ async function joinSfu(page, room) {
     results.push(['SFU白板', boardOk]);
     console.log('[P0] ③ SFU白板同步:', boardOk ? 'PASS' : 'FAIL');
 
-    // 4. SFU 文件传输
+    // 4. P7：文件传输在会议聊天中完成
     const content = 'p0 final verify\n'.repeat(150);
-    await a.page.locator('#fileBtn').click();
-    await a.page.locator('#filePick').click();
-    await a.page.locator('#fileInput').setInputFiles({ name: 'p0.txt', mimeType: 'text/plain', buffer: Buffer.from(content) });
-    await a.page.locator('[data-send]').first().click();
+    await a.page.locator('#meetChatBtn').click();
+    await b.page.locator('#meetChatBtn').click();
+    await a.page.locator('#meetChatFileInput').setInputFiles({
+      name: 'p0.txt', mimeType: 'text/plain', buffer: Buffer.from(content),
+    });
     let fileOk = false;
     try {
-      await b.page.locator('#fileIncoming [data-accept]').first().waitFor({ state: 'visible', timeout: 10000 });
-      const dl = b.page.waitForEvent('download', { timeout: 15000 });
-      await b.page.locator('#fileIncoming [data-accept]').first().click();
-      const d = await dl;
-      fileOk = fs.readFileSync(await d.path(), 'utf8') === content;
+      await b.page.waitForFunction(
+        () => Boolean(document.querySelector('#meetChatLog .chat-file a[download="p0.txt"]')),
+        null, { timeout: 12000 },
+      );
+      const href = await b.page.locator('#meetChatLog .chat-file a').getAttribute('href');
+      fileOk = Buffer.from(String(href).split(',')[1] || '', 'base64').toString('utf8') === content;
     } catch (e) { console.log('  文件失败:', String(e).slice(0, 120)); }
     results.push(['SFU文件', fileOk]);
-    console.log('[P0] ④ SFU文件传输:', fileOk ? 'PASS' : 'FAIL');
+    console.log('[P0] ④ 会议聊天文件:', fileOk ? 'PASS' : 'FAIL');
 
     // 5. SFU 共享屏幕对端可见（mock getDisplayMedia 为 canvas stream）
     for (const p of [a.page, b.page]) {

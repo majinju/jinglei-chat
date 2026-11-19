@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0a1020">
-  <title>webth · 通信工作台</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a1020'/%3E%3Cpath d='M6 16c2-5 4-5 6 0s4 5 6 0 4-5 6 0' stroke='%233d7eff' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <title>静雷聊天</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <!-- 首屏主题预应用：避免深色→浅色闪烁（默认商务蓝，不写 data-theme） -->
   <script>
     try {
@@ -28,10 +28,7 @@
     <!-- ① 信号轨：三大主菜单 + 连接状态 + 账号 -->
     <nav class="rail" aria-label="主导航">
       <div class="rail-logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
-          <path d="M4 16c2.5-6.5 5-6.5 7.5 0s5 6.5 7.5 0 5-6.5 7.5 0" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"/>
-          <circle cx="16" cy="16" r="2.6" fill="var(--accent)"/>
-        </svg>
+        <img src="/logo.svg" alt="静雷聊天" width="28" height="28">
       </div>
       <button id="navChat" class="rail-btn active" type="button" aria-label="聊天">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.9 8.9 0 0 1-3.7-.8L3 20l1.1-5.4a8 8 0 0 1-.9-3.1A8.4 8.4 0 0 1 11.7 3.2 8.4 8.4 0 0 1 21 11.5z"/></svg>
@@ -106,16 +103,20 @@
             <span class="meet-quick-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
             </span>
-            <span class="meet-quick-label">快速会议</span>
-            <span class="meet-quick-sub">一键发起新会议</span>
+            <span class="meet-quick-label">发起新会议</span>
+            <span class="meet-quick-sub">自动生成唯一会议号</span>
           </button>
+          <button id="meetScheduleOpen" class="meet-schedule-open" type="button">＋ 预定会议</button>
           <form id="meetForm" class="meet-join">
             <label class="meet-join-label" for="meetRoomInput">加入会议</label>
             <input id="meetRoomInput" maxlength="16" placeholder="输入会议号" autocomplete="off" aria-label="会议号">
-            <button id="meetJoinBtn" class="btn btn-primary" type="submit">加入</button>
+            <input id="meetPassword" class="meet-pwd" type="password" maxlength="20" placeholder="会议密码（如有）" autocomplete="off" aria-label="会议密码">
+            <button id="meetJoinBtn" class="btn btn-primary" type="submit">加入会议</button>
             <button id="meetLeaveBtn" class="btn btn-ghost hidden" type="button">离开</button>
+            <p id="meetCheckHint" class="meet-check-hint hidden"></p>
             <div class="meet-opts">
-              <label class="toggle"><input type="checkbox" id="meetVideo" checked> 视频</label>
+              <label class="toggle"><input type="checkbox" id="meetAudio"> 入会开启麦克风</label>
+              <label class="toggle"><input type="checkbox" id="meetVideo"> 入会开启摄像头</label>
               <label>模式
               <select id="meetMode" class="mini-select">
                 <option value="mesh">P2P Mesh（≤6 人）</option>
@@ -124,8 +125,27 @@
               </label>
               <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="默认账号姓名"></label>
             </div>
-            <p id="meetHint" class="hint">快速会议自动生成会议号；同一会议号即可互见。</p>
+            <p id="meetHint" class="hint">发起会议自动生成唯一会议号；加入会议需会议号正确。</p>
           </form>
+
+          <!-- 预定会议面板 -->
+          <section id="meetSchedulePanel" class="meet-schedule hidden">
+            <h3>预定会议</h3>
+            <label>主题<input id="schedTopic" maxlength="30" placeholder="例如：项目周会"></label>
+            <label>开始时间<input id="schedStart" type="datetime-local"></label>
+            <label>结束时间<input id="schedEnd" type="datetime-local"></label>
+            <label>会议密码（可空）<input id="schedPassword" type="password" maxlength="20" placeholder="不填则无密码"></label>
+            <div class="meet-schedule-actions">
+              <button id="schedSubmit" class="btn btn-primary btn-sm" type="button">预定</button>
+              <button id="schedCancel" class="btn btn-ghost btn-sm" type="button">取消</button>
+            </div>
+          </section>
+
+          <!-- 我预定的会议 -->
+          <section id="myMeetings" class="my-meetings">
+            <h3>我的会议</h3>
+            <div id="myMeetingList" class="my-meeting-list"><p class="hint">暂无预定会议</p></div>
+          </section>
         </div>
       </div>
     </aside>
@@ -156,7 +176,8 @@
         <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
         <form id="chatForm" class="chat-form">
           <button id="chatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
-          <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" class="hidden"></label>
+          <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
+          <label class="icon-btn chat-file-label" title="发文件">📎<input id="chatFileInput" type="file" multiple class="hidden"></label>
           <input id="chatInput" class="chat-input" placeholder="输入消息，Enter 发送" autocomplete="off" maxlength="2000">
           <button id="chatSend" class="btn btn-primary btn-sm" type="submit">发送</button>
         </form>
@@ -171,7 +192,7 @@
             <circle cx="16" cy="16" r="2.4" fill="var(--accent)"/>
           </svg>
         </div>
-        <p class="empty-title">webth 通信工作台</p>
+        <p class="empty-title">静雷聊天</p>
         <p class="empty-sub">从左侧选择会话开始聊天，或在通讯录添加好友</p>
       </section>
 
@@ -229,17 +250,27 @@
           </div>
           <div id="meetChatLog" class="chat-log"></div>
           <form id="meetChatForm" class="chat-form">
+            <button id="meetChatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
+            <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="meetChatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
+            <label class="icon-btn chat-file-label" title="发文件">📎<input id="meetChatFileInput" type="file" multiple class="hidden"></label>
             <input id="meetChatInput" class="chat-input" placeholder="发送到会议" autocomplete="off" maxlength="2000">
             <button class="btn btn-primary btn-sm" type="submit">发送</button>
           </form>
+          <div id="meetChatEmojiPicker" class="chat-emoji-picker hidden"></div>
         </div>
         <div class="meet-tools">
           <button id="meetMicBtn" class="tool-btn" type="button" title="静音">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/></svg>
+            <span class="tool-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/></svg>
+              <svg class="tool-off-mark" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 3l18 18"/></svg>
+            </span>
             <span>静音</span>
           </button>
           <button id="meetCamBtn" class="tool-btn" type="button" title="摄像头">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+            <span class="tool-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+              <svg class="tool-off-mark" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 3l18 18"/></svg>
+            </span>
             <span>关闭摄像头</span>
           </button>
           <button id="shareBtn" class="tool-btn" type="button" title="共享屏幕">
@@ -250,7 +281,8 @@
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
             <span>白板</span>
           </button>
-          <button id="fileBtn" class="tool-btn" type="button" title="传文件">
+          <!-- P7：文件传输已并入会议聊天，保留节点仅供兼容旧脚本，不再单独显示 -->
+          <button id="fileBtn" class="tool-btn hidden" type="button" title="传文件">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
             <span>传文件</span>
           </button>
@@ -259,6 +291,22 @@
             <span>聊天</span>
           </button>
           <button id="contactsBtnMeet" class="tool-btn hidden" type="button" title="通讯录">通讯录</button>
+          <button id="meetRecordBtn" class="tool-btn" type="button" title="录制会议">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg>
+            <span>录制</span>
+          </button>
+          <button id="meetLayoutBtn" class="tool-btn" type="button" title="切换布局">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="14" height="18" rx="2"/><rect x="18" y="3" width="4" height="5" rx="1"/><rect x="18" y="10" width="4" height="5" rx="1"/><rect x="18" y="17" width="4" height="4" rx="1"/></svg>
+            <span>布局</span>
+          </button>
+          <button id="meetMembersBtn" class="tool-btn" type="button" title="显示/隐藏成员列表">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3.5-6 7-6s7 2 7 6"/><path d="M18 8h4M20 6v4"/></svg>
+            <span>成员</span>
+          </button>
+          <button id="meetFullBtn" class="tool-btn" type="button" title="全屏">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+            <span>全屏</span>
+          </button>
           <button id="pipBtn" class="tool-btn" type="button" title="悬浮窗">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
             <span>悬浮窗</span>
@@ -273,7 +321,7 @@
       <!-- 会议空态 -->
       <section id="meetEmpty" class="main-empty hidden">
         <p class="empty-title">会议</p>
-        <p class="empty-sub">从左侧发起快速会议，或输入会议号加入</p>
+        <p class="empty-sub">发起新会议自动生成会议号，或输入已有会议号加入</p>
       </section>
       </div><!-- /#panelMeeting -->
     </main>
@@ -354,18 +402,45 @@
           <div class="settings-profile">
             <div id="settingsAvatar" class="settings-avatar">用</div>
             <div class="settings-fields">
-              <div class="settings-field readonly">
+              <div class="settings-field readonly" data-field="name">
                 <span>姓名</span>
                 <strong id="settingsNameText">—</strong>
-                <button id="settingsEditName" class="btn btn-ghost btn-xs" type="button">修改</button>
+                <button id="settingsEditName" class="btn btn-ghost btn-xs edit-field" data-edit="name" type="button">修改</button>
               </div>
               <div id="settingsNameEditor" class="settings-name-editor hidden">
                 <input id="settingsName" maxlength="20" placeholder="输入显示姓名" autocomplete="off">
-                <button id="settingsSaveProfile" class="btn btn-primary btn-sm" type="button">保存</button>
-                <button id="settingsCancelName" class="btn btn-ghost btn-sm" type="button">取消</button>
+                <button id="settingsSaveProfile" class="btn btn-primary btn-sm save-field" data-save="name" type="button">保存</button>
+                <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
               </div>
-              <div class="settings-field readonly"><span>手机号</span><strong id="settingsPhone">—</strong></div>
-              <div class="settings-field readonly"><span>邮箱</span><strong id="settingsEmail">—</strong></div>
+              <div class="settings-field readonly" data-field="phone">
+                <span>手机号</span>
+                <strong id="settingsPhone">—</strong>
+                <button class="btn btn-ghost btn-xs edit-field" data-edit="phone" type="button">修改</button>
+              </div>
+              <div id="editor-phone" class="settings-name-editor hidden">
+                <input id="settingsPhoneInput" maxlength="20" placeholder="输入新手机号" autocomplete="off">
+                <button class="btn btn-primary btn-sm save-field" data-save="phone" type="button">保存</button>
+                <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
+              </div>
+              <div class="settings-field readonly" data-field="email">
+                <span>邮箱</span>
+                <strong id="settingsEmail">—</strong>
+                <button class="btn btn-ghost btn-xs edit-field" data-edit="email" type="button">修改</button>
+              </div>
+              <div id="editor-email" class="settings-name-editor hidden">
+                <input id="settingsEmailInput" type="email" maxlength="60" placeholder="输入新邮箱" autocomplete="off">
+                <button class="btn btn-primary btn-sm save-field" data-save="email" type="button">保存</button>
+                <button class="btn btn-ghost btn-sm cancel-field" type="button">取消</button>
+              </div>
+              <!-- 改手机/邮箱时出现的邮箱验证码行 -->
+              <div id="profileVerify" class="profile-verify hidden">
+                <p class="settings-note">修改手机/邮箱需验证本人：验证码已发送至当前绑定邮箱 <b id="verifyEmailLabel"></b></p>
+                <div class="profile-verify-row">
+                  <input id="profileCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="off">
+                  <button id="profileSendCode" class="btn btn-ghost btn-sm" type="button">发送验证码</button>
+                </div>
+                <div id="profileDevCode" class="auth-devcode hidden"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -387,6 +462,16 @@
         </section>
 
         <section class="settings-group">
+          <h3>录音 / 录像记录</h3>
+          <p class="settings-note">私聊通话录音与会议录制统一记录，按时间、对象或会议号搜索，可播放与导出。</p>
+          <div class="records-search">
+            <input id="recordSearch" placeholder="搜索对象或会议号" autocomplete="off">
+            <button id="recordRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
+          </div>
+          <div id="recordList" class="record-list"><p class="hint">加载中…</p></div>
+        </section>
+
+        <section class="settings-group">
           <h3>聊天记录</h3>
           <p class="settings-note">导出全部私聊记录为 JSON 文件，包含每条消息的时间与内容。</p>
           <button id="exportChatBtn" class="btn btn-ghost btn-sm" type="button">导出聊天记录</button>
@@ -399,9 +484,21 @@
 
         <section class="settings-group about">
           <h3>关于</h3>
-          <p class="about-name">webth 通信工作台 <span id="aboutVersion" class="about-version"></span></p>
-          <p class="settings-note">WebRTC 实时通信工作台：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · SQLite</p>
+          <p class="about-name">静雷聊天 <span id="aboutVersion" class="about-version"></span></p>
+          <p class="settings-note">静雷聊天：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · SQLite</p>
         </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 退出登录二次确认 -->
+  <div id="logoutConfirm" class="modal-layer hidden" role="dialog" aria-modal="true" aria-label="退出确认">
+    <div class="modal-card confirm-card">
+      <div class="modal-title">退出登录？</div>
+      <p class="settings-note">退出后需要重新使用手机号/邮箱和密码登录，未读消息仍会保留。</p>
+      <div class="modal-actions">
+        <button id="logoutCancel" class="btn btn-ghost" type="button">取消</button>
+        <button id="logoutConfirmBtn" class="btn btn-primary" type="button">确认退出</button>
       </div>
     </div>
   </div>

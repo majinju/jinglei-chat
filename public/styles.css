@@ -805,9 +805,10 @@ body {
 }
 .auth-head { text-align: center; margin-bottom: 22px; }
 .auth-logo {
-  width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 16px;
+  width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px;
   background: var(--surface-3); border: 1px solid var(--accent-line);
   display: grid; place-items: center; color: var(--accent);
+  object-fit: contain; padding: 4px; box-sizing: border-box;
 }
 .auth-logo svg { display: block; }
 .auth-head h2 { margin: 0 0 4px; font-size: 22px; letter-spacing: .5px; }
@@ -860,6 +861,102 @@ body {
 .footer a { color: var(--accent); }
 
 /* ============ 响应式：≤920px 折叠为单栏 + 底部信号栏 ============ */
+/* ============ P7：会议布局 / 设置增强 / 图片查看 ============ */
+/* 会议布局：宫格 vs 演讲者（放大焦点 + 右侧缩略列） */
+.meet-grid.layout-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.meet-grid.layout-speaker {
+  grid-template-columns: 1fr 200px;
+  grid-template-rows: 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 200px;
+  grid-auto-rows: minmax(0, 1fr);
+  overflow: auto;
+}
+.meet-grid.layout-speaker .meet-tile.spotlight {
+  grid-column: 1; grid-row: 1 / span 20; min-height: 0; height: 100%;
+  border-color: var(--accent);
+}
+.meet-grid.layout-speaker .meet-tile:not(.spotlight) { min-height: 96px; }
+/* 成员列表折叠：演讲者列隐藏 */
+.meet-stage.members-hidden .meet-grid.layout-speaker { grid-template-columns: 1fr; grid-auto-flow: row; }
+.meet-stage.members-hidden .meet-grid.layout-speaker .meet-tile:not(.spotlight) { display: none; }
+/* 本地摄像头关闭：隐藏冻结帧，显示占位 */
+.meet-tile.cam-off video { visibility: hidden; }
+/* 工具栏图标状态：静音/关摄像头斜线 */
+.tool-icon { position: relative; display: inline-flex; }
+.tool-off-mark { display: none; position: absolute; inset: 0; color: var(--danger); }
+.tool-off-mark.visible { display: block; }
+.tool-btn.is-muted { color: var(--danger); }
+.tool-btn.recording { color: var(--danger); animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: .55; } }
+/* 会议首页：预定/会议号校验/我的会议 */
+.meet-schedule-open {
+  width: calc(100% - 24px); margin: 0 12px 12px; padding: 10px;
+  background: var(--surface-2); color: var(--accent); border: 1px dashed var(--accent-line);
+  border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.meet-home .meet-join input.meet-pwd {
+  width: 100%; box-sizing: border-box; margin-top: 6px;
+  padding: 11px 13px; background: var(--surface-3); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font-family: var(--font-ui); font-size: 13px; outline: none;
+}
+.meet-home .meet-join input.meet-pwd:focus { border-color: var(--accent); }
+.meet-home .meet-join input.meet-pwd::placeholder { color: var(--faint); }
+.meet-check-hint { margin: 8px 12px 0; font-size: 12px; color: var(--danger); }
+.meet-schedule { margin: 0 12px 12px; padding: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.meet-schedule h3, .my-meetings h3 { margin: 0 0 10px; font-size: 13px; color: var(--text); }
+.meet-schedule label { display: block; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.meet-schedule label input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); font-family: var(--font-ui); box-sizing: border-box; }
+.meet-schedule-actions { display: flex; gap: 8px; }
+.my-meetings { margin: 0 12px 12px; }
+.my-meeting-list { display: flex; flex-direction: column; gap: 6px; }
+.my-meeting-row {
+  display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; width: 100%;
+  padding: 8px 10px; text-align: left; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer;
+}
+.my-meeting-row:hover { border-color: var(--accent-line); }
+.mm-room { font-family: var(--font-mono); color: var(--accent); font-weight: 700; grid-row: 1 / span 2; align-self: center; }
+.mm-topic { font-size: 13px; }
+.mm-time { font-size: 11px; color: var(--muted); }
+/* 设置：全字段编辑 / 验证码 / 录音记录 */
+.profile-verify { margin-top: 10px; padding: 10px; background: var(--surface-2); border: 1px solid var(--accent-line); border-radius: var(--radius-sm); }
+.profile-verify .settings-note b { color: var(--accent); }
+.profile-verify-row { display: flex; gap: 8px; margin-top: 8px; }
+.profile-verify-row input { flex: 1; min-width: 0; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); font-family: var(--font-mono); }
+.records-search { display: flex; gap: 8px; margin-bottom: 10px; }
+.records-search input { flex: 1; min-width: 0; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); font-family: var(--font-ui); }
+.record-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+.record-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.record-row-icon { font-size: 18px; }
+.record-row-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.record-row-info b { font-size: 13px; color: var(--text); }
+.record-row-info small { font-size: 11px; color: var(--muted); }
+.record-row audio { width: 130px; height: 30px; }
+.confirm-card { width: min(400px, calc(100vw - 32px)); text-align: center; }
+.confirm-card .modal-title { font-size: 18px; margin-bottom: 10px; }
+.confirm-card .modal-actions { justify-content: center; margin-top: 18px; }
+/* 聊天：通话消息 / 图片查看器 / 表情库 */
+.chat-msg-system .chat-bubble { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 12px; }
+.chat-call-msg { font-size: 12px; }
+.img-lightbox {
+  position: fixed; inset: 0; z-index: 300; background: rgba(4, 7, 12, .94);
+  display: flex; align-items: center; justify-content: center; gap: 18px;
+}
+.lb-img { max-width: 82vw; max-height: 86vh; object-fit: contain; border-radius: 8px; cursor: zoom-out; }
+.lb-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: 32px; cursor: pointer; }
+.lb-prev { left: 20px; } .lb-next { right: 20px; }
+.lb-close { position: absolute; top: 20px; right: 24px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: 18px; cursor: pointer; }
+.lb-count { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); color: var(--muted); font-family: var(--font-mono); font-size: 13px; }
+.chat-emoji-picker { width: 320px; max-width: 90vw; }
+.emoji-tabs { display: flex; gap: 2px; flex-wrap: wrap; margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.emoji-tabs button { padding: 4px 8px; font-size: 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.emoji-tabs button.active { background: var(--accent-dim); color: var(--accent); }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 220px; overflow-y: auto; }
+.emoji-grid button { padding: 5px; font-size: 20px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.emoji-grid button:hover { background: var(--surface-3); }
+
 @media (max-width: 920px) {
   .app {
     grid-template-columns: 1fr;
@@ -891,8 +988,14 @@ body {
   .modal-layer { padding: 10px; }
   .modal-card { max-height: calc(100dvh - 20px); }
   .theme-options { grid-template-columns: 1fr; }
-  .meet-tools .tool-btn span { display: none; }
+  .meet-tools .tool-btn > span:not(.tool-icon) { display: none; }
+  .meet-tools .tool-btn .tool-icon { display: inline-flex; }
   .meet-tools .tool-btn { padding: 10px 12px; }
+  /* 移动端演讲者视图：主画面 + 横向缩略条 */
+  .meet-grid.layout-speaker { grid-template-columns: 1fr; grid-auto-flow: row; grid-auto-rows: 160px; }
+  .meet-grid.layout-speaker .meet-tile.spotlight { grid-row: auto; height: 160px; }
+  .record-row audio { width: 96px; }
+  .record-row { flex-wrap: wrap; }
   .call-stage { padding: 18px 14px 14px; }
   .chat-msg { max-width: 88%; }
 }

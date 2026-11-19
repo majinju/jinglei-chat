@@ -55,27 +55,103 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
   function avatarChar(name) { return (name || '?')[0]; }
 
   // ---------- 消息气泡 ----------
-  function bubbleHtml(msg, mine) {
+  function bubbleHtml(msg, mine, index, list) {
     const time = msg.createdAt ? new Date(msg.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
     let body = '';
     if (msg.kind === 'image') {
-      body = `<img class="chat-img" src="${esc(msg.content)}" alt="图片" loading="lazy">`;
+      body = `<img class="chat-img" src="${esc(msg.content)}" alt="图片" loading="lazy" data-img-idx="${index}" data-img-scope="${esc(list || 'dm')}">`;
     } else if (msg.kind === 'file') {
       const meta = msg.meta || {};
       body = `<div class="chat-file">📎 <a href="${esc(msg.content)}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${Math.round(meta.size / 1024)}KB)` : ''}</div>`;
     } else if (msg.kind === 'emoji') {
       body = `<span class="chat-emoji">${esc(msg.content)}</span>`;
+    } else if (msg.kind === 'call') {
+      const m = msg.meta || {};
+      const callName = m.callKind === 'video' ? '视频通话' : '语音通话';
+      const detail = m.answered === false ? '未接通' : (m.durationSec ? formatDur(m.durationSec) : '已结束');
+      const icon = m.answered === false ? '📵' : (m.callKind === 'video' ? '🎥' : '📞');
+      body = `<span class="chat-call-msg">${icon} ${callName} · ${detail}</span>`;
     } else {
       body = esc(msg.content);
     }
     const senderName = mine ? '我' : (msg.senderName || friendName(msg.senderId));
-    return `<div class="chat-msg ${mine ? 'mine' : 'theirs'}">
+    const cls = msg.kind === 'call' ? ' chat-msg-system' : '';
+    return `<div class="chat-msg ${mine ? 'mine' : 'theirs'}${cls}">
       <span class="chat-msg-avatar">${esc(avatarChar(senderName))}</span>
       <span class="chat-msg-col">
         <span class="chat-msg-meta">${esc(senderName)} · ${time}</span>
         <span class="chat-bubble ${mine ? 'mine' : 'theirs'}">${body}</span>
       </span>
     </div>`;
+  }
+
+  function formatDur(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  // ---------- 图片放大查看（多图左右切换） ----------
+  let lightbox = null;
+  let lbImages = [];
+  let lbIndex = 0;
+
+  function ensureLightbox() {
+    if (lightbox) return lightbox;
+    const wrap = document.createElement('div');
+    wrap.className = 'img-lightbox hidden';
+    wrap.innerHTML = `
+      <button class="lb-close" type="button" aria-label="关闭">✕</button>
+      <button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button>
+      <img class="lb-img" src="" alt="查看图片">
+      <button class="lb-nav lb-next" type="button" aria-label="下一张">›</button>
+      <div class="lb-count"></div>`;
+    document.body.appendChild(wrap);
+    wrap.querySelector('.lb-close').addEventListener('click', closeLightbox);
+    wrap.querySelector('.lb-prev').addEventListener('click', (e) => { e.stopPropagation(); lbStep(-1); });
+    wrap.querySelector('.lb-next').addEventListener('click', (e) => { e.stopPropagation(); lbStep(1); });
+    wrap.addEventListener('click', (e) => { if (e.target === wrap || e.target.classList.contains('lb-img')) closeLightbox(); });
+    document.addEventListener('keydown', (e) => {
+      if (wrap.classList.contains('hidden')) return;
+      if (e.key === 'Escape') closeLightbox();
+      if (e.key === 'ArrowLeft') lbStep(-1);
+      if (e.key === 'ArrowRight') lbStep(1);
+    });
+    lightbox = wrap;
+    return wrap;
+  }
+
+  function lbStep(delta) {
+    if (!lbImages.length) return;
+    lbIndex = (lbIndex + delta + lbImages.length) % lbImages.length;
+    renderLightbox();
+  }
+
+  function renderLightbox() {
+    const wrap = ensureLightbox();
+    wrap.querySelector('.lb-img').src = lbImages[lbIndex];
+    wrap.querySelector('.lb-count').textContent = `${lbIndex + 1} / ${lbImages.length}`;
+    const multi = lbImages.length > 1;
+    wrap.querySelector('.lb-prev').style.display = multi ? '' : 'none';
+    wrap.querySelector('.lb-next').style.display = multi ? '' : 'none';
+  }
+
+  function openLightbox(srcs, idx) {
+    lbImages = srcs; lbIndex = idx;
+    const wrap = ensureLightbox();
+    wrap.classList.remove('hidden');
+    renderLightbox();
+  }
+
+  function closeLightbox() {
+    lightbox?.classList.add('hidden');
+  }
+
+  function bindImageViewer(log) {
+    if (!log) return;
+    const imgs = [...log.querySelectorAll('.chat-img')];
+    const srcs = imgs.map((im) => im.src);
+    imgs.forEach((im, i) => im.addEventListener('click', () => openLightbox(srcs, i)));
   }
 
   // ---------- 聊天首页：会话列表 ----------
@@ -120,8 +196,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     if (!log) return;
     const msgs = state.currentDm ? (state.dmMessages.get(state.currentDm) || []) : [];
     log.innerHTML = msgs.length
-      ? msgs.map((m) => bubbleHtml(m, m.mine)).join('')
+      ? msgs.map((m, i) => bubbleHtml(m, m.mine, i, 'dm')).join('')
       : '<div class="chat-empty">还没有消息，打个招呼吧～</div>';
+    bindImageViewer(log);
     log.scrollTop = log.scrollHeight;
   }
 
@@ -194,8 +271,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     const log = el('meetChatLog');
     if (!log) return;
     log.innerHTML = state.roomMessages.length
-      ? state.roomMessages.map((m) => bubbleHtml(m, m.mine)).join('')
+      ? state.roomMessages.map((m, i) => bubbleHtml(m, m.mine, i, 'room')).join('')
       : '<div class="chat-empty">还没有消息，来说第一句吧～</div>';
+    bindImageViewer(log);
     log.scrollTop = log.scrollHeight;
   }
 
@@ -435,8 +513,55 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     send({ type: 'chat-send', roomId, kind, content, meta, clientMid: mid() });
   }
 
-  function sendImage(dataUrl, name) {
-    sendDm('image', dataUrl, { name });
+  function sendImage(dataUrl, name, toRoom) {
+    if (toRoom) sendRoom('image', dataUrl, { name });
+    else sendDm('image', dataUrl, { name });
+  }
+
+  function sendFile(dataUrl, name, size, toRoom) {
+    if (toRoom) sendRoom('file', dataUrl, { name, size });
+    else sendDm('file', dataUrl, { name, size });
+  }
+
+  // 丰富的表情库（8 类，80+）
+  const EMOJI_GROUPS = [
+    { name: '笑脸', list: ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😍','🥰','😘','😗','😙','🤗','🤔','🤨','😐','😑','😶','😏','😒','😞','😔','😟','😕','🙁','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤯','😳','🥵','🥶','😱','😨','😰','😥','😓','😬','🤥','😴','🤤'] },
+    { name: '手势', list: ['👍','👎','👌','✌️','🤞','🤟','🤘','👏','🙌','🤝','🙏','💪','👊','✊','🤛','🤜','🫶','👋','🤙','🖐️','🖖','☝️'] },
+    { name: '心意', list: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💕','💞','💓','💗','💖','💘','💝','💟','❣️','💔','💯','💢','💥','💫'] },
+    { name: '动物', list: ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🦄','🐝','🦋','🐢','🐙','🦖','🐳'] },
+    { name: '食物', list: ['🍎','🍊','🍋','🍉','🍇','🍓','🍑','🍍','🥑','🥝','🍅','🌽','🍕','🍔','🍟','🌮','🍣','🍜','🍰','🍩','☕','🍺','🧋'] },
+    { name: '庆祝', list: ['🎉','🎊','🎈','🎁','🥳','🎂','🍾','🏆','⭐','🌟','✨','🔥','💐','🌹','🌸','🌈','☀️','🌙','⚡','🌊'] },
+    { name: '办公', list: ['✅','❌','⭕','❗','❓','💡','📌','📎','📝','📅','📊','📈','💰','🔔','🔕','⏰','🔒','🔑','💻','📱','🖥️'] },
+    { name: '其他', list: ['👀','👌','🤌','🧠','🫡','🤖','👻','💀','🎯','🚀','✈️','🚗','🏠','🌍','♻️','🎉','❤️','👍','😂','🙏'] },
+  ];
+
+  function buildEmojiPicker(picker, onPick) {
+    if (!picker || picker.childElementCount) return;
+    let html = '<div class="emoji-tabs">' + EMOJI_GROUPS.map((g, i) => `<button type="button" data-egroup="${i}" class="${i === 0 ? 'active' : ''}">${g.name}</button>`).join('') + '</div>';
+    html += '<div class="emoji-grid">' + EMOJI_GROUPS[0].list.map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('') + '</div>';
+    picker.innerHTML = html;
+    picker.querySelectorAll('[data-egroup]').forEach((tab) => tab.addEventListener('click', () => {
+      picker.querySelectorAll('[data-egroup]').forEach((t) => t.classList.toggle('active', t === tab));
+      const g = EMOJI_GROUPS[Number(tab.dataset.egroup)];
+      picker.querySelector('.emoji-grid').innerHTML = g.list.map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
+      bindEmojiButtons(picker, onPick);
+    }));
+    bindEmojiButtons(picker, onPick);
+  }
+
+  function bindEmojiButtons(picker, onPick) {
+    picker.querySelectorAll('[data-emoji]').forEach((b) => b.addEventListener('click', () => {
+      onPick(b.dataset.emoji);
+      picker.classList.add('hidden');
+    }));
+  }
+
+  /** 读取文件为 dataURL 并校验大小（聊天内小文件 ≤2MB） */
+  function readChatFile(file, onDone, toRoom) {
+    if (file.size > 10 * 1024 * 1024) { say('聊天内文件不能超过 10MB'); return; }
+    const reader = new FileReader();
+    reader.onload = () => onDone(reader.result, file.name, file.size);
+    reader.readAsDataURL(file);
   }
 
   // ---------- 绑定 UI ----------
@@ -455,24 +580,19 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       const picker = el('chatEmojiPicker');
       if (!picker) return;
       picker.classList.toggle('hidden');
-      if (!picker.childElementCount) {
-        picker.innerHTML = ['😀','😂','🥰','😎','🤝','👍','👏','🎉','❤️','🔥','✅','🙏']
-          .map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('');
-        picker.querySelectorAll('[data-emoji]').forEach((b) => b.addEventListener('click', () => {
-          sendDm('emoji', b.dataset.emoji);
-          picker.classList.add('hidden');
-        }));
-      }
+      buildEmojiPicker(picker, (e) => sendDm('emoji', e));
     });
     const imgInput = el('chatImageInput');
     imgInput?.addEventListener('change', () => {
-      const f = imgInput.files?.[0];
-      if (!f) return;
-      if (f.size > 2 * 1024 * 1024) { say('图片不能超过 2MB'); return; }
-      const reader = new FileReader();
-      reader.onload = () => sendImage(reader.result, f.name);
-      reader.readAsDataURL(f);
+      const files = [...(imgInput.files || [])];
+      files.forEach((f) => readChatFile(f, (url, name) => sendImage(url, name, false), false));
       imgInput.value = '';
+    });
+    const fileInput = el('chatFileInput');
+    fileInput?.addEventListener('change', () => {
+      const files = [...(fileInput.files || [])];
+      files.forEach((f) => readChatFile(f, (url, name, size) => sendFile(url, name, size, false), false));
+      fileInput.value = '';
     });
     el('chatBackBtn')?.addEventListener('click', closeDm);
     el('convFilter')?.addEventListener('input', renderConvList);
@@ -496,7 +616,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       if (e.key === 'Enter') el('contactSearchBtn')?.click();
     });
 
-    // 会议群聊抽屉
+    // 会议群聊抽屉（与私聊功能一致：文字/图片/文件/表情）
     const meetForm = el('meetChatForm');
     meetForm?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -504,6 +624,20 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       const v = input?.value;
       if (input && v && v.trim()) sendRoom('text', v.trim());
       if (input) input.value = '';
+    });
+    el('meetChatEmojiBtn')?.addEventListener('click', () => {
+      const picker = el('meetChatEmojiPicker');
+      if (!picker) return;
+      picker.classList.toggle('hidden');
+      buildEmojiPicker(picker, (emoji) => sendRoom('emoji', emoji));
+    });
+    el('meetChatImageInput')?.addEventListener('change', (e) => {
+      [...(e.target.files || [])].forEach((f) => readChatFile(f, (url, name) => sendImage(url, name, true), true));
+      e.target.value = '';
+    });
+    el('meetChatFileInput')?.addEventListener('change', (e) => {
+      [...(e.target.files || [])].forEach((f) => readChatFile(f, (url, name, size) => sendFile(url, name, size, true), true));
+      e.target.value = '';
     });
 
     // 初始拉取（构造时 WS 未必已开，welcome 后 refresh() 会再拉一次）

@@ -7,6 +7,12 @@ const { before, after, beforeEach, afterEach, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const { createApp } = require('../server');
+const { createMeeting } = require('../lib/db');
+
+/** P7：加入会议必须先有对应会议记录 */
+function ensureMeeting(roomId) {
+  try { createMeeting(app.db, { roomId, topic: `测试 ${roomId}`, hostId: 1, scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000 }); } catch { /* 复用 */ }
+}
 
 function findChrome() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
@@ -96,6 +102,7 @@ test('SFU 模式：三人加入会议后每人订阅到两条远端流并收到�
     }
 
     for (const page of pages) {
+      ensureMeeting('SFUROOM');
       await page.locator('#meetRoomInput').fill('SFUROOM');
       await page.locator('#meetMode').selectOption('sfu');
       await page.locator('#meetJoinBtn').click();
@@ -138,6 +145,7 @@ test('屏幕共享：A 共享后 B 收到 share-start 信令并渲染独立共�
     const [A, B] = pages;
     const room = `SHARE${Math.floor(Math.random() * 100000)}`;
     for (const page of pages) {
+      ensureMeeting(room);
       await page.locator('#meetRoomInput').fill(room);
       await page.locator('#meetMode').selectOption('sfu');
       await page.locator('#meetJoinBtn').click();
@@ -236,6 +244,7 @@ test('屏幕共享 Mesh 模式：B 经 _onMeetingEvent 的 signal 分支收到�
     const [A, B] = pages;
     const room = `MESHSHARE${Math.floor(Math.random() * 100000)}`;
     for (const page of pages) {
+      ensureMeeting(room);
       await page.locator('#meetRoomInput').fill(room);
       await page.locator('#meetMode').selectOption('mesh');
       await page.locator('#meetJoinBtn').click();

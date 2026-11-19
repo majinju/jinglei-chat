@@ -27,17 +27,20 @@ class MeetingSession {
   }
 
   /** 加入房间：先采集本地媒体，再发信令；room-joined 到达后初始化与已有成员的连接 */
-  async join(roomId, { mode = 'mesh', video = false, name = '' } = {}) {
+  async join(roomId, { mode = 'mesh', video = false, audio = true, name = '' } = {}) {
     if (this.joined) this.leave();
     if (!navigator.mediaDevices?.getUserMedia) {
       this.onEvent({ kind: 'error', message: '当前环境不支持摄像头/麦克风（需 HTTPS 或 localhost）' });
       return false;
     }
+    this.audioEnabled = audio !== false;
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
       });
+      // 默认静音：采集到音轨后立即按选项禁用（仍保留音轨以便后续开麦）
+      for (const track of this.localStream.getAudioTracks()) track.enabled = this.audioEnabled;
     } catch (err) {
       // 摄像头失败时降级为纯语音，不让整个会议失败
       if (video) {
@@ -46,6 +49,7 @@ class MeetingSession {
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
             video: false,
           });
+          for (const track of this.localStream.getAudioTracks()) track.enabled = this.audioEnabled;
           video = false;
           this.onEvent({ kind: 'warn', message: '摄像头不可用，已降级为语音会议' });
         } catch (err2) {
@@ -85,13 +89,54 @@ class MeetingSession {
     this.mode = mode;
   }
 
-  /** 本地摄像头开关：只切 enabled，不重协商 */
-  toggleCamera() {
+  /**
+   * 本地摄像头开关。
+   * P7：默认入会不带视频轨，首次点击「开启摄像头」时按需采集视频，
+   * 复用预建的 video transceiver（replaceTrack + 必要时重协商），避免移动端冻结画面。
+   */
+  async toggleCamera() {
     if (!this.localStream) return false;
-    const tracks = this.localStream.getVideoTracks();
-    if (!tracks.length) return false;
-    const next = !tracks[0].enabled;
-    for (const track of tracks) track.enabled = next;
+    let track = this.localStream.getVideoTracks()[0];
+    if (!track) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+        track = stream.getVideoTracks()[0];
+        if (!track) return false;
+        this.localStream.addTrack(track);
+        this.videoEnabled = true;
+        for (const connection of this.connections.values()) {
+          const sender = connection.videoTransceiver?.sender
+            || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(track);
+            // transceiver 尚未进入 SDP 时必须补一次 offer，否则对端收不到新轨
+            if (connection.pc.signalingState === 'stable') {
+              try {
+                connection.makingOffer = true;
+                await connection.pc.setLocalDescription();
+                this.send({ type: 'offer', to: connection.id, sdp: connection.pc.localDescription });
+              } catch (err) {
+                console.warn('[会议] 开启视频重协商失败', err);
+              } finally {
+                connection.makingOffer = false;
+              }
+            }
+          } else {
+            connection.pc.addTrack(track, this.localStream);
+          }
+        }
+        this.onChange();
+        return true;
+      } catch (err) {
+        this.onEvent({ kind: 'error', message: `摄像头开启失败：${err.message}` });
+        return false;
+      }
+    }
+    const next = !track.enabled;
+    for (const t of this.localStream.getVideoTracks()) t.enabled = next;
+    this.videoEnabled = next;
     return next;
   }
 

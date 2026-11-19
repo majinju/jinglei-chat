@@ -49,7 +49,8 @@ class SfuClientSession {
     });
   }
 
-  async join(roomId, { video = false, name = '' } = {}) {
+  async join(roomId, { video = false, audio = true, name = '' } = {}) {
+    this.audioEnabled = audio !== false;
     if (!window.mediasoupClient) {
       this.onEvent({ kind: 'error', message: 'SFU 客户端库未加载' });
       return false;
@@ -70,9 +71,11 @@ class SfuClientSession {
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
         });
+        for (const track of this.localStream.getAudioTracks()) track.enabled = this.audioEnabled;
       } catch (err) {
         if (!video) throw err;
         this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        for (const track of this.localStream.getAudioTracks()) track.enabled = this.audioEnabled;
         video = false;
         this.onEvent({ kind: 'warn', message: '摄像头不可用，已降级为语音会议' });
       }
@@ -189,11 +192,32 @@ class SfuClientSession {
     this.onChange();
   }
 
-  toggleCamera() {
-    const track = this.localStream?.getVideoTracks()[0];
-    if (!track) return false;
+  /** P7：默认无视频轨，首次开启时按需采集并发布 camera producer */
+  async toggleCamera() {
+    if (!this.localStream) return false;
+    let track = this.localStream.getVideoTracks()[0];
+    if (!track) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+        track = stream.getVideoTracks()[0];
+        if (!track) return false;
+        this.localStream.addTrack(track);
+        this.videoEnabled = true;
+        if (this.sendTransport && !this.producers.has('camera')) {
+          await this._produce(track, 'video', 'camera');
+        }
+        this.onChange();
+        return true;
+      } catch (err) {
+        this.onEvent({ kind: 'error', message: `摄像头开启失败：${err.message}` });
+        return false;
+      }
+    }
     const next = !track.enabled;
-    track.enabled = next;
+    for (const t of this.localStream.getVideoTracks()) t.enabled = next;
+    this.videoEnabled = next;
     return next;
   }
 

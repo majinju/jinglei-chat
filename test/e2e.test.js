@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const { loadConfig } = require('../lib/config');
 const { createApp } = require('../server');
-const { createDb, migrate, closeDb, createUser, sendFriendRequest, acceptFriendRequest } = require('../lib/db');
+const { createDb, migrate, closeDb, createUser, sendFriendRequest, acceptFriendRequest, createMeeting } = require('../lib/db');
 
 function findChrome() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
@@ -105,6 +105,16 @@ function makeUser(name) {
 function makeFriends(userA, userB, targetDb = db) {
   sendFriendRequest(targetDb, userA.id, userB.id);
   acceptFriendRequest(targetDb, userB.id, userA.id);
+}
+
+/** 预定一个有效会议（P7 起加入会议必须先有对应会议记录） */
+function ensureMeeting(roomId, hostId = 1) {
+  try {
+    createMeeting(db, {
+      roomId, topic: `测试会议 ${roomId}`, hostId,
+      scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000,
+    });
+  } catch { /* 已存在有效会议则复用 */ }
 }
 
 async function newPage(user) {
@@ -699,6 +709,7 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
     }
 
     for (const [index, page] of pages.entries()) {
+      ensureMeeting('E2EROOM');
       await page.locator('#meetRoomInput').fill('E2EROOM');
       await page.locator('#meetName').fill(`成员${index + 1}`);
       await page.locator('#meetJoinBtn').click();
@@ -760,6 +771,7 @@ test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      ensureMeeting('WBOARD');
       await page.locator('#meetRoomInput').fill('WBOARD');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
@@ -798,34 +810,29 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
+      ensureMeeting('FTROOM');
       await page.locator('#meetRoomInput').fill('FTROOM');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
     }
 
     const content = 'hello webth file transfer!\n'.repeat(100);
-    await a.locator('#fileBtn').click();
-    await a.locator('#fileInput').setInputFiles({
+    // P7：文件入口已并入会议聊天，不再有独立「传文件」按钮/面板
+    await a.locator('#meetChatBtn').click();
+    await b.locator('#meetChatBtn').click();
+    await a.locator('#meetChatFileInput').setInputFiles({
       name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(content),
     });
 
-    // 走真实交互：选文件后先进入「待发送」，需点「发送」才发出提议
-    await a.locator('[data-send]').first().waitFor({ timeout: 5000 });
-    await a.locator('[data-send]').first().click();
-
-    // B 端应收到传输提议（即使没打开文件面板）
-    await b.waitForFunction(() => window.__voiceClient.files?.receiving?.size > 0, null, { timeout: 10000 });
-    await b.locator('#fileBtn').click();
-    // 先注册下载监听，再点接收，避免小文件下载先于监听触发的竞态
-    const downloadPromise = b.waitForEvent('download', { timeout: 15000 });
-    // 点击常驻接收卡（即使面板关闭也能接收），避免与面板内同名按钮产生歧义
-    await b.locator('#fileIncoming [data-accept]').click();
-
-    // B 端触发自动下载，校验内容
-    const download = await downloadPromise;
-    const path = await download.path();
-    assert.equal(download.suggestedFilename(), 'notes.txt');
-    assert.equal(fs.readFileSync(path, 'utf8'), content);
+    // 双方会议聊天都应出现文件气泡，且内容一致
+    for (const page of [a, b]) {
+      await page.waitForFunction(
+        () => Boolean(document.querySelector('#meetChatLog .chat-file a[download="notes.txt"]')),
+        null, { timeout: 10000 },
+      );
+      const href = await page.locator('#meetChatLog .chat-file a').getAttribute('href');
+      assert.equal(Buffer.from(String(href).split(',')[1] || '', 'base64').toString('utf8'), content);
+    }
   } finally {
     await context.close();
   }
@@ -904,6 +911,7 @@ browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 },
       await p.goto(baseUrl);
       await p.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await p.locator('#navMeet').click();
+      ensureMeeting('MOBILEMEET');
       await p.locator('#meetRoomInput').fill('MOBILEMEET');
       await p.locator('#meetJoinBtn').click();
       await p.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });

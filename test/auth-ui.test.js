@@ -162,6 +162,8 @@ browserTest('auth-ui: 忘记密码 → 邮箱验证码重置 → 新密码登录
   await page.locator('#authPassword').fill('newpass456');
   await page.locator('#authSubmit').click();
   await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 10000 });
+  // 登录页隐藏后客户端还要初始化 WS/会议状态，显式等待就绪，避免时序抖动
+  await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
   assert.equal(await page.evaluate(() => !!window.__voiceClient), true);
 
   await context.close();

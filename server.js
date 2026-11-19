@@ -9,7 +9,10 @@ const { WebSocketServer } = require('ws');
 const { SignalingHub } = require('./lib/signaling');
 const { SfuService } = require('./lib/sfu');
 const { loadConfig } = require('./lib/config');
-const { createDb, migrate, seedAdmin } = require('./lib/db');
+const {
+  createDb, migrate, seedAdmin, seedSystemAccount, linkSystemFriendsAll,
+  getCallRecord, startMeeting, endMeeting,
+} = require('./lib/db');
 const { createMailer } = require('./lib/services/mail');
 const { createAuthService } = require('./lib/services/auth');
 const { createApiHandler, parseCookies } = require('./lib/services/api');
@@ -23,6 +26,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
 };
 
 /**
@@ -125,6 +129,9 @@ function createApp(options = {}) {
   migrate(db);
   // 首次启动自动创建种子管理员（幂等；SEED_PASSWORD 来自 .env）
   seedAdmin(db, config.auth.seed);
+  // P7：初始化系统消息账号 + 给所有存量用户补默认好友关系（幂等）
+  seedSystemAccount(db);
+  linkSystemFriendsAll(db);
   const mailer = config.__mailer ?? createMailer(config);
   const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
   config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
@@ -223,6 +230,13 @@ function createApp(options = {}) {
   hub.onUserOnline = (userId) => {
     try { chatService.notifyOnline(userId); } catch (err) { console.error('[聊天] 上线补推失败', err); }
   };
+  // P7：会议实际起止时间写库（首人入会 / 最后一人离会）
+  hub.onRoomStart = (roomId) => {
+    try { startMeeting(db, roomId); } catch (err) { console.error('[会议] 开始写库失败', err); }
+  };
+  hub.onRoomEnd = (roomId) => {
+    try { endMeeting(db, roomId); } catch (err) { console.error('[会议] 结束写库失败', err); }
+  };
 
   wss.on('connection', (ws) => {
     hub.attach(ws, { clientKey: ws.clientKey, userId: ws.userId });
@@ -255,7 +269,7 @@ function createApp(options = {}) {
     if (!config.__db && db.open) db.close();
   }
 
-  return { server, wss, hub, close, auth, apiHandler, chatService };
+  return { server, wss, hub, close, auth, apiHandler, chatService, db };
 }
 
 function printAddresses(port, config) {
