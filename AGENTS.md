@@ -25,6 +25,12 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 4. **YAGNI/DRY**：只做被要求的，重复逻辑抽取但不过度抽象。
 5. **页面 tab 结构**：`main.grid` 中 `.id-card` 为两组功能共用；`#panelMeeting`（会议表单 + `#meetStage`）与 `#panelCall`（拨号卡 + `#statusCard` + `#recordCard`）由 `.main-tabs` 的 `#tabMeeting`/`#tabCall` 切换（默认会议 tab，由 `VoiceClient._switchTab()` 控制）。切 tab 只控制可见性，绝不中断通话/会议；自动化测试操作隐藏面板内元素前需先点对应 tab。
 6. **P7 约定**：会议/私聊文件统一从聊天输入框发送（`#meetChatFileInput` / `#chatFileInput`），独立 `#fileBtn/#filePanel` 仅为兼容保留且默认隐藏；通话记录落库必须用账号 `userId`（`peerUserId`），不是信令终端 `peerId`；「发起新会议」必须在 `meeting-start` 时补写 `meetings` 表，否则会议号唯一性约束失效。
+7. **P8 约定**：
+   - **数据层**：生产权威存储为服务器 MySQL `webth` 库（`lib/mysql-store.js`：内存 SQLite 查询镜像 + 写穿队列 + 首次 SQLite backfill + 幂等补列）。**新增表/列必须同时更新**：db.js 的 DDL/补列、mysql-store.js 的 `TABLES`、`MYSQL_DDL`、`SQLITE_DDL`（镜像内联 DDL）与 `MYSQL_EXTRA_COLUMNS`（已有表补列），四处缺一会静默回退 SQLite 或丢数据。
+   - **会议页**：四标签「发起/加入/预定/我的会议」（`_showMeetTab`）；发起不点击不创建；加入必须过 `meeting-check`；`昵称/模式` 在加入面板。
+   - **设置**：二级菜单页 `#settingsPage`（个人资料/系统设置/记录/关于），手机号与邮箱修改走 `#profileEditModal`（先邮箱验证码→新值→按钮）；退出登录在系统设置分区。
+   - **聊聊**：`public/moments.js` + `/api/moments*`，数据经写穿落 MySQL；移动端全屏页带 `#momentsBack` 返回（否则遮住 rail 无法退出）。
+   - **测试兼容**：`npm test` 中 e2e/p3/sfu 进入会议前需先点 `[data-mtab="join"]`（加入面板默认隐藏）。
 
 ## 测试
 
@@ -38,10 +44,11 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 
 - 本地全量：`npm test`（49 项，串行）—— 仅开发自测，**不是验收**
 - 真实 UI：`npm run test:real-ui`（需本机 Chrome，走 locator 点击 + 截图 + 文件落地）—— 仅本机真机自测
-- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（界面/设置/主题/搜索 24 项）+ `npm run test:p6c`（好友申请双向/提示条可读/移动端会议/资料只读 24 项）+ `npm run test:p7`（P7 19 项需求，77 项真机断言）—— **阶段通过以这里的真机结果为准**
-  - P7 真机截图与断言输出：`test-artifacts/p7-deployed/`（01~19 张截图 + 终端日志）
-  - 本地等价自检：`npm run test:p6c:local`（独立内存库 + 真实浏览器，18 项，不污染开发数据）；P7 另有 `npm run test:p7:api`（后端 13 项）与 `npm run test:p7:local`（本地真实浏览器 31 项），二者仅开发自测。
-  - P7 部署结果（2026-11-19）：真机 **77/77 通过**；本地全量 **103/103**、P7 API **13/13**、P7 本地浏览器 **31/31**。
+- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（界面/设置/主题/搜索 24 项）+ `npm run test:p6c`（好友申请双向/提示条可读/移动端会议/资料只读 24 项）+ `npm run test:p8`（P8 十项需求，58 项真机断言，含 MySQL 落库证据）—— **阶段通过以这里的真机结果为准**
+  - P8 真机截图与断言输出：`test-artifacts/p8-deployed/`（01~12 张截图 + 终端日志）
+  - P8 本地等价自检：`npm run test:p8:local`（本地真实浏览器 60 项）；另有 `npm run test:p7:api`（后端 13 项）。
+  - P8 部署结果（2026-11-20）：真机 **58/58 通过**；本地全量 **104/104**、P8 本地浏览器 **60/60**；数据落库证据（users/friendships 备注/meetings/moments_posts/moments_comments）均经服务器 MySQL webth 直查确认。
+  - 历史：P7 真机 **77/77**（脚本 `test/p7-deployed.js` 面向 P7 界面，P8 起 UI 变更后部分选择器失效，仅作历史记录）。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
 
 ## 本地启动
@@ -69,6 +76,13 @@ npm run test:real-ui            # 真实 UI 回归
      docker compose up -d --force-recreate --no-build
      ```
    - 纯静态改动也必须重建镜像，否则旧镜像继续运行
+   - **新增 npm 依赖时**（如 P8 的 mysql2）：本地把依赖闭包打 tar 上传，overlay 构建 COPY 进 `node_modules`（P8 用 `Dockerfile.p8` + `_p8mods/`）：
+     ```bash
+     # 本地：tar czf /tmp/webth-nodemods.tar.gz -C node_modules <依赖闭包列表>
+     # 服务器：mkdir -p _p8mods && tar xzf /tmp/webth-nodemods.tar.gz -C _p8mods
+     printf "FROM webth:snapshot-<旧提交>\nWORKDIR /app\nCOPY package.json ./\nCOPY server.js ./\nCOPY lib/ ./lib/\nCOPY public/ ./public/\nCOPY _p8mods/ ./node_modules/\n" > Dockerfile.p8
+     ```
+7. **MySQL（P8 起，权威存储）**：容器 `mysql`（mysql:8.0，主库 `webth`，专用账号 `webth`，凭据在服务器 `/data/webth/.env` 的 `MYSQL_*`）。webth 容器经 docker 网络 `docker network connect webth_default mysql` 以主机名 `mysql` 连接（重建 webth 容器不影响；重建 mysql 容器后需重新 connect）。启动日志必须见 `[MySQL] 已连接 mysql:3306/webth，内存镜像就绪`；若出现 `回退 SQLite` 说明初始化抛错（常见原因：镜像内联 DDL 与 db.js 不一致），必须修复而不是放任回退。
 3. nginx HTTPS 反代：2006 → 容器 3006；HTTP 静态与 WSS 信令走此端口。
 4. **公网视频（关键坑）**：WebRTC 媒体走 UDP，HTTPS 反代转不了。
    - nginx `stream{}` 已配 UDP `40000-40015` 同端口透传到容器（片段见 `scripts/nginx-udp-webth.conf`）；
