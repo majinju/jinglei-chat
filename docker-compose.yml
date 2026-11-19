@@ -21,8 +21,12 @@ services:
       - SFU_ANNOUNCED_IP=${SFU_ANNOUNCED_IP:-example.com}
       - SFU_RTC_MIN_PORT=40000
       - SFU_RTC_MAX_PORT=40015
-      # STUN 走国内可达优先；如需 TURN 穿透，在此追加 TURN_URL / TURN_USERNAME / TURN_CREDENTIAL
-      - STUN_URL=stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
+      # STUN 优先走自建（coturn 同时提供 STUN），公网 STUN 兜底
+      - STUN_URL=stun:example.com:40016,stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
+      # TURN：coturn 监听 40016（公网同端口映射），中继端口段 40017-40030
+      - TURN_URL=turn:example.com:40016?transport=udp
+      - TURN_USERNAME=${TURN_USERNAME}
+      - TURN_CREDENTIAL=${TURN_CREDENTIAL}
       # P1：SQLite 数据库目录（具名卷持久化，容器重建不丢数据）
       - DATA_DIR=/data
     volumes:
@@ -32,6 +36,37 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # P5+：coturn TURN/STUN 服务器（Mesh 跨网打洞兜底）
+  # 端口规划（用户 frp 已做公网同端口 UDP 映射 40000-40030 → 本机）：
+  #   40000-40015  mediasoup SFU 媒体
+  #   40016        TURN 监听端口（原计划 3478，公网不可直映射，改用 40016）
+  #   40017-40030  TURN 中继端口段（原计划 40100-40120，改用 40017-40030）
+  # 凭据经 .env 注入（TURN_USERNAME / TURN_CREDENTIAL），绝不入库。
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    container_name: webth-coturn
+    restart: unless-stopped
+    command: >
+      -n
+      --listening-port=40016
+      --no-tls --no-dtls
+      --min-port=40017
+      --max-port=40030
+      --realm=example.com
+      --user=${TURN_USERNAME:-webth}:${TURN_CREDENTIAL:-changeme}
+      --external-ip=${TURN_EXTERNAL_IP:-example.com}
+      --no-multicast-peers
+      --no-cli
+      --log-file=stdout
+    ports:
+      - "40016:40016/udp"
+      - "40017-40030:40017-40030/udp"
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
 
 volumes:
   webth-data:
