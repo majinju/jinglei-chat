@@ -8,10 +8,36 @@ const fs = require('fs');
 const path = require('path');
 
 const URL = process.env.DEPLOY_URL || 'https://example.com:2006';
-const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = process.env.CHROME_PATH || [
+  'C:\\Users\\Hi\\AppData\\Local\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium',
+].find((p) => fs.existsSync(p));
 const ART = path.join(__dirname, 'test-artifacts');
 fs.mkdirSync(ART, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** P2 之后部署环境开启鉴权：未登录先走真实登录页（凭据只从环境变量读取） */
+async function loginIfNeeded(page) {
+  await page.waitForFunction(() => {
+    if (window.__voiceClient) return true;
+    const el = document.getElementById('authPage');
+    return !!(el && !el.classList.contains('hidden'));
+  }, null, { timeout: 20000 });
+  const needLogin = await page.evaluate(() => {
+    const el = document.getElementById('authPage');
+    return !!(el && !el.classList.contains('hidden'));
+  });
+  if (!needLogin) return;
+  const account = process.env.SEED_ACCOUNT || '13800000000';
+  const pwd = process.env.SEED_PASSWORD;
+  if (!pwd) throw new Error('部署环境已开启鉴权，需设置 SEED_PASSWORD 环境变量');
+  await page.locator('#authEmail').fill(account);
+  await page.locator('#authPassword').fill(pwd);
+  await page.locator('#authSubmit').click();
+  await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 20000 });
+  await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 15000 });
+}
 
 async function newPage(browser) {
   const ctx = await browser.newContext({
@@ -21,7 +47,8 @@ async function newPage(browser) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('  [pageerror]', String(e).slice(0, 120)));
   await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 20000 });
+  await loginIfNeeded(page);
+  await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 20000 });
   return { ctx, page };
 }
 
@@ -31,7 +58,7 @@ async function joinSfu(page, room) {
   await page.locator('#meetVideo').check();
   await page.locator('#meetMode').selectOption('sfu');
   await page.locator('#meetJoinBtn').click();
-  await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 30000 });
+  await page.waitForSelector('#meetStage:not(.hidden)', { timeout: 30000 });
 }
 
 (async () => {
@@ -120,8 +147,8 @@ async function joinSfu(page, room) {
     }
     await a.page.reload({ waitUntil: 'domcontentloaded' });
     await b.page.reload({ waitUntil: 'domcontentloaded' });
-    await a.page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 20000 });
-    await b.page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 20000 });
+    await a.page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 20000 });
+    await b.page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 20000 });
     await joinSfu(a.page, room + 'S');
     await joinSfu(b.page, room + 'S');
     await sleep(2000);

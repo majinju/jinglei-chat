@@ -247,11 +247,13 @@ class MeetingSession {
         if (track.kind === 'video') hasVideoSender = true;
       }
     }
-    // P4 修复：即使入会未开视频，也预建一个 video transceiver（sendonly，轨为空）。
+    // P4 修复：即使入会未开视频，也预建一个 video transceiver（轨为空）。
     // 这样共享屏幕时可直接 replaceTrack 到它，无需 addTrack 触发重协商
     // （impolite 方会忽略该 negotiationneeded，导致对端看不到共享画面）。
+    // 方向必须 sendrecv：若用 sendonly，polite 方 offer 为 sendonly 时 impolite 方
+    // answer 会被协商成 recvonly，共享方 replaceTrack 后仍发不出媒体（对端黑屏）。
     if (!hasVideoSender) {
-      connection.videoTransceiver = pc.addTransceiver('video', { direction: 'sendonly' });
+      connection.videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
     }
 
     pc.onnegotiationneeded = async () => {
