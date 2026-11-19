@@ -8,6 +8,11 @@
   <link rel="stylesheet" href="/styles.css?v=__V__">
 </head>
 <body>
+  <!-- P2 认证页：未登录时显示，主界面隐藏 -->
+  <div id="authPage" class="auth-page hidden">
+    <div id="authCard" class="auth-card"></div>
+  </div>
+
   <div class="page">
     <header class="topbar">
       <div class="brand">
@@ -18,7 +23,11 @@
         </span>
         <h1>语音呼叫演示</h1>
       </div>
-      <div id="connBadge" class="badge badge-wait">连接中…</div>
+      <div class="topbar-right">
+        <span id="authUserInfo" class="auth-user hidden"></span>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm hidden" type="button">登出</button>
+        <div id="connBadge" class="badge badge-wait">连接中…</div>
+      </div>
     </header>
 
     <div id="mediaWarn" class="media-warn hidden" role="alert">
@@ -187,6 +196,7 @@
   <script src="/sfu-client.js?v=__V__"></script>
   <script src="/whiteboard.js?v=__V__"></script>
   <script src="/filetransfer.js?v=__V__"></script>
+  <script src="/auth-ui.js?v=__V__"></script>
   <script src="/app.js?v=__V__"></script>
 </body>
 </html>

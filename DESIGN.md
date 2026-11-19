@@ -1,9 +1,10 @@
 # webth v3.0 完整设计文档
 
-> **文档状态**：待用户签字确认。确认后才进入 P1-P5 实施。
-> **版本**：v3.0-draft-2（相对 draft-1 补齐：接口协议、UI 设计、安全、测试策略、部署拓扑、P0 验证结论）
-> **目标**：修复公网部署缺陷 → 复盘并模块化重构 → 新增权限系统与持久化群聊。
+> **文档状态**：7 项决策已于 2026-11-19 确认（见第 12 节），设计冻结；P1-P5 待逐阶段实施计划确认后开工。
+> **版本**：v3.1（相对 v3.0-draft-2：落实 7 项确认决策，新增一对一私聊 + 通讯录 + 好友机制、演示模式开关、Mesh 调优方向）
+> **目标**：修复公网部署缺陷 → 复盘并模块化重构 → 新增权限系统与持久化聊天（群聊 + 私聊 + 通讯录 + 好友）。
 > **交付分支**：P0 已在 `feat/v3-modular-chat-auth` 完成并合并 `main`（提交 `7b1c941`）。
+> **设计载体**：设计统一维护在本文件（根目录 `DESIGN.md`）；`AGENTS.md` 为开发指引，`.workbuddy/memory/` 为工作记录。不在 README 或多个分散文档中重复维护设计。
 
 ---
 
@@ -11,10 +12,11 @@
 
 | 项 | 内容 |
 |---|---|
-| 范围 | WebRTC 语音/视频呼叫 + 多人会议（Mesh/SFU）+ 协作工具（白板/共享/文件）+ 权限 + 群聊 |
+| 范围 | WebRTC 语音/视频呼叫 + 多人会议（Mesh/SFU）+ 协作工具（白板/共享/文件）+ 权限 + 群聊 + 一对一私聊 + 通讯录 + 好友 |
 | 非目标 | 不做音视频录制回放服务、不做数据库主从、不做原生 App（Electron 壳仅保留现状） |
-| 确认方式 | 用户在本文件末尾"待确认清单"逐项确认，或指出需调整项 |
-| 变更后动作 | 确认后每阶段单独写实施计划（2-5 分钟任务）并 TDD 执行 |
+| 确认方式 | ✅ 已于 2026-11-19 逐项确认（见第 12 节"决策确认记录"） |
+| 变更后动作 | 每阶段单独写实施计划（小任务）并按 RED → GREEN → 评审 → 提交执行 |
+| **验收准则（最高优先级）** | **测试以部署到服务器上、通过浏览器真实测试的结果为准**；本地单测/假设备/headless 仅作开发自测，不得作为阶段通过依据（详见 8.0、AGENTS.md「测试」） |
 
 ---
 
@@ -79,10 +81,20 @@
 - **修复**：新增 `share-start`/`share-stop` room-signal 广播；`_onShareSignal` 幂等统一入口（onMessage + _onMeetingEvent 双入口）；`_renderMeeting` 按 `sharerId` 渲染共享主画面（自己用 screenStream、SFU 用 screen consumer、Mesh 用共享者 peer stream）；`sfu-produce` 把 `source` 提到顶层；共享者 off-ended/离会均补广播。
 - **验证**：E2E 证据——B 端收到 `[{"kind":"share-start","sharerId":A.id}]` 并渲染 `.tile-share[data-sharer=A.id]`，视频轨 id === screen consumer 轨（非摄像头）。
 
-### 2.4 Mesh 公网不通 —— ⚠️ 网络限制，非代码 bug
+### 2.4 Mesh 同 WiFi 视频/共享黑屏 —— ⚠️ 网络限制为主，持续调优
 - 本地同机验证：Mesh 两端 P2P `connected`、远端视频像素 45~100、白板同步正常 → **代码无问题**。
-- 公网跨设备 Mesh 依赖浏览器间 P2P 打洞，当前链路无 TURN 服务器，跨公网 NAT 通常失败。
-- **结论**：公网主用 **SFU**（媒体走 UDP 40000-40015 已验证），Mesh 仅局域网/同机演示。UI 与文档已标注。
+- 用户实测：两端同 WiFi（PC + 手机、服务器不在同一网络）时 Mesh 视频/屏幕共享黑屏，SFU 正常。根因判断（详见下方"Mesh 调优专项"）：
+  1. 主机候选被浏览器 mDNS 混淆为 `.local`，手机端无法解析；
+  2. 两端同 NAT，srflx 候选需路由器 **NAT 回环（hairpinning）**，多数家用路由器不支持；
+  3. 路由器开启 **AP 隔离/访客网络**，同 WiFi 设备二层隔离；
+  4. 无 TURN 时上述情况无 relay 兜底。
+- **结论（用户认可方向）**：公网主用 **SFU**（媒体走 UDP 40000-40015 已验证）；同时按用户诉求"尽量调好"持续调优 Mesh，不放弃。
+
+#### Mesh 调优专项（用户诉求，纳入 P5 部署 + P4 代码修复）
+- **部署侧（P5）**：公网部署 coturn，配 `TURN_URL / TURN_USERNAME / TURN_CREDENTIAL`；服务端通过 `welcome` 下发 ICE 配置，前端零改动即可收集 relay 候选（脚本 `scripts/test-turn.js` 可先验可达性）。现场先关闭路由器 AP 隔离/换非访客 WiFi 复测。
+- **代码侧（P4）**：修复 `public/meeting.js` 共享屏幕协商——入会未开视频时 `addTrack` 触发的 `onnegotiationneeded` 被 impolite 方忽略，导致对端看不到共享画面；改为统一 transceiver + 显式重协商（复用 polite 方主导 offer 规则）。
+- **诊断工具**：已提供 `npm run diagnose:network`（STUN/TURN 可达性 + ICE 配置摘要 + 建议）。
+- **验收**：同非访客 WiFi 下 PC↔手机 Mesh 视频可见；不开视频入会→共享屏幕对端可见；跨网 Mesh 有 TURN 时显示 `relay` 候选。
 
 ### 2.5 测试假绿 —— ✅ 已修正方法论
 - 旧测试假绿有三层：① 假设备 + 直调内部 API + 只查状态字段；② headless 下 `videoWidth>0` ≠ 屏幕有画面；③ **全部测试用 mesh 模式**，掩盖了 SFU 模式协作信令丢失。
@@ -140,17 +152,22 @@ public/
 ## 4. 需求规格
 
 ### 4.1 权限系统（P2）
-**账号**：预置管理员 —— 手机号 `13800000000`、邮箱 `admin@example.com`、姓名（待用户指定，默认"管理员"）、密码（按此前选择由系统生成强密码并告知一次，bcrypt 哈希后入库）。
+> 用户 2026-11-19 二次确认（见 12 节 #9-#12）：**开放邮箱验证码自助注册**；**手机号与邮箱均可作为登录账号，支持密码登录，首次注册走邮箱验证**；预置管理员与注册用户走同一套登录逻辑。
+
+**账号体系**：
+- 预置管理员：手机号 `13800000000`、邮箱 `admin@example.com` 指向**同一用户**，姓名 **"管理员"**；手机/邮箱都能登录；
+- **注册用户**：开放自助注册（填手机号 + 邮箱 + 姓名 + 密码 → 邮箱验证码验证 → 建号），之后用手机号**或**邮箱 + 密码登录；
+- 密码统一 bcrypt 哈希（cost ≥ 10），种子管理员密码由 `SEED_PASSWORD` 指定（P1 的 `db:init` 在未提供时生成强密码仅显示一次）。
 
 **注册/登录流程**：
-1. 表单输入：手机号、邮箱、姓名、密码；
-2. 点击"发送验证码" → 服务端生成 6 位码（5 分钟过期、错误尝试上限 5 次）→ SMTP 发送到填写邮箱；
-3. 填入验证码 → 提交 → 服务端校验 → 签发会话 token（`httpOnly` Cookie + SQLite session 表，24 小时过期）；
-4. 未登录访问受保护功能（会议/聊天/文件）→ 拦截并跳转登录页。
+1. 注册表单：手机号、邮箱、姓名、密码；点"发送验证码" → 服务端生成 6 位码（5 分钟过期、每邮箱错误上限 5 次、60s 发送间隔）→ SMTP 发到填写邮箱；
+2. 填验证码提交 → 校验通过 → 建号（`verified=1`）→ 签发会话 token（`httpOnly + Secure + SameSite=Lax` Cookie + SQLite `sessions` 表，24h 过期）；
+3. 登录表单：**账号（手机号或邮箱）+ 密码** → bcrypt 校验 → 签发会话 token；验证码仅用于注册/找回，不作为常规登录凭据；
+4. 未登录访问受保护功能（会议/聊天/文件）→ 拦截并跳转登录页；WS 握手同样校验会话。
 
-**SMTP 配置**：环境变量 `SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS / SMTP_FROM`，提供 `.env.example` 与 QQ/163/企业邮箱配置指引。**授权码不在对话中明文传输，由用户在服务器 `.env` 填写。**
+**SMTP 配置**：`example.com` 的 MX 指向 `mxbiz1/mxbiz2.qq.com`，确认为**腾讯企业邮箱**（非个人 QQ 邮箱）；环境变量 `SMTP_HOST=smtp.exmail.qq.com` / `SMTP_PORT=465` / `SMTP_SECURE=true` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM`。**发信账号与授权码仅在服务器 `.env` 填写，AI 不接触明文、不写入任何入库文件/日志；`/api/config` 白名单与前端均不含该项。** 开发自测可用 `DEMO_SHOW_CODE=true` 让页面显示验证码（生产强制 false）。
 
-**验收**：注册 → 收真实邮件 → 填码 → 登录 → 访问受保护页成功；错误验证码被拒；未登录被拦截；错误次数超限被锁定。
+**验收**：注册 → 收真实邮件 → 填码 → 登录 → 访问受保护页成功；用手机号和邮箱分别登录成功；错误验证码/密码被拒；未登录被拦截；错误次数超限被锁定。**以部署真机浏览器结果为准。**
 
 ### 4.2 聊天系统（P3）
 **入口**：会议内"聊天"面板，与白板/文件/共享并列。
@@ -164,6 +181,26 @@ public/
 - 历史持久化：所有群聊消息写 SQLite `messages` 表，进入会议按 `room_id` 加载最近 100 条，新消息增量推送。
 
 **验收**：多人会议中 A 发文字/表情/图片/文件，B 实时收到；刷新页面后历史仍在；图片/文件可下载且内容一致。
+
+### 4.2b 一对一私聊 + 通讯录 + 好友（P3，决策 #4 新增）
+> 用户 2026-11-19 确认：聊天范围**包含一对一私聊**，配套通讯录与加好友机制（相对 v3.0"当前设计不含、属后续"为范围扩大）。
+
+**好友机制**：
+- 通讯录入口：搜索用户（手机号 / 邮箱 / 终端编号）→ 发送好友申请 → 对方同意后建立双向好友关系；
+- 关系状态：`pending`（待处理）/ `accepted`（已建立）/ `blocked`（拉黑）；重复申请去重；
+- 只有互为好友才能发起一对一私聊；未登录用户访问这些功能返回鉴权错误。
+
+**一对一私聊**：
+- 会话按双方账号 id 规范化（`dm:<小id>:<大id>`），天然去重；
+- 消息类型复用群聊的 text/emoji/image/file；在线直推 + 离线落库，上线补推；
+- 已读回执 + 按 `seq` 增量同步；与群聊共用一张 `messages` 表（以 `conv_id` 区分）。
+
+**通讯录**：
+- 展示好友列表 + 在线状态（复用三态：在线/休眠/离线）；
+- 每项支持「私聊」与「呼叫」（呼叫沿用终端编号）；
+- 分组（可选，P3 内若时间允许）。
+
+**验收**：加好友全流程（搜索→申请→同意→通讯录可见）；互为好友后可私聊；未加好友发私聊被拒；离线消息上线后补推；刷新后历史仍在。
 
 ### 4.3 文件传输交互（P0 已完成，见 2.2）
 
@@ -191,8 +228,13 @@ public/
 | `sfu-join` / `sfu-produce` / `sfu-consumer` 等 | 双向 | `{rid, kind, ...}` | mediasoup 协商，`rid` 关联请求应答 | 现有 |
 | `auth-register` / `auth-login` | C→S | `{phone,email,name,password,code?}` | 注册/登录请求 | **新增 P2** |
 | `auth-result` | S→C | `{ok, token?, error?}` | 认证结果 | **新增 P2** |
-| `chat-send` / `chat-message` | 双向 | `{roomId, kind:'text'\|'emoji'\|'image'\|'file', content, meta}` | 群聊消息 | **新增 P3** |
-| `chat-history` / `chat-history-result` | 双向 | `{roomId, limit}` / `{messages[]}` | 历史加载 | **新增 P3** |
+| `chat-send` / `chat-message` | 双向 | `{convId, kind:'text'\|'emoji'\|'image'\|'file', content, meta}` | 群聊消息（convId=`room:<id>`） | **新增 P3** |
+| `chat-history` / `chat-history-result` | 双向 | `{convId, limit, beforeSeq?}` / `{messages[], hasMore}` | 历史加载（群聊/私聊共用） | **新增 P3** |
+| `dm-send` / `dm-message` | 双向 | `{toUserId, clientMid, body}` | 一对一私聊（在线直推+落库） | **新增 P3** |
+| `dm-read` / `dm-read-ack` | 双向 | `{peerUserId, upToSeq}` | 私聊已读回执 | **新增 P3** |
+| `friend-request` / `friend-request-in` | 双向 | `{by:'phone'\|'email'\|'code', value}` | 加好友申请 | **新增 P3** |
+| `friend-reply` / `friend-reply-in` | 双向 | `{fromUserId, accept}` | 处理好友申请 | **新增 P3** |
+| `friend-list` / `friend-list-result` | 双向 | `{}` / `{friends[]}`（含在线状态） | 通讯录列表 | **新增 P3** |
 
 **约定**：所有房间内协作消息（白板 `wb-*`、文件 `ft-*`、聊天 `chat-*`）统一走 `room-signal` 信封，服务端按 `to` 定向或房间广播，不感知业务 payload。
 
@@ -205,7 +247,14 @@ public/
 | `POST` | `/api/auth/login` | 登录 | 否 |
 | `POST` | `/api/auth/logout` | 登出 | 是 |
 | `GET` | `/api/me` | 当前用户信息 | 是 |
-| `GET` | `/api/rooms/:id/messages?limit=100` | 聊天历史 | 是 |
+| `GET` | `/api/rooms/:id/messages?limit=100` | 群聊历史 | 是 |
+| `GET` | `/api/contacts` | 通讯录（好友列表 + 在线状态） | 是 |
+| `POST` | `/api/friends/request` | 发起好友申请 | 是 |
+| `POST` | `/api/friends/:id/accept` | 同意好友申请 | 是 |
+| `GET` | `/api/dm/:userId/messages?limit=100` | 私聊历史 | 是 |
+| `GET` | `/api/config` | 客户端可见配置（演示模式开关等，无敏感项） | 否 |
+
+> 演示模式开关 `DEMO_SHOW_CODE=true` 时，验证码在注册/登录页直接显示，便于无 SMTP 自测；**生产必须设为 false**。该开关通过 `/api/config` 下发（白名单，仅含 `{demo:{showCode}, auth:{enabled}, features:{...}}`，绝不含授权码/密钥）。
 
 ### 5.3 鉴权约定
 - 会话 token 通过 `httpOnly; SameSite=Lax; Secure`（HTTPS）Cookie 下发；
@@ -222,13 +271,27 @@ users(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, email TEXT UNIQUE NOT 
       created_at TEXT NOT NULL)
 email_codes(email TEXT PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL,
             attempts INTEGER DEFAULT 0)
-messages(id INTEGER PRIMARY KEY, room_id TEXT NOT NULL, sender_id INTEGER NOT NULL,
-         kind TEXT NOT NULL, content TEXT, meta TEXT, created_at TEXT NOT NULL)
 sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)
+conversations(id TEXT PRIMARY KEY,            -- room:<roomId> 或 dm:<小uid>:<大uid>
+              type TEXT NOT NULL,             -- room | dm
+              room_id TEXT, user_a INTEGER, user_b INTEGER,
+              created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)
+messages(id INTEGER PRIMARY KEY, conv_id TEXT NOT NULL, sender_id INTEGER NOT NULL,
+         kind TEXT NOT NULL, content TEXT, meta TEXT, client_mid TEXT,
+         seq INTEGER NOT NULL, created_at TEXT NOT NULL)
+friendships(user_a INTEGER NOT NULL, user_b INTEGER NOT NULL,  -- 规范化 a<b
+            status TEXT NOT NULL,             -- pending | accepted | blocked
+            requester INTEGER NOT NULL,
+            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+            PRIMARY KEY (user_a, user_b))
+contact_groups(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+               UNIQUE (user_id, name))
 ```
 - 迁移：启动时执行幂等 `CREATE TABLE IF NOT EXISTS`；种子账号由 `SEED_*` 环境变量控制首次创建。
-- 索引：`messages(room_id, created_at)`、`email_codes(expires_at)`。
-- 存储位置：`DATA_DIR/webth.db`（Docker volume 持久化）。
+- 索引：`messages(conv_id, seq)`、`messages(conv_id, client_mid)`（发送去重）、`email_codes(expires_at)`；私聊 `conversations(user_a, user_b)` 唯一。
+- 存储位置：`DATA_DIR/webth.db`（Docker volume 持久化，compose 具名卷 `webth-data`）。
+- **驱动版本约束**：`better-sqlite3` 锁定 **v12.x**（`^12.11.1`）—— v13 要求 Node ≥22，而 Docker runtime 是 `node:20-bookworm-slim`，v13 会导致镜像启动失败；v12 兼容 Node 20/22。密码哈希用纯 JS 的 `bcryptjs`（无原生编译叠加）。
+- `from` 一律以连接身份为准，不信客户端自报；`conv_id` 由服务端根据房间/双方 uid 生成，客户端不可伪造。
 
 ---
 
@@ -242,11 +305,20 @@ sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NO
 | XSS | 所有用户内容（昵称、消息、文件名）渲染前 `escapeHtml`；CSP 头 |
 | WS 消息伪造 | 服务端校验 token + 房间成员身份；`room-signal` 的 `from` 以连接身份为准，不信客户端自报 |
 | 文件传输滥用 | 分片大小/index 校验、总大小上限、`<input type=file>` 类型/大小前端提示 |
-| 凭据外泄 | SMTP / 种子密码全走环境变量；`.env` 加入 `.gitignore`；提供 `.env.example` |
+| 凭据外泄 | SMTP / 种子密码 / SESSION_SECRET 全走环境变量；`.env` 加入 `.gitignore`；提供 `.env.example`；`/api/config` 仅白名单 |
+| 演示模式泄露验证码 | `DEMO_SHOW_CODE` 仅开发期开启；`NODE_ENV=production` 时强制 false 并打醒目警告 |
 
 ---
 
 ## 8. 测试策略
+
+### 8.0 验收准则（最高优先级行为准则，2026-11-19 用户确立）
+> **测试以「部署到服务器上、通过浏览器真实测试」的结果为准。**
+
+- 本地 `npm test`、直调内部 API、假设备、headless 断言一律只作为**开发自测/回归信号**，**不得作为验收依据**，也不得据此宣称某阶段"通过"。
+- 任何功能（媒体画面、协作信令、文件落地、权限流程、聊天与关系等）的最终判定，必须来自部署环境 `https://example.com:2006` 上的真实浏览器点击，并留存像素/落地/端到端证据。
+- 每条阶段验收结论必须注明证据来源：**本地自测** 或 **部署真机**；只有后者可判定"完成"。
+- 部署流程与真机专项见 9.4、8.4；验收动作清单固化在 `AGENTS.md`「测试」章节。
 
 ### 8.1 分层
 - **单元测试**：signaling 状态机、配置解析、DB 迁移、auth 逻辑（node:test）。
@@ -307,12 +379,15 @@ SFU_RTC_MIN_PORT=40000
 SFU_RTC_MAX_PORT=40015
 STUN_URL=stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
 # P2 新增
-SMTP_HOST=          SMTP_PORT=          SMTP_SECURE=
-SMTP_USER=          SMTP_PASS=          SMTP_FROM=
+SMTP_HOST=smtp.exmail.qq.com   SMTP_PORT=465   SMTP_SECURE=true
+SMTP_USER=no-reply@example.com   SMTP_PASS=   # 授权码仅服务器 .env 填，勿入库
+SMTP_FROM=no-reply@example.com
 SEED_PHONE=13800000000   SEED_EMAIL=admin@example.com
-SEED_NAME=管理员          SEED_PASSWORD=   # 生成强密码填此处
+SEED_NAME=管理员          SEED_PASSWORD=   # 生成强密码由脚本生成并仅显示一次
 SESSION_SECRET=     # 随机 32 字节
 DATA_DIR=/data
+DEMO_SHOW_CODE=false  # 生产必须 false；开发自测可 true（页面显示验证码）
+# 生成强密码工具内置（crypto.randomInt，每类字符至少一个），不依赖 Math.random
 ```
 
 ### 9.4 部署流程
@@ -330,9 +405,9 @@ DATA_DIR=/data
 | **P0** | 真实 UI 测试体系 + 文件传输交互修复 + 公网 UDP 配置 + SFU 协作信令修复 + 共享屏幕端到端 + 通话/会议 tab 布局 + AGENTS.md | 公网 SFU 视频非黑屏（ICE+像素证据）；SFU 下白板/文件/共享真实点击链路通过；两种模式 tab 切换不中断 | ✅ 已完成（提交 `9a688df`，49/49 测试） |
 | **P1** | 基础工程：`config.js`/`db.js` 模块化 + SQLite 迁移 + `.env.example` | 单测通过、种子账号可建 | 待确认后开始 |
 | **P2** | 权限系统：注册/登录/邮箱验证码/token + 前端登录页 | 真实邮件流程端到端通过、未登录被拦截 | 待确认后开始 |
-| **P3** | 聊天系统：群聊窗口 + 文字/表情/图片 + 文件整合 + 历史持久化 | 多人实时 + 刷新历史端到端通过 | 待确认后开始 |
-| **P4** | 前端 `app.js` 模块化重构 + 白板 UX + AGENTS.md 复核 | 全量测试无回归 | 待确认后开始 |
-| **P5** | 部署服务器 + 公网真机验证 + 打 tag v3.0.0 | 部署地址真人验证全绿 | 待确认后开始 |
+| **P3** | 聊天与关系：群聊窗口 + 文字/表情/图片/文件整合 + 历史持久化；**一对一私聊 + 通讯录 + 加好友** | 多人/私聊实时 + 好友全流程 + 刷新历史端到端通过 | 待确认后开始 |
+| **P4** | 前端 `app.js` 模块化重构 + 白板 UX + AGENTS.md 复核 + **共享屏幕协商修复（Mesh 调优）** | 全量测试无回归；不开视频入会共享对端可见 | 待确认后开始 |
+| **P5** | 部署服务器 + 公网真机验证 + **coturn 部署（Mesh 调优）** + 打 tag v3.1.0 | 部署地址真人验证全绿；Mesh 有 TURN 兜底 | 待确认后开始 |
 
 > 每个阶段开始前向用户呈现该阶段实施计划；每个任务派全新上下文子代理，两段式评审（规格符合度 + 代码质量）。
 
@@ -350,16 +425,24 @@ DATA_DIR=/data
 
 ---
 
-## 12. 待确认清单（请逐项确认或指出调整）
+## 12. 决策确认记录（2026-11-19 ✅ 已确认）
 
-1. **整体架构**：后端分层 + 前端模块化 + 门面兼容 + 配置外置，是否同意？
-2. **权限流程**：预置账号（手机 `13800000000` / 邮箱 `admin@example.com`）；姓名默认"管理员"是否可？密码由系统生成强密码并告知一次是否同意？
-3. **SMTP**：确认由你在服务器 `.env` 填授权码（我不接触明文）；邮箱服务商是？（QQ/163/企业邮箱，决定模板默认值）
-4. **聊天范围**：会议内群聊 + 文字/表情/图片/文件整合 + SQLite 历史持久化，是否同意？是否需要一对一私聊（当前设计**不含**，属后续）？
-5. **公网策略**：公网主用 SFU（视频/协作均已真机验证）、Mesh 因无 TURN 仅局域网演示 —— 该判断基于实测证据，是否认可？
-6. **阶段顺序**：P1 基础工程 → P2 权限 → P3 聊天 → P4 前端重构 → P5 部署，是否同意？
-7. **演示模式开关**：开发/自测期是否需要"页面显示验证码"的开关（便于无 SMTP 时验证流程）？
+| # | 议题 | 确认结果 | 对设计的影响 |
+|---|---|---|---|
+| 1 | 整体架构 | ✅ 后端分层 + 前端模块化 + 门面兼容 + 配置外置 | 按第 3 节执行，`window.__voiceClient` 门面不变 |
+| 2 | 权限流程 | ✅ 预置账号 `13800000000` / `admin@example.com`；姓名"管理员"；系统生成强密码仅告知一次 | 种子账号 `SEED_*`；强密码工具内置；bcrypt 入库 |
+| 3 | SMTP | ✅ 服务商 **QQ 邮箱**；授权码由用户在服务器 `.env` 填写，AI 不接触明文 | 模板默认 `SMTP_HOST=smtp.qq.com` / `PORT=465` / `SECURE=true` |
+| 4 | 聊天范围 | ✅ 会议群聊 + 文字/表情/图片/文件 + SQLite；**另含一对一私聊 + 通讯录 + 加好友** | 相对 v3.0 范围扩大，新增 4.2b 节、5.x 协议、第 6 节数据表、P3 路线 |
+| 5 | 公网策略 | ✅ 认可 SFU 主用；Mesh 需"尽量调好"（同 WiFi 视频/共享黑屏） | 2.4 节新增 Mesh 调优专项，纳入 P4（共享协商）+ P5（coturn） |
+| 6 | 阶段顺序 | ✅ P1 基础 → P2 权限 → P3 聊天 → P4 前端重构 → P5 部署 | 路线表不变，P3 扩容见第 10 节 |
+| 7 | 演示模式开关 | ✅ 显示（页面显示验证码，便于无 SMTP 自测） | `DEMO_SHOW_CODE` 开关 + `/api/config` 下发；生产强制 false |
+| 8 | 验收准则（2026-11-19 追加） | ✅ 测试以部署到服务器上、通过浏览器真实测试的结果为准 | 写入 8.0 + AGENTS.md「测试」；本地测试仅自测，阶段通过须真机证据 |
+| 9 | 注册开放范围（二次确认） | ✅ 开放邮箱验证码自助注册 | 注册页 + 邮箱验证流程纳入 P2 |
+| 10 | 登录方式（二次确认） | ✅ 手机号与邮箱均可作账号，支持密码登录；首次注册走邮箱验证 | 登录接受 `account`（手机或邮箱）+ 密码；验证码用于注册 |
+| 11 | 部署节奏（二次确认） | ✅ 每阶段 push → 服务器重建 → 浏览器真机验证 | P2/P3/P4 各自单独部署验收，符合准则 8.0 |
+| 12 | 好友机制（二次确认） | ✅ 申请-同意制 | search → request → accept → 通讯录可见 → 才可私聊（4.2b 原即此方案） |
+| — | SMTP 归属（环境探测确认） | example.com MX → 腾讯企业邮 `smtp.exmail.qq.com:465`（非个人 QQ） | 4.1 与 9.3 模板默认值已更正 |
 
-> **本轮范围声明**：按用户要求，当前只进行 P0（含本次真机问题修复 + tab 布局 + 文档完善）。P1-P5 严格冻结，须用户明确确认后才启动，不在本轮实施。
+> **范围声明**：本轮（2026-11-19）代码改动仅限 **P0**（已完成并验证：公网 UDP / 协作信令 / 共享 / tab 布局 / 测试体系）。设计文档已按上述 7 项决策更新至 v3.1。**P1-P5 仍冻结**，须在每阶段开始前单独写实施计划并经确认后开工。
 
-> 请回复"确认"或列出需调整项。确认后我按阶段逐个写实施计划并开工。
+> 下一步：用户放行 P1 后，先产出 P1 实施计划（config.js / db.js 模块化 + SQLite 迁移 + `.env.example` + 种子账号），再进入编码。

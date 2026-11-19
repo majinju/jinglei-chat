@@ -320,3 +320,51 @@ body {
   .main-tab { flex: 1; padding: 11px 6px; font-size: 14px; }
   .main-tab.active::after { left: 12px; right: 12px; }
 }
+
+/* ===== P2 认证页（登录/注册） ===== */
+.topbar-right { display: flex; align-items: center; gap: 12px; }
+.auth-user { font-size: 13px; color: var(--muted); font-weight: 600; }
+.btn-sm { padding: 6px 12px; font-size: 12px; }
+
+.auth-page {
+  min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(900px 500px at 20% 0%, #e4ebff 0%, transparent 60%),
+              radial-gradient(800px 400px at 100% 100%, #e9f7f2 0%, transparent 55%), var(--bg);
+}
+.auth-card {
+  width: 100%; max-width: 420px; background: var(--card); border-radius: 20px;
+  box-shadow: var(--shadow); padding: 32px 30px; border: 1px solid var(--line);
+}
+.auth-head { text-align: center; margin-bottom: 22px; }
+.auth-logo {
+  width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 16px;
+  background: linear-gradient(135deg, #5b7cff, #7d5cf6); color: #fff;
+  display: grid; place-items: center; font-size: 28px; font-weight: 800;
+}
+.auth-head h2 { margin: 0 0 4px; font-size: 22px; }
+.auth-sub { margin: 0; color: var(--muted); font-size: 13px; }
+.auth-tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+.auth-tab {
+  flex: 1; padding: 10px; border: none; border-radius: 10px; cursor: pointer;
+  background: #f0f3fb; color: var(--muted); font-size: 14px; font-weight: 600;
+}
+.auth-tab.active { background: var(--primary); color: #fff; }
+.auth-form label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.auth-form input {
+  display: block; width: 100%; margin-top: 6px; padding: 11px 12px;
+  border: 1px solid var(--line); border-radius: 10px; font-size: 14px; color: var(--text);
+  background: #fff; outline: none;
+}
+.auth-form input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,110,247,.12); }
+.auth-code-row { display: flex; gap: 8px; align-items: flex-end; }
+.auth-code-row label { flex: 1; }
+.auth-send { white-space: nowrap; margin-bottom: 14px; }
+.auth-devcode {
+  background: #fff5e3; color: #a46a00; padding: 8px 12px; border-radius: 8px;
+  font-size: 13px; margin-bottom: 12px; font-weight: 600;
+}
+.auth-error {
+  background: #fdeaea; color: #c53d3c; padding: 9px 12px; border-radius: 8px;
+  font-size: 13px; margin-bottom: 12px;
+}
+.auth-submit { width: 100%; padding: 12px; font-size: 15px; }

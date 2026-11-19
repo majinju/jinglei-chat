@@ -2005,6 +2005,33 @@ class VoiceClient {
   }
 }
 
-const client = new VoiceClient();
-// 供自动化测试读取内部状态
-window.__voiceClient = client;
+/**
+ * P2 启动门禁：先做鉴权检查，未登录则显示认证页、不初始化主程序。
+ * 门面 window.__voiceClient 在放行后始终挂载，保持现有测试/调试接口不变。
+ */
+(async function bootstrapApp() {
+  const auth = window.webthAuth;
+  let allowed = true;
+  let user = null;
+  if (auth && typeof auth.bootstrap === 'function') {
+    const result = await auth.bootstrap();
+    allowed = result.allowed;
+    user = result.user;
+  }
+  if (!allowed) return; // 未登录：auth-ui 已显示登录页
+
+  // 显示当前用户与登出入口
+  if (user) {
+    const info = document.getElementById('authUserInfo');
+    const logoutBtn = document.getElementById('logoutBtn');
+    if (info) { info.textContent = user.name || user.phone || user.email || '用户'; info.classList.remove('hidden'); }
+    if (logoutBtn && auth) {
+      logoutBtn.classList.remove('hidden');
+      logoutBtn.addEventListener('click', () => auth.logout());
+    }
+  }
+
+  const client = new VoiceClient();
+  // 供自动化测试读取内部状态
+  window.__voiceClient = client;
+})();
