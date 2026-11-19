@@ -194,7 +194,7 @@ class SfuClientSession {
 
   /** P7：默认无视频轨，首次开启时按需采集并发布 camera producer */
   async toggleCamera() {
-    if (!this.localStream) return false;
+    if (!this.localStream) return null;
     let track = this.localStream.getVideoTracks()[0];
     if (!track) {
       try {
@@ -202,7 +202,7 @@ class SfuClientSession {
           video: { width: { ideal: 1280 }, height: { ideal: 720 } },
         });
         track = stream.getVideoTracks()[0];
-        if (!track) return false;
+        if (!track) return null;
         this.localStream.addTrack(track);
         this.videoEnabled = true;
         if (this.sendTransport && !this.producers.has('camera')) {
@@ -212,7 +212,7 @@ class SfuClientSession {
         return true;
       } catch (err) {
         this.onEvent({ kind: 'error', message: `摄像头开启失败：${err.message}` });
-        return false;
+        return null;
       }
     }
     const next = !track.enabled;
@@ -223,7 +223,7 @@ class SfuClientSession {
 
   toggleMic() {
     const track = this.localStream?.getAudioTracks()[0];
-    if (!track) return false;
+    if (!track) return null;
     const next = !track.enabled;
     track.enabled = next;
     return next;

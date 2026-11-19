@@ -95,7 +95,7 @@ class MeetingSession {
    * 复用预建的 video transceiver（replaceTrack + 必要时重协商），避免移动端冻结画面。
    */
   async toggleCamera() {
-    if (!this.localStream) return false;
+    if (!this.localStream) return null;
     let track = this.localStream.getVideoTracks()[0];
     if (!track) {
       try {
@@ -103,7 +103,7 @@ class MeetingSession {
           video: { width: { ideal: 1280 }, height: { ideal: 720 } },
         });
         track = stream.getVideoTracks()[0];
-        if (!track) return false;
+        if (!track) return null;
         this.localStream.addTrack(track);
         this.videoEnabled = true;
         for (const connection of this.connections.values()) {
@@ -131,7 +131,7 @@ class MeetingSession {
         return true;
       } catch (err) {
         this.onEvent({ kind: 'error', message: `摄像头开启失败：${err.message}` });
-        return false;
+        return null;
       }
     }
     const next = !track.enabled;
@@ -140,11 +140,11 @@ class MeetingSession {
     return next;
   }
 
-  /** 本地麦克风开关 */
+  /** 本地麦克风开关；无音轨/失败返回 null，成功返回切换后的 enabled 状态 */
   toggleMic() {
-    if (!this.localStream) return false;
+    if (!this.localStream) return null;
     const tracks = this.localStream.getAudioTracks();
-    if (!tracks.length) return false;
+    if (!tracks.length) return null;
     const next = !tracks[0].enabled;
     for (const track of tracks) track.enabled = next;
     return next;

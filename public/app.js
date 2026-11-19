@@ -217,7 +217,7 @@ class VoiceClient {
     // Electron 桌面壳的悬浮窗按钮回调
     if (window.desktopFloat?.onControl) {
       window.desktopFloat.onControl((action) => {
-        if (action === 'float-mic') this.meeting?.toggleMic();
+        if (action === 'float-mic') { this.meeting?.toggleMic(); this._renderMeeting(); }
         else if (action === 'float-cam') { this.meeting?.toggleCamera()?.then(() => this._renderMeeting()); }
         else if (action === 'float-leave') this._leaveMeeting();
       });
@@ -1664,11 +1664,14 @@ class VoiceClient {
           </div>`;
         pip.document.getElementById('pMic').onclick = () => {
           const on = this.meeting?.toggleMic();
-          if (on !== false) pip.document.getElementById('pMic').textContent = on ? '静音' : '取消静音';
+          if (on !== null && on !== undefined) {
+            pip.document.getElementById('pMic').textContent = on ? '静音' : '取消静音';
+            this._renderMeeting();
+          }
         };
         pip.document.getElementById('pCam').onclick = async () => {
           const on = await this.meeting?.toggleCamera();
-          if (on !== false) {
+          if (on !== null && on !== undefined) {
             pip.document.getElementById('pCam').textContent = on ? '关摄像头' : '开摄像头';
             this._renderMeeting();
           }
@@ -1716,10 +1719,11 @@ class VoiceClient {
     this._setToolText(this.dom.pipBtn, '关闭悬浮窗');
   }
 
-  /** 工具按钮文案：按钮内含图标 + 文本 span，仅更新文本节点 */
+  /** 工具按钮文案：按钮内含图标 + 文本 span，仅更新最后一个文本 span，避免覆盖图标节点 */
   _setToolText(btn, text) {
     if (!btn) return;
-    const span = btn.querySelector('span');
+    const spans = btn.querySelectorAll('span');
+    const span = spans[spans.length - 1];
     if (span) span.textContent = text;
     else btn.textContent = text;
   }
@@ -2191,11 +2195,12 @@ class VoiceClient {
     this.dom.meetLeaveBtn2.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetMicBtn.addEventListener('click', () => {
       const enabled = this.meeting?.toggleMic();
-      if (enabled !== false) this._renderMeeting();
+      // false 表示已切到静音/关摄像头，同样要刷新图标；null 才表示无轨可切
+      if (enabled !== null && enabled !== undefined) this._renderMeeting();
     });
     this.dom.meetCamBtn.addEventListener('click', async () => {
       const enabled = await this.meeting?.toggleCamera();
-      if (enabled !== false) this._renderMeeting();
+      if (enabled !== null && enabled !== undefined) this._renderMeeting();
     });
     // 全屏切布局（需求 7）
     this.dom.meetFullBtn?.addEventListener('click', () => this._toggleFullscreen());
