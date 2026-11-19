@@ -65,7 +65,7 @@
   - ICE 候选：`local 192.168.1.21 → remote 198.51.100.10:40000/40003/40007/40015/udp`，状态 `succeeded`；
   - 收发字节：`tx ≈ 300KB / rx ≈ 300KB`；`producers=2, consumers=2`；
   - 结论：公网 SFU 视频链路已打通。
-- **Mesh 说明**：Mesh 是浏览器间 P2P，跨公网仍需 TURN 打洞。本期公网主用 **SFU 模式**，Mesh 保留给局域网演示（或后续补 TURN）。
+- **Mesh 说明（2026-11-19 更新）**：Mesh 是浏览器间 P2P；用户真机反馈 **Mesh 模式 PC↔手机跨网视频已正常可见**（打洞成功），TURN（40016）已部署为兜底。公网会议仍推荐 SFU（多人规模稳定）。
 
 ### 2.2 文件传输失效 —— ✅ P0 已修复（两轮）
 - **根因一（交互层）**：选文件立即发 `ft-offer`，但发送要等接收方回 `ft-accept` 才开始；"接收"按钮藏在默认 `hidden` 的 `filePanel` 里，对端看不到 → 进度永远 0。
@@ -95,8 +95,8 @@
   1. 入会未开视频时预建 video transceiver，共享用 `replaceTrack` 避免 `addTrack` 触发 `onnegotiationneeded` 被 impolite 方忽略；
   2. 关键补充：预建 transceiver 可能 `mid=null` 从未进入 SDP（或协商成 `recvonly`），此时共享方 `replaceTrack` 后媒体无处可发——共享时若链路 stable 则主动发一次 offer，把 video m-line 以可发送方向谈进 SDP（对端此时 stable，不触发 glare）。
   - 部署真机证据：`test/p4-mesh-share-verify.js` 连跑 3/3 全过，B 端共享画面 640px 宽、RGB 跨帧变化，截图 `test/test-artifacts/p4-mesh-share.png` 为真实彩色画面。
-- **部署侧（P5，部分完成）**：coturn 容器已部署（UDP 3478，relay 40100-40120），`TURN_URL/TURN_USERNAME/TURN_CREDENTIAL` 已写入服务器 `.env`；浏览器 welcome 中 ICE 已确认包含 `turn:example.com:3478`；`turnutils_uclient` 自测 allocate 成功并拿到 relay 地址。**待外部配合**：frp 在另一台服务器，需追加 UDP 3478 + 40100-40120 映射到本机；之后 coturn `external-ip` 需改为 `198.51.100.10/192.0.2.10`。
-- **现场验收**：同非访客 WiFi 下 PC↔手机 Mesh 视频可见；关闭 AP 隔离；跨网 Mesh 待 frp 映射完成后验证 `relay` 候选。
+- **部署侧（P5+ 本轮收口，已完成）**：coturn 已并入 `docker-compose.yml`（`webth-coturn`），端口规划按用户 frp 实际映射调整为——**监听端口 40016**（替代原 3478，公网未映射）、**中继端口段 40017-40030**（替代原 40100-40120），与 mediasoup 的 40000-40015 无重叠；凭据经 `.env` 注入（`TURN_USERNAME/TURN_CREDENTIAL`），`external-ip=example.com`；防火墙已放行 UDP 40016-40030。**公网 allocate 实测通过**：`iceTransportPolicy:'relay'` 下客户端经 `turn:example.com:40016` 拿到 `198.51.100.10:40030 typ relay` 候选；浏览器 welcome 的 `iceServers` 已含自建 STUN/TURN。
+- **现场验收（用户已确认）**：Mesh 模式 PC↔手机视频跨网正常可见（打洞成功）；TURN 作为兜底就绪。
 
 ### 2.5 测试假绿 —— ✅ 已修正方法论
 - 旧测试假绿有三层：① 假设备 + 直调内部 API + 只查状态字段；② headless 下 `videoWidth>0` ≠ 屏幕有画面；③ **全部测试用 mesh 模式**，掩盖了 SFU 模式协作信令丢失。
@@ -199,7 +199,7 @@ public/
 
 **通讯录**：
 - 展示好友列表 + 在线状态（复用三态：在线/休眠/离线）；
-- 每项支持「私聊」与「呼叫」（呼叫沿用终端编号）；
+- 每项支持「私聊」与「呼叫」（呼叫按**账号 userId** 解析好友在线终端 `call-friend` 信令，无需手输终端编号）；
 - 分组（可选，P3 内若时间允许）。
 
 **验收**：加好友全流程（搜索→申请→同意→通讯录可见）；互为好友后可私聊；未加好友发私聊被拒；离线消息上线后补推；刷新后历史仍在。
@@ -353,10 +353,12 @@ node test/public-p0-verify.js   # 公网 P0 综合（tab/视频/白板/文件/�
 | `test/p2-deployed-verify.js`（P2 权限） | ✅ 7/7 | 未登录拦截、登录、刷新保持、用户显示、登出、错误密码拒绝；另完成真实企业邮验证码注册闭环 |
 | `test/p3-deployed-verify.js`（P3/P4） | ✅ 6/6 | 登录、SFU 入会、群聊回显、刷新历史保留、通讯录、白板重做按钮 |
 | `test/p4-mesh-share-verify.js`（P4 Mesh 专项） | ✅ 4/4（连跑 3 次） | 不开视频入会；Mesh 对端出现；共享对端 640px 画面、RGB 跨帧变化；截图 `p4-mesh-share.png` |
-| TURN 注入专项 | ✅ PASS | 浏览器 welcome 后 `iceServers` 含 `turn:example.com:3478` 与凭据 |
-| `npm test`（本地，仅开发自测） | 93 项 / 73 通过 / 0 失败 / 20 跳过 | 不作为阶段通过依据 |
+| TURN 注入专项 | ✅ PASS | 浏览器 welcome 后 `iceServers` 含自建 STUN/TURN（`turn:example.com:40016`）与凭据 |
+| TURN allocate 公网专项 | ✅ PASS | `iceTransportPolicy:'relay'` 下经 `turn:example.com:40016` 拿到 `198.51.100.10:40030 typ relay` |
+| `test/p3plus-account-verify.js`（账号体系公网专项） | ✅ 4/4 | 登录；账号卡显示「姓名（账号）」；成员 tile 显示账号姓名（昵称默认生效）；忘记密码入口 + 未注册邮箱报错 |
+| `npm test`（本地，仅开发自测） | 97 项全过 | 不作为阶段通过依据 |
 
-**未完成（非代码）**：frp UDP 3478 + 40100-40120 映射（外部依赖）；真人双设备确认。
+**本轮遗留（非代码）**：无。frp UDP 40000-40030 同端口映射已由用户完成；真人双设备确认 Mesh 视频已由用户反馈可用。
 
 ---
 
@@ -365,8 +367,9 @@ node test/public-p0-verify.js   # 公网 P0 综合（tab/视频/白板/文件/�
 ### 9.1 网络链路（关键）
 - 信令：`公网:2006 → frp → nginx http 反代 → webth:3000`（TCP，WebSocket 可用）。
 - 媒体：`公网 UDP 40000-40015 → frp UDP 同端口映射 → nginx stream 同端口透传 → webth:40000-40015`（SFU 动态端口，整段同端口）。
-- SFU 公告 IP：`example.com`（ICE 候选指向公网域名，由 frp 转发）。
-- 防火墙：放行 TCP 2006、UDP 40000-40015。
+- TURN（Mesh 跨网兜底）：`公网 UDP 40016 → frp 同端口 → webth-coturn:40016`；中继分配 `40017-40030`（同端口直达容器）。用户 frp 已映射整段 `UDP 40000-40030`（同端口）。
+- SFU 公告 IP：`example.com`；coturn `external-ip=example.com`。
+- 防火墙：放行 TCP 2006、UDP 40000-40030。
 
 ### 9.2 Docker 多阶段构建
 - **builder**：`node:20-bookworm-slim` + `python3 python3-pip make g++`，源码编译 mediasoup worker（预编译二进制不兼容当前环境）；
@@ -381,7 +384,9 @@ ENABLE_SFU=1
 SFU_ANNOUNCED_IP=example.com
 SFU_RTC_MIN_PORT=40000
 SFU_RTC_MAX_PORT=40015
-STUN_URL=stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
+STUN_URL=stun:example.com:40016,stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
+# P5+ TURN（coturn 监听 40016 / 中继 40017-40030）
+TURN_URL=turn:example.com:40016?transport=udp   TURN_USERNAME=   TURN_CREDENTIAL=   TURN_EXTERNAL_IP=example.com
 # P2 新增
 SMTP_HOST=smtp.exmail.qq.com   SMTP_PORT=465   SMTP_SECURE=true
 SMTP_USER=no-reply@example.com   SMTP_PASS=   # 授权码仅服务器 .env 填，勿入库
@@ -391,6 +396,7 @@ SEED_NAME=管理员          SEED_PASSWORD=   # 生成强密码由脚本生成�
 SESSION_SECRET=     # 随机 32 字节
 DATA_DIR=/data
 DEMO_SHOW_CODE=false  # 生产必须 false；开发自测可 true（页面显示验证码）
+CODE_INTERVAL_MS=     # 验证码限频窗口（毫秒，默认 60000）
 # 生成强密码工具内置（crypto.randomInt，每类字符至少一个），不依赖 Math.random
 ```
 
@@ -447,6 +453,14 @@ DEMO_SHOW_CODE=false  # 生产必须 false；开发自测可 true（页面显示
 | 12 | 好友机制（二次确认） | ✅ 申请-同意制 | search → request → accept → 通讯录可见 → 才可私聊（4.2b 原即此方案） |
 | — | SMTP 归属（环境探测确认） | example.com MX → 腾讯企业邮 `smtp.exmail.qq.com:465`（非个人 QQ） | 4.1 与 9.3 模板默认值已更正 |
 
-> **范围声明（更新于 2026-11-19 P5 收尾）**：P0-P5 代码与部署均已实施，设计文档 v3.1 覆盖全部阶段。所有阶段结论均注明证据来源；判定"完成"依据准则 8.0（部署真机浏览器测试）。唯一未闭环项是需要用户/运维在 frpc 服务器追加 UDP 映射，以及真人双设备现场确认——这两项不属于 AI 可独立完成的代码工作。
+> **范围声明（更新于 2026-11-19 P5+ 本轮）**：P0-P5 代码与部署均已实施并闭环。用户已完成 frpc UDP 40000-40030 同端口映射；coturn 已按新端口规划（40016 / 40017-40030）收口并公网实测 allocate 通过；Mesh 跨网视频用户真机确认可用。
 
-> 下一步（用户/运维配合）：① frpc 追加 UDP 3478 与 40100-40120 → 192.0.2.10 映射；② 完成后将 coturn `external-ip` 改为 `198.51.100.10/192.0.2.10` 并重启容器；③ 关闭路由器 AP 隔离，用 PC + 手机在非访客 WiFi 下人工确认 Mesh 视频/共享与 TURN relay 候选。
+### 9.4 本轮增量（P5+，2026-11-19 下午）
+1. **文档统一**：`DESIGN.md` 与 `PLAN-P0~P5.md` 全部移入 `docs/`，README/AGENTS 引用同步更新。
+2. **账号体系接入**（用户决策：编号弱化、昵称保留默认账号名）：
+   - 编号卡改为「当前账号」卡：主显 `姓名（账号）`，终端编号降为辅助行（信令寻址仍用编号，兼容未登录/跨账号呼叫与既有测试）；
+   - 会议昵称不填默认取登录账号姓名（`authUser.name`），成员 tile 显示姓名；
+   - 通讯录好友行新增「呼叫」按钮：`call-friend {userId}` 信令按账号解析好友在线终端，复用标准 1:1 呼叫流程；来电方显示好友姓名（`incoming.fromUserId`）。
+3. **TURN 端口迁移**：旧独立容器（3478 / 40100-40120，公网未映射）下线；coturn 并入 compose——监听 **40016**、中继 **40017-40030**、`external-ip=example.com`、凭据走 `.env`；公网 relay allocate 实测通过（`198.51.100.10:40030 typ relay`）。
+4. **忘记密码**：`POST /api/auth/forgot`（校验已注册 + 复用验证码通道）→ `POST /api/auth/reset`（验证码 + bcrypt 更新 + 吊销全部会话）；登录页「忘记密码？」入口全流程真实 UI 测试通过（演示模式 devCode）。生产 SMTP 已配置，用户可用 `admin@example.com` 自助找回管理员密码。
+5. **验证码限频可配置**：`CODE_INTERVAL_MS`（默认 60000），测试环境调小以保证流程确定性。
