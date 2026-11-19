@@ -110,6 +110,18 @@ class VoiceClient {
       boardBtn: document.getElementById('boardBtn'),
       fileBtn: document.getElementById('fileBtn'),
       pipBtn: document.getElementById('pipBtn'),
+      boardPanel: document.getElementById('boardPanel'),
+      boardCanvas: document.getElementById('boardCanvas'),
+      boardColor: document.getElementById('boardColor'),
+      boardWidth: document.getElementById('boardWidth'),
+      boardUndo: document.getElementById('boardUndo'),
+      boardClear: document.getElementById('boardClear'),
+      boardClose: document.getElementById('boardClose'),
+      filePanel: document.getElementById('filePanel'),
+      fileInput: document.getElementById('fileInput'),
+      filePick: document.getElementById('filePick'),
+      fileTarget: document.getElementById('fileTarget'),
+      fileList: document.getElementById('fileList'),
     };
 
     this.ws = null;
@@ -178,6 +190,15 @@ class VoiceClient {
       this.dom.recordDefault.checked = localStorage.getItem('voice-call-record-default') === '1';
     } catch {
       // localStorage 不可用（隐私模式等）时使用界面默认值
+    }
+
+    // Electron 桌面壳的悬浮窗按钮回调
+    if (window.desktopFloat?.onControl) {
+      window.desktopFloat.onControl((action) => {
+        if (action === 'float-mic') this.meeting?.toggleMic();
+        else if (action === 'float-cam') this.meeting?.toggleCamera();
+        else if (action === 'float-leave') this._leaveMeeting();
+      });
     }
 
     this._bindUI();
@@ -1185,6 +1206,12 @@ class VoiceClient {
     // 必须先标记激活：SFU 的 join() 内部要等待 sfu-join 应答，
     // 若此时 meetingActive 仍为 false，应答会被 VoiceClient 当普通消息丢弃
     this.meetingActive = true;
+    this.files = new FileTransfer({
+      send: (payload) => this.send(payload),
+      selfId: this.id,
+      onChange: () => this._renderFiles(),
+      onEvent: (e) => this._onFileEvent(e),
+    });
     const ok = await meeting.join(roomId, { mode, video, name });
     if (!ok) {
       this.meetingActive = false;
@@ -1203,6 +1230,28 @@ class VoiceClient {
 
   _leaveMeeting() {
     if (!this.meetingActive) return;
+    this.sharing = false;
+    this.dom.shareBtn.textContent = '共享屏幕';
+    this.dom.meetStage.classList.remove('sharing');
+    this.board?.close();
+    this.board = null;
+    this.dom.boardPanel.classList.add('hidden');
+    this.dom.boardBtn.textContent = '白板';
+    this.files = null;
+    this.dom.filePanel.classList.add('hidden');
+    this.dom.fileBtn.textContent = '传文件';
+    if (this._desktopPipOpen) {
+      window.desktopFloat?.close();
+      this._desktopPipOpen = false;
+    }
+    if (this.pipWindow) {
+      try { this.pipWindow.close(); } catch { /* 忽略 */ }
+      this.pipWindow = null;
+    }
+    clearInterval(this._pipStreamUpdater);
+    const inPagePip = document.getElementById('inPagePip');
+    if (inPagePip) inPagePip.classList.add('hidden');
+    this.dom.pipBtn.textContent = '悬浮窗';
     this.meeting?.leave();
     this.meetingActive = false;
     this.dom.meetJoinBtn.disabled = false;
@@ -1226,7 +1275,214 @@ class VoiceClient {
         this.showToast(`会议已切换到 ${event.mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh'} 模式`, 4000);
         break;
       case 'peer-failed': this.showToast(`与 ${event.id} 的连接失败，可尝试切换会议模式`, 5000); break;
+      case 'signal': {
+        const data = event.data;
+        if (typeof data?.kind === 'string' && data.kind.startsWith('wb-') && this.board) {
+          this.board.onMessage(event.from, data);
+        } else if (typeof data?.kind === 'string' && data.kind.startsWith('ft-') && this.files) {
+          this.files.onMessage(event.from, data);
+        }
+        break;
+      }
       default: break;
+    }
+  }
+
+  /** 从当前会议画面抓一帧，供 Electron 悬浮窗展示 */
+  _captureMeetingFrame() {
+    const pick = () => {
+      const remoteTiles = [...this.dom.meetGrid.querySelectorAll('.meet-tile:not(.tile-local) video')];
+      for (const video of remoteTiles) if (video.videoWidth > 0) return video;
+      const share = this.dom.meetGrid.querySelector('#meetShareVideo');
+      if (share && share.videoWidth > 0) return share;
+      const local = this.dom.meetGrid.querySelector('#meetLocalVideo');
+      return local && local.videoWidth > 0 ? local : null;
+    };
+    const video = pick();
+    if (!video) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 360;
+      canvas.height = 203;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.7);
+    } catch {
+      return null;
+    }
+  }
+
+  /** 悬浮窗：Chrome/Edge 用 Document PiP 弹系统级置顶小窗，其余降级为页面内固定小窗 */
+  async _togglePip() {
+    if (!this.meetingActive) return;
+    // Electron 桌面壳：启用真·系统级置顶窗口，画面用首帧快照通过 IPC 传入
+    if (window.desktopFloat) {
+      if (this._desktopPipOpen) {
+        window.desktopFloat.close();
+        this._desktopPipOpen = false;
+        this.dom.pipBtn.textContent = '悬浮窗';
+      } else {
+        const frame = this._captureMeetingFrame();
+        window.desktopFloat.open(frame, { roomId: this.meeting.roomId, id: this.id });
+        this._desktopPipOpen = true;
+        this.dom.pipBtn.textContent = '关闭悬浮窗';
+        // 每秒刷新画面快照
+        this._pipStreamUpdater = setInterval(() => {
+          window.desktopFloat.open(this._captureMeetingFrame(), { roomId: this.meeting.roomId });
+        }, 1000);
+      }
+      return;
+    }
+    if (this.pipWindow) {
+      try { await this.pipWindow.close(); } catch { /* 忽略 */ }
+      this.pipWindow = null;
+      clearInterval(this._pipStreamUpdater);
+      this.dom.pipBtn.textContent = '悬浮窗';
+      return;
+    }
+    const existingPip = document.getElementById('inPagePip');
+    if (existingPip && !existingPip.classList.contains('hidden')) {
+      existingPip.classList.add('hidden');
+      existingPip.querySelector('video').srcObject = null;
+      this.dom.pipBtn.textContent = '悬浮窗';
+      return;
+    }
+    // 优先使用 Document Picture-in-Picture（真正的系统级置顶）
+    if (documentPictureInPicture && typeof documentPictureInPicture.requestWindow === 'function') {
+      try {
+        const pip = await documentPictureInPicture.requestWindow({ width: 360, height: 260 });
+        this.pipWindow = pip;
+        pip.document.body.innerHTML = `
+          <style>
+            body { margin: 0; background: #10131c; color: #fff; font-family: system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+            .pip-video { flex: 1; width: 100%; object-fit: cover; background: #000; }
+            .pip-bar { display: flex; gap: 6px; padding: 8px; justify-content: center; }
+            .pip-bar button { flex: 1; padding: 7px 4px; border: 0; border-radius: 7px; font-size: 12px; cursor: pointer; background: #313a52; color: #fff; }
+            .pip-bar button.danger { background: #dc2626; }
+          </style>
+          <video class="pip-video" autoplay playsinline></video>
+          <div class="pip-bar">
+            <button id="pMic">静音</button><button id="pCam">关摄像头</button><button id="pLeave" class="danger">离开</button>
+          </div>`;
+        pip.document.getElementById('pMic').onclick = () => {
+          const on = this.meeting?.toggleMic();
+          if (on !== false) pip.document.getElementById('pMic').textContent = on ? '静音' : '取消静音';
+        };
+        pip.document.getElementById('pCam').onclick = () => {
+          const on = this.meeting?.toggleCamera();
+          if (on !== false) pip.document.getElementById('pCam').textContent = on ? '关摄像头' : '开摄像头';
+        };
+        pip.document.getElementById('pLeave').onclick = () => {
+          this._leaveMeeting();
+          pip.close();
+        };
+        // 把当前第一个远端视频流放进小窗（画面跟随主演讲者）
+        const updatePipStream = () => {
+          const video = pip.document.querySelector('.pip-video');
+          if (!video) return;
+          const streams = this.meeting?.remoteStreams() ?? [];
+          const withVideo = streams.find((s) => s.hasVideo) ?? streams[0];
+          const stream = withVideo?.stream ?? this.meeting?.screenStream ?? this.meeting?.localStream;
+          if (stream && video.srcObject !== stream) video.srcObject = stream;
+        };
+        updatePipStream();
+        this._pipStreamUpdater = setInterval(updatePipStream, 1000);
+        pip.addEventListener('pagehide', () => {
+          clearInterval(this._pipStreamUpdater);
+          this.pipWindow = null;
+          this.dom.pipBtn.textContent = '悬浮窗';
+        });
+        this.dom.pipBtn.textContent = '关闭悬浮窗';
+        return;
+      } catch (err) {
+        console.warn('[PiP] Document PiP 不可用，降级为页内悬浮窗', err);
+      }
+    }
+    // 降级：页面内固定小窗（切后台时浏览器仍可能冻结，但同屏多任务时可用）
+    let panel = document.getElementById('inPagePip');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'inPagePip';
+      panel.className = 'inpage-pip';
+      panel.innerHTML = `<video autoplay playsinline muted></video>
+        <button id="inPagePipClose" class="pip-close" type="button">×</button>`;
+      document.body.appendChild(panel);
+      panel.querySelector('#inPagePipClose').onclick = () => this._togglePip();
+    }
+    const streams = this.meeting?.remoteStreams() ?? [];
+    panel.querySelector('video').srcObject = streams[0]?.stream ?? this.meeting?.localStream;
+    panel.classList.remove('hidden');
+    this.dom.pipBtn.textContent = '关闭悬浮窗';
+  }
+
+  _toggleFilePanel(show = null) {
+    if (!this.meetingActive) return;
+    const next = show === null ? this.dom.filePanel.classList.contains('hidden') : show;
+    this.dom.filePanel.classList.toggle('hidden', !next);
+    this.dom.fileBtn.textContent = next ? '关闭文件' : '传文件';
+    // 更新目标下拉列表（房间内其他成员）
+    if (next) {
+      const peers = this.meeting.remoteStreams();
+      this.dom.fileTarget.innerHTML = '<option value="">所有人</option>'
+        + peers.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.id)}</option>`).join('');
+    }
+  }
+
+  _onFileEvent(event) {
+    switch (event.kind) {
+      case 'incoming-offer':
+        this.showToast(`${event.from} 发送文件「${event.name}」(${Math.ceil(event.size / 1024)} KB)`, 8000);
+        break;
+      case 'recv-done': this.showToast(`已接收文件：${event.name}`, 4000); break;
+      case 'send-done': this.showToast(`文件已发送：${event.name}`, 3000); break;
+      case 'send-rejected': this.showToast('对方拒绝了文件传输'); break;
+      case 'error': this.showToast(event.message, 5000); break;
+      default: break;
+    }
+  }
+
+  _renderFiles() {
+    if (!this.files || !this.meetingActive) return;
+    const rows = [];
+    for (const [id, task] of this.files.sending) {
+      const pct = Math.round((task.index / task.chunks) * 100);
+      rows.push(`<div class="file-row"><span class="file-name">↑ ${escapeHtml(task.name)}</span>
+        <span class="file-bar"><span style="width:${pct}%"></span></span><span>${pct}%</span>
+        <button class="btn btn-ghost" data-cancel="${id}" type="button">取消</button></div>`);
+    }
+    for (const [id, task] of this.files.receiving) {
+      const pct = Math.round((task.received / task.chunks) * 100);
+      rows.push(`<div class="file-row"><span class="file-name">↓ ${escapeHtml(task.name)}</span>
+        <span class="file-bar"><span style="width:${pct}%"></span></span><span>${pct}%</span>
+        <button class="btn btn-ghost" data-accept="${id}" type="button">接收</button>
+        <button class="btn btn-ghost" data-cancel="${id}" type="button">取消</button></div>`);
+    }
+    this.dom.fileList.innerHTML = rows.join('') || '<span class="empty">暂无传输任务</span>';
+    for (const btn of this.dom.fileList.querySelectorAll('[data-accept]')) {
+      btn.addEventListener('click', () => this.files.accept(btn.dataset.accept));
+    }
+    for (const btn of this.dom.fileList.querySelectorAll('[data-cancel]')) {
+      btn.addEventListener('click', () => this.files.cancel(btn.dataset.cancel));
+    }
+  }
+
+  _toggleBoard(show = null) {
+    if (!this.meetingActive) return;
+    const next = show === null ? this.dom.boardPanel.classList.contains('hidden') : show;
+    this.dom.boardPanel.classList.toggle('hidden', !next);
+    this.dom.boardBtn.textContent = next ? '关闭白板' : '白板';
+    if (next) {
+      if (!this.board) {
+        this.board = new Whiteboard({
+          send: (payload) => this.send(payload),
+          onChange: () => {},
+        });
+        this.board.open(this.dom.boardCanvas);
+      }
+      // 面板从 hidden 变为可见后，canvas 才有正确的尺寸
+      requestAnimationFrame(() => {
+        this.board?._resize();
+        this.board?.sync();
+      });
     }
   }
 
@@ -1240,8 +1496,16 @@ class VoiceClient {
     this.dom.meetCamBtn.textContent = camOn ? '关闭摄像头' : '开启摄像头';
     this.dom.meetMicBtn.textContent = localStream?.getAudioTracks()[0]?.enabled === false ? '取消静音' : '静音';
 
+    // 共享主画面（放置最前，CSS 在 .sharing 下让它横跨整行）
+    let html = '';
+    if (this.sharing && this.meeting.screenStream) {
+      html += `<div class="meet-tile tile-share">
+        <video id="meetShareVideo" autoplay playsinline muted></video>
+        <span class="tile-name">我正在共享屏幕</span>
+      </div>`;
+    }
     // 本地画面
-    let html = `<div class="meet-tile tile-local">
+    html += `<div class="meet-tile tile-local">
       <video id="meetLocalVideo" autoplay playsinline muted></video>
       <span class="tile-name">我（${this.id}）</span>
       ${!camOn ? '<span class="tile-off">摄像头已关</span>' : ''}
@@ -1256,6 +1520,8 @@ class VoiceClient {
     this.dom.meetGrid.innerHTML = html;
 
     // 挂载流（innerHTML 重建后需重新绑定 srcObject）
+    const shareVideo = this.dom.meetGrid.querySelector('#meetShareVideo');
+    if (shareVideo && this.meeting.screenStream) shareVideo.srcObject = this.meeting.screenStream;
     const localVideo = this.dom.meetGrid.querySelector('#meetLocalVideo');
     if (localVideo && localStream) localVideo.srcObject = localStream;
     for (const peer of streams) {
@@ -1347,6 +1613,40 @@ class VoiceClient {
     this.dom.meetCamBtn.addEventListener('click', () => {
       const enabled = this.meeting?.toggleCamera();
       if (enabled !== false) this._renderMeeting();
+    });
+    this.dom.pipBtn.addEventListener('click', () => this._togglePip());
+    this.dom.fileBtn.addEventListener('click', () => this._toggleFilePanel());
+    this.dom.filePick.addEventListener('click', () => this.dom.fileInput.click());
+    this.dom.fileInput.addEventListener('change', () => {
+      const file = this.dom.fileInput.files?.[0];
+      if (file) this.files?.sendFile(file, this.dom.fileTarget.value || null);
+      this.dom.fileInput.value = '';
+    });
+    this.dom.boardBtn.addEventListener('click', () => this._toggleBoard());
+    this.dom.boardClose.addEventListener('click', () => this._toggleBoard(false));
+    this.dom.boardUndo.addEventListener('click', () => this.board?.undo());
+    this.dom.boardClear.addEventListener('click', () => this.board?.clear());
+    this.dom.boardColor.addEventListener('input', () => {
+      if (this.board) this.board.color = this.dom.boardColor.value;
+    });
+    this.dom.boardWidth.addEventListener('input', () => {
+      if (this.board) this.board.width = Number(this.dom.boardWidth.value);
+    });
+    this.dom.shareBtn.addEventListener('click', async () => {
+      if (!this.meetingActive) return;
+      if (this.sharing) {
+        await this.meeting.stopScreenShare();
+        this.sharing = false;
+        this.dom.shareBtn.textContent = '共享屏幕';
+        this.dom.meetStage.classList.remove('sharing');
+      } else {
+        const ok = await this.meeting.startScreenShare();
+        if (ok) {
+          this.sharing = true;
+          this.dom.shareBtn.textContent = '停止共享';
+          this.dom.meetStage.classList.add('sharing');
+        }
+      }
     });
   }
 

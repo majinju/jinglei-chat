@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font-family: system-ui, sans-serif; }
+    .shell { height: 100%; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: #10131c; box-shadow: 0 8px 32px rgba(0,0,0,.45); }
+    .frame { flex: 1; width: 100%; object-fit: cover; background: #000; display: flex; align-items: center; justify-content: center; }
+    .frame img { width: 100%; height: 100%; object-fit: cover; }
+    .frame .empty { color: #8891a8; font-size: 13px; }
+    .bar { display: flex; gap: 5px; padding: 7px; background: #1a1f2e; }
+    .bar button { flex: 1; padding: 8px 4px; border: 0; border-radius: 7px; background: #313a52; color: #fff; font-size: 11px; cursor: pointer; }
+    .bar button.danger { background: #dc2626; }
+    .bar button:hover { filter: brightness(1.2); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="frame" id="frame"><span class="empty">等待会议画面…</span></div>
+    <div class="bar">
+      <button id="mic">静音</button>
+      <button id="cam">关摄像头</button>
+      <button id="leave" class="danger">离开</button>
+    </div>
+  </div>
+  <script>
+    const frame = document.getElementById('frame');
+    window.floatBridge.onState(({ frame: dataUrl, state }) => {
+      if (dataUrl) {
+        frame.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = dataUrl;
+        frame.appendChild(img);
+      }
+    });
+    document.getElementById('mic').onclick = () => window.floatBridge.control('float-mic');
+    document.getElementById('cam').onclick = () => window.floatBridge.control('float-cam');
+    document.getElementById('leave').onclick = () => window.floatBridge.control('float-leave');
+  </script>
+</body>
+</html>

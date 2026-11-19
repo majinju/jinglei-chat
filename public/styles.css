@@ -103,6 +103,31 @@ body {
 .meet-tile .tile-avatar { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.16); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
 .meet-tile.tile-local video { transform: scaleX(-1); }
 .meet-tile .tile-off { position: absolute; right: 8px; top: 8px; font-size: 11px; color: #fca5a5; background: rgba(0,0,0,.5); padding: 2px 6px; border-radius: 8px; }
+.meet-stage.sharing .tile-share { grid-column: 1 / -1; aspect-ratio: 16 / 7; }
+
+/* 多人白板 */
+.board-panel { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+.board-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.board-toolbar label { display: flex; align-items: center; gap: 5px; }
+.board-toolbar input[type=color] { width: 30px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+.board-toolbar .btn { padding: 5px 10px; font-size: 12px; }
+.board-hint { margin-left: auto; color: var(--muted); }
+.board-canvas { display: block; width: 100%; height: 420px; cursor: crosshair; touch-action: none; }
+
+/* 文件传输 */
+.file-panel { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fff; }
+.file-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.file-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.file-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.file-row .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row .file-bar { width: 120px; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+.file-row .file-bar > span { display: block; height: 100%; background: var(--primary); transition: width .15s; }
+.file-row .btn { padding: 4px 8px; font-size: 11px; }
+
+/* 页面内悬浮窗（Document PiP 不可用时的降级） */
+.inpage-pip { position: fixed; right: 20px; bottom: 20px; width: 300px; aspect-ratio: 4/3; z-index: 9999; border-radius: 12px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.35); background: #000; }
+.inpage-pip video { width: 100%; height: 100%; object-fit: cover; }
+.inpage-pip .pip-close { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
 .meet-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .meet-tools .btn:disabled { opacity: .45; cursor: not-allowed; }
 

@@ -676,3 +676,74 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
     await context.close();
   }
 });
+
+test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const context = await browser.newContext({ permissions: ['microphone', 'camera'] });
+  try {
+    const a = await context.newPage();
+    const b = await context.newPage();
+    for (const page of [a, b]) {
+      await page.goto(baseUrl);
+      await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      await page.locator('#meetRoomInput').fill('WBOARD');
+      await page.locator('#meetJoinBtn').click();
+      await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
+      await page.locator('#boardBtn').click();
+    }
+
+    // A 在画布上画一笔
+    const box = await a.locator('#boardCanvas').boundingBox();
+    await a.mouse.move(box.x + 40, box.y + 40);
+    await a.mouse.down();
+    await a.mouse.move(box.x + 160, box.y + 120, { steps: 8 });
+    await a.mouse.up();
+
+    // B 的画布应收到相同笔迹（归一化坐标）
+    await b.waitForFunction(() => window.__voiceClient.board?.strokes.length > 0, null, { timeout: 10000 });
+    const strokes = await b.evaluate(() => window.__voiceClient.board.strokes.map((s) => s.points.length));
+    assert.ok(strokes[0] >= 2, `对端应收到多点的笔画，实际 ${strokes}`);
+
+    // B 清空后 A 也清空
+    await b.locator('#boardClear').click();
+    await a.waitForFunction(() => window.__voiceClient.board?.strokes.length === 0, null, { timeout: 10000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test('会议文件传输：一端发送，另一端接收并落地文件', { timeout: 60000 }, async (t) => {
+  if (!chromePath) return t.skip('未找到 Chrome');
+  const context = await browser.newContext({ permissions: ['microphone', 'camera'], acceptDownloads: true });
+  try {
+    const a = await context.newPage();
+    const b = await context.newPage();
+    for (const page of [a, b]) {
+      await page.goto(baseUrl);
+      await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+      await page.locator('#meetRoomInput').fill('FTROOM');
+      await page.locator('#meetJoinBtn').click();
+      await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
+    }
+
+    const content = 'hello webth file transfer!\n'.repeat(100);
+    await a.locator('#fileBtn').click();
+    await a.locator('#fileInput').setInputFiles({
+      name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(content),
+    });
+
+    // B 端应收到传输提议（即使没打开文件面板）
+    await b.waitForFunction(() => window.__voiceClient.files?.receiving?.size > 0, null, { timeout: 10000 });
+    await b.locator('#fileBtn').click();
+    await b.locator('[data-accept]').first().click();
+
+    // B 端触发自动下载，校验内容
+    const downloadPromise = b.waitForEvent('download', { timeout: 15000 });
+    const download = await downloadPromise;
+    const path = await download.path();
+    assert.equal(download.suggestedFilename(), 'notes.txt');
+    assert.equal(fs.readFileSync(path, 'utf8'), content);
+  } finally {
+    await context.close();
+  }
+});
