@@ -120,7 +120,10 @@ class MeetingSession {
         if (sender) await sender.replaceTrack(track);
         else connection.pc.addTrack(track, stream);
       }
-      track.onended = () => this.stopScreenShare();
+      track.onended = () => {
+        // 只上报事件，由 app.js 的 _stopScreenShare 统一停轨/清状态/广播，避免双重调用
+        this.onEvent({ kind: 'screen-share-stopped', source: 'screen' });
+      };
       this.onEvent({ kind: 'info', message: '已开始共享屏幕' });
       return true;
     } catch (err) {
@@ -261,6 +264,14 @@ class MeetingSession {
     };
 
     pc.ontrack = ({ track }) => {
+      if (track.kind === 'video') {
+        // replaceTrack 后同一 m-line 会再次触发 ontrack（或共享/摄像头视频轨切换），
+        // 先移除该 peer 的旧视频轨，避免 stream 里积累两条视频轨导致共享 tile 取到旧摄像头画面。
+        // audio 轨逻辑保持不变。
+        for (const old of connection.stream.getVideoTracks()) {
+          if (old.id !== track.id) connection.stream.removeTrack(old);
+        }
+      }
       if (!connection.stream.getTracks().some((t) => t.id === track.id)) {
         connection.stream.addTrack(track);
       }

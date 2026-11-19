@@ -103,7 +103,17 @@ body {
 .meet-tile .tile-avatar { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.16); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
 .meet-tile.tile-local video { transform: scaleX(-1); }
 .meet-tile .tile-off { position: absolute; right: 8px; top: 8px; font-size: 11px; color: #fca5a5; background: rgba(0,0,0,.5); padding: 2px 6px; border-radius: 8px; }
-.meet-stage.sharing .tile-share { grid-column: 1 / -1; aspect-ratio: 16 / 7; }
+/* 共享画面为主画面：横跨整行、更高，并完整显示共享内容（不被裁切） */
+.meet-stage.sharing .tile-share {
+  grid-column: 1 / -1;
+  aspect-ratio: 16 / 8;
+  max-height: 64vh;
+  border: 2px solid var(--primary);
+}
+.meet-tile.tile-share video { object-fit: contain; background: #000; }
+/* 共享者的普通 tile 隐藏画面，避免出现两份相同画面 */
+.meet-tile.tile-sharing-src { background: #232a3d; }
+.tile-sharing-hint { color: #a9b7d8; font-size: 13px; text-align: center; padding: 0 12px; }
 
 /* 多人白板 */
 .board-panel { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }

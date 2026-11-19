@@ -184,6 +184,8 @@ class VoiceClient {
     /** @type {MeetingSession|null} 会议会话（与 1:1 通话互斥） */
     this.meeting = null;
     this.meetingActive = false;
+    /** 当前正在共享屏幕的成员编号（自己或对方），null 表示无人共享 */
+    this.sharerId = null;
 
     // 恢复上次记住的默认值：视频开关 / 接通自动录音
     try {
@@ -504,6 +506,22 @@ class VoiceClient {
 
       case 'pong':
         break;
+
+      case 'room-signal': {
+        // SFU 模式下 SfuClientSession.onMessage 只消费 sfu-* 信令，
+        // 协作类（wb-/ft-/共享控制）会返回 false 落到这里。
+        // Mesh 模式下 meeting.onMessage 已消费并返回 true，不会重复进入此分支。
+        const data = msg.data;
+        if (typeof data?.kind === 'string' && (data.kind === 'share-start' || data.kind === 'share-stop')) {
+          // SFU 模式：SfuClientSession.onMessage 对 share-* 返回 false 落到这里
+          this._onShareSignal(msg.from, data);
+        } else if (typeof data?.kind === 'string' && data.kind.startsWith('wb-') && this.board) {
+          this.board.onMessage(msg.from, data);
+        } else if (typeof data?.kind === 'string' && data.kind.startsWith('ft-') && this.files) {
+          this.files.onMessage(msg.from, data);
+        }
+        break;
+      }
 
       default:
         break;
@@ -1229,9 +1247,13 @@ class VoiceClient {
     this._renderMeeting();
   }
 
-  _leaveMeeting() {
+  async _leaveMeeting() {
     if (!this.meetingActive) return;
+    // 自己正在共享时离会：先停掉屏幕流。_stopScreenShare 已内含 share-stop 广播，
+    // 不要再单独广播，避免重复；await 保证停流/广播在 leave 之前完成。
+    if (this.sharing || this.sharerId === this.id) await this._stopScreenShare();
     this.sharing = false;
+    this.sharerId = null;
     this.dom.shareBtn.textContent = '共享屏幕';
     this.dom.meetStage.classList.remove('sharing');
     this.board?.close();
@@ -1271,16 +1293,29 @@ class VoiceClient {
       case 'warn': this.showToast(event.message, 4000); break;
       case 'info': this.showToast(event.message, 3000); break;
       case 'peer-joined': this.showToast(`${event.name || event.id} 加入了会议`); break;
-      case 'peer-left': this.showToast(`成员 ${event.id} 离开了会议`); break;
+      case 'peer-left': this.showToast(`成员 ${event.id} 离开了会议`);
+        // 共享者异常离会（未发 share-stop）：清掉共享状态与共享 tile
+        if (this.sharerId === event.id) {
+          this.sharerId = null;
+          this._renderMeeting();
+        }
+        break;
       case 'mode-changed':
         this.meeting?.setMode(event.mode);
         this.dom.meetModeLabel.textContent = event.mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh';
         this.showToast(`会议已切换到 ${event.mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh'} 模式`, 4000);
         break;
       case 'peer-failed': this.showToast(`与 ${event.id} 的连接失败，可尝试切换会议模式`, 5000); break;
+      case 'screen-share-stopped':
+        // 用户点浏览器"停止共享"或轨道意外结束：同步 UI 并通知对端
+        this._stopScreenShare();
+        break;
       case 'signal': {
         const data = event.data;
-        if (typeof data?.kind === 'string' && data.kind.startsWith('wb-') && this.board) {
+        if (typeof data?.kind === 'string' && (data.kind === 'share-start' || data.kind === 'share-stop')) {
+          // Mesh 模式：MeetingSession.onMessage 消费 room-signal 后以 signal 事件转发到这里
+          this._onShareSignal(event.from, data);
+        } else if (typeof data?.kind === 'string' && data.kind.startsWith('wb-') && this.board) {
           this.board.onMessage(event.from, data);
         } else if (typeof data?.kind === 'string' && data.kind.startsWith('ft-') && this.files) {
           this.files.onMessage(event.from, data);
@@ -1546,6 +1581,48 @@ class VoiceClient {
     }
   }
 
+  /**
+   * 共享信令唯一入口：Mesh 走 _onMeetingEvent 的 signal 分支，SFU 走 onMessage
+   * 的 room-signal 分支，统一在这里处理并用 sharerId 做幂等去重。
+   */
+  _onShareSignal(from, data) {
+    if (!this.meetingActive) return;
+    const sharerId = data?.sharerId || from;
+    if (!sharerId) return;
+    if (data.kind === 'share-start') {
+      if (this.sharerId === sharerId) return;
+      this.sharerId = sharerId;
+      this._renderMeeting();
+    } else if (data.kind === 'share-stop') {
+      // 只清匹配的共享者，避免误伤后来开始共享的其他人
+      if (this.sharerId !== sharerId) return;
+      this.sharerId = null;
+      this._renderMeeting();
+    }
+  }
+
+  /** 广播"我开始共享"（不带 to，房间内全员） */
+  _broadcastShareStart() {
+    this.send({ type: 'room-signal', data: { kind: 'share-start', sharerId: this.id, name: this.id } });
+  }
+
+  /** 广播"我停止共享" */
+  _broadcastShareStop() {
+    this.send({ type: 'room-signal', data: { kind: 'share-stop', sharerId: this.id } });
+  }
+
+  /** 停止共享的统一入口：停轨 + 清状态 + 通知对端（重复调用安全） */
+  async _stopScreenShare() {
+    if (!this.meeting) return;
+    await this.meeting.stopScreenShare();
+    if (this.sharing || this.sharerId === this.id) {
+      this.sharing = false;
+      this.sharerId = null;
+      this._broadcastShareStop();
+      this._renderMeeting();
+    }
+  }
+
   _renderMeeting() {
     if (!this.meetingActive || !this.meeting) return;
     const streams = this.meeting.remoteStreams();
@@ -1556,12 +1633,19 @@ class VoiceClient {
     this.dom.meetCamBtn.textContent = camOn ? '关闭摄像头' : '开启摄像头';
     this.dom.meetMicBtn.textContent = localStream?.getAudioTracks()[0]?.enabled === false ? '取消静音' : '静音';
 
+    const sharerId = this.sharerId;
+    const isSelfSharing = Boolean(sharerId) && sharerId === this.id;
+    const isRemoteSharing = Boolean(sharerId) && !isSelfSharing;
+    // 共享状态决定主画面是否出现（CSS 在 .sharing 下让共享 tile 横跨整行）
+    this.dom.meetStage.classList.toggle('sharing', Boolean(sharerId));
+
     // 共享主画面（放置最前，CSS 在 .sharing 下让它横跨整行）
     let html = '';
-    if (this.sharing && this.meeting.screenStream) {
-      html += `<div class="meet-tile tile-share">
+    if (sharerId) {
+      const label = isSelfSharing ? '我正在共享屏幕' : `${escapeHtml(sharerId)} 正在共享屏幕`;
+      html += `<div class="meet-tile tile-share" data-sharer="${escapeHtml(sharerId)}">
         <video id="meetShareVideo" autoplay playsinline muted></video>
-        <span class="tile-name">我正在共享屏幕</span>
+        <span class="tile-name">${label}</span>
       </div>`;
     }
     // 本地画面
@@ -1571,21 +1655,47 @@ class VoiceClient {
       ${!camOn ? '<span class="tile-off">摄像头已关</span>' : ''}
     </div>`;
     for (const peer of streams) {
-      html += `<div class="meet-tile" data-peer="${peer.id}">
-        <video autoplay playsinline></video>
+      // 共享者的普通 tile 不再渲染画面，避免同一画面显示两次
+      const sharerTile = isRemoteSharing && peer.id === sharerId;
+      html += `<div class="meet-tile${sharerTile ? ' tile-sharing-src' : ''}" data-peer="${escapeHtml(peer.id)}">
+        ${sharerTile
+          ? '<div class="tile-sharing-hint">正在共享屏幕</div>'
+          : '<video autoplay playsinline></video>'}
         <span class="tile-name">${escapeHtml(peer.name || peer.id)}</span>
-        ${!peer.hasVideo ? '<span class="tile-off">无画面</span>' : ''}
+        ${!sharerTile && !peer.hasVideo ? '<span class="tile-off">无画面</span>' : ''}
       </div>`;
     }
     this.dom.meetGrid.innerHTML = html;
 
     // 挂载流（innerHTML 重建后需重新绑定 srcObject）
     const shareVideo = this.dom.meetGrid.querySelector('#meetShareVideo');
-    if (shareVideo && this.meeting.screenStream) shareVideo.srcObject = this.meeting.screenStream;
+    if (shareVideo && sharerId) {
+      let shareStream = null;
+      if (isSelfSharing) {
+        shareStream = this.meeting.screenStream;
+      } else {
+        // SFU：screen producer 对应的 consumer 轨道
+        if (this.meeting.mode === 'sfu' && typeof this.meeting.getScreenStream === 'function') {
+          shareStream = this.meeting.getScreenStream(sharerId);
+        }
+        // Mesh：replaceTrack 后共享轨就在该成员的 peer stream 里
+        if (!shareStream) {
+          const peer = streams.find((s) => s.id === sharerId);
+          const tracks = peer?.stream?.getVideoTracks() ?? [];
+          // 只取最新一条视频轨：即便 stream 里残留旧摄像头轨也不会误用旧画面
+          const latest = tracks[tracks.length - 1];
+          if (latest) shareStream = new MediaStream([latest]);
+        }
+      }
+      const wantTrack = shareStream?.getVideoTracks()[0];
+      const curTrack = shareVideo.srcObject?.getVideoTracks()[0];
+      if (wantTrack && curTrack?.id !== wantTrack.id) shareVideo.srcObject = shareStream;
+    }
     const localVideo = this.dom.meetGrid.querySelector('#meetLocalVideo');
     if (localVideo && localStream) localVideo.srcObject = localStream;
     for (const peer of streams) {
-      const tile = this.dom.meetGrid.querySelector(`[data-peer="${peer.id}"] video`);
+      if (isRemoteSharing && peer.id === sharerId) continue;
+      const tile = this.dom.meetGrid.querySelector(`[data-peer="${CSS.escape(peer.id)}"] video`);
       if (tile) tile.srcObject = peer.stream;
     }
   }
@@ -1696,16 +1806,16 @@ class VoiceClient {
     this.dom.shareBtn.addEventListener('click', async () => {
       if (!this.meetingActive) return;
       if (this.sharing) {
-        await this.meeting.stopScreenShare();
-        this.sharing = false;
+        await this._stopScreenShare();
         this.dom.shareBtn.textContent = '共享屏幕';
-        this.dom.meetStage.classList.remove('sharing');
       } else {
         const ok = await this.meeting.startScreenShare();
         if (ok) {
           this.sharing = true;
+          this.sharerId = this.id;
           this.dom.shareBtn.textContent = '停止共享';
-          this.dom.meetStage.classList.add('sharing');
+          this._broadcastShareStart();
+          this._renderMeeting();
         }
       }
     });

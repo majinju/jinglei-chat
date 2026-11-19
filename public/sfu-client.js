@@ -125,7 +125,11 @@ class SfuClientSession {
     if (direction === 'send') {
       transport.on('produce', async ({ kind: mediaKind, rtpParameters, appData }, callback, errback) => {
         try {
-          const result = await this._request({ kind: 'sfu-produce', mediaKind, rtpParameters, appData });
+          // 服务端从顶层 data.source 读取来源（appData 仅用于本地），
+          // 必须显式带上，否则屏幕共享会被当成普通 camera 流，对端无法识别。
+          const result = await this._request({
+            kind: 'sfu-produce', mediaKind, source: appData?.source, rtpParameters, appData,
+          });
           callback({ id: result.id });
         } catch (err) { errback(err); }
       });
@@ -201,6 +205,19 @@ class SfuClientSession {
     return next;
   }
 
+  /** 屏幕共享画面：找到指定共享者 screen source 的 consumer 轨道，包成独立 MediaStream 供共享 tile 渲染 */
+  getScreenStream(sharerId) {
+    for (const entry of this.consumers.values()) {
+      if (entry.peerId === sharerId
+        && entry.source === 'screen'
+        && !entry.consumer.closed
+        && entry.consumer.track) {
+        return new MediaStream([entry.consumer.track]);
+      }
+    }
+    return null;
+  }
+
   async startScreenShare() {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       this.onEvent({ kind: 'error', message: '当前浏览器不支持屏幕共享' });
@@ -215,7 +232,10 @@ class SfuClientSession {
       else {
         await this._produce(track, 'video', 'screen');
       }
-      track.onended = () => this.stopScreenShare();
+      track.onended = () => {
+        // 只上报事件，由 app.js 的 _stopScreenShare 统一停轨/清状态/广播，避免双重调用
+        this.onEvent({ kind: 'screen-share-stopped', source: 'screen' });
+      };
       this.onEvent({ kind: 'info', message: '已开始共享屏幕' });
       return true;
     } catch (err) {
@@ -243,6 +263,11 @@ class SfuClientSession {
     if (msg.type === 'room-joined') {
       this.joined = false; // 媒体层尚未就绪，等 SFU 协商完成才置 true
       this.roomJoinedResolve?.();
+      return true;
+    }
+    // 成员离会（顶层 type）：转发为 peer-left 事件，让上层清理共享者状态与共享 tile
+    if (msg.type === 'room-peer-left') {
+      this.onEvent({ kind: 'peer-left', id: msg.id });
       return true;
     }
     if (msg.type !== 'room-signal' || !msg.data) return false;
