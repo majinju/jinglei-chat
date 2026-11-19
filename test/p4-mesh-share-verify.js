@@ -41,9 +41,22 @@ async function login(page) {
   try {
     await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 25000 });
   } catch (e) {
-    // 部署环境偶发 WSS 握手卡在 CONNECTING，刷新一次重建连接（cookie 已登录）
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 25000 });
+    // 部署环境偶发 WSS 握手卡在 CONNECTING：主动关闭旧连接后重连（最多 3 次）
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await page.evaluate(() => {
+        const c = window.__voiceClient;
+        if (!c) return;
+        try { c.ws?.close(); } catch { /* CONNECTING 状态 close 可能抛错 */ }
+        c.ws = null;
+        c.connect();
+      });
+      try {
+        await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 15000 });
+        break;
+      } catch (e2) {
+        if (attempt === 2) throw e2;
+      }
+    }
   }
 }
 
@@ -109,7 +122,7 @@ async function sampleSharePixels(page) {
     c.width = 16; c.height = 9;
     const ctx = c.getContext('2d');
     ctx.drawImage(v, 0, 0, 16, 9);
-    const d = g.getImageData(0, 0, 16, 9).data;
+    const d = ctx.getImageData(0, 0, 16, 9).data;
     let mn = 255, mx = 0, sum = 0, r = 0, g = 0, b = 0;
     for (let i = 0; i < d.length; i += 4) {
       const l = (d[i] + d[i + 1] + d[i + 2]) / 3;
