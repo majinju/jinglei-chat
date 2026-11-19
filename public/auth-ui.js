@@ -17,20 +17,24 @@
   let config = { authEnabled: false, allowSignup: true, demoShowCode: false };
   let devCode = '';
 
+  /** 主界面外壳显隐（P6 重构后容器为 #appShell，.page 仅作兼容兜底） */
+  function setShellVisible(visible) {
+    const shell = qs('#appShell') || qs('.page');
+    if (shell) shell.classList.toggle('hidden', !visible);
+  }
+
   function showAuthPage(mode) {
     const app = qs('#authPage');
     if (!app) return;
     app.classList.remove('hidden');
-    const page = qs('.page');
-    if (page) page.classList.add('hidden');
+    setShellVisible(false);
     renderForm(mode || 'login');
   }
 
   function hideAuthPage() {
     const app = qs('#authPage');
     if (app) app.classList.add('hidden');
-    const page = qs('.page');
-    if (page) page.classList.remove('hidden');
+    setShellVisible(true);
   }
 
   function renderForm(mode) {

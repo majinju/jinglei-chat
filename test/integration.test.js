@@ -10,7 +10,8 @@ let port;
 let baseUrl;
 
 before(async () => {
-  app = createApp();
+  // 纯信令集成测试：显式关闭鉴权，直接连 WS（鉴权流程由 auth-* / e2e 覆盖）
+  app = createApp({ authEnabled: false });
   await new Promise((resolve, reject) => {
     app.server.once('error', reject);
     app.server.listen(0, '127.0.0.1', resolve);

@@ -61,7 +61,7 @@ browserTest('auth-ui: 未登录拦截 → 注册 → 主界面 → 刷新 → �
 
   // 1. 未登录：认证页可见，主界面隐藏
   await page.waitForSelector('#authPage:not(.hidden)', { timeout: 10000 });
-  assert.equal(await page.locator('.page').isVisible(), false);
+  assert.equal(await page.locator('#appShell').isVisible(), false);
 
   // 2. 切到注册页
   await page.locator('[data-auth-tab="register"]').click();

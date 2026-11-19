@@ -179,6 +179,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       if (conv) conv.unread = (conv.unread || 0) + 1;
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
       say(`${friendName(id)}：${msg.kind === 'image' ? '[图片]' : (msg.content || '').slice(0, 24)}`);
+      // 桌面通知：会话未打开时推送（页面在后台时才真正弹出，浏览器策略决定）
+      window.WebthNotify?.push?.(
+        friendName(id),
+        msg.kind === 'image' ? '[图片]' : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60),
+      );
       renderConvList();
       updateBadges();
     }
@@ -480,8 +485,17 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     }
   }
 
+  /** 收起「添加好友」页并清空搜索状态（切换菜单时调用，避免残留） */
+  function closeAddFriend() {
+    state.searchResult = [];
+    const box = el('contactSearchResult');
+    if (box) box.innerHTML = '';
+    const input = el('contactSearchInput');
+    if (input) input.value = '';
+  }
+
   return {
-    onMessage, bindUI, onRoomJoined, openDm, closeDm, refresh,
+    onMessage, bindUI, onRoomJoined, openDm, closeDm, refresh, closeAddFriend,
     getState: () => state,
     setMyUserId: (id) => { state.myUserId = id; },
     updateBadges,

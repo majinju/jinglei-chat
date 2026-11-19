@@ -1,6 +1,6 @@
 {
   "name": "webth",
-  "version": "1.0.0",
+  "version": "3.2.0",
   "private": true,
   "description": "基于 WebRTC 的网页语音呼叫演示：自动分配编号、按编号呼叫、接听通话",
   "main": "server.js",
@@ -16,6 +16,7 @@
     "test": "node --test --test-concurrency=1 test/signaling.test.js test/config.test.js test/db.test.js test/db-auth.test.js test/db-chat.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js test/chat.test.js test/p3-chat-ui.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
     "test:deployed": "node --test --test-concurrency=1 test/deployed.test.js",
     "test:real-ui": "node --test --test-concurrency=1 test/real-ui.test.js",
+    "test:p6b": "node test/p6b-deployed-verify.js",
     "test:p1": "node --test test/config.test.js test/db.test.js",
     "test:p2": "node --test test/db-auth.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js",
     "test:unit": "node --test test/signaling.test.js",

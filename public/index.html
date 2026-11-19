@@ -3,9 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0c1116">
+  <meta name="theme-color" content="#0a1020">
   <title>webth · 通信工作台</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1116'/%3E%3Cpath d='M6 16c2-5 4-5 6 0s4 5 6 0 4-5 6 0' stroke='%23ffb020' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a1020'/%3E%3Cpath d='M6 16c2-5 4-5 6 0s4 5 6 0 4-5 6 0' stroke='%233d7eff' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <!-- 首屏主题预应用：避免深色→浅色闪烁（默认商务蓝，不写 data-theme） -->
+  <script>
+    try {
+      var t = localStorage.getItem('webth-theme');
+      if (t && t !== 'blue') document.documentElement.setAttribute('data-theme', t);
+      if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#eef2f9');
+    } catch (e) { /* 隐私模式忽略 */ }
+  </script>
   <link rel="stylesheet" href="/styles.css?v=__V__">
 </head>
 <body>
@@ -41,7 +49,7 @@
       </button>
       <div class="rail-foot">
         <div id="connBadge" class="conn-dot conn-wait" title="连接中…"></div>
-        <span id="authUserInfo" class="rail-avatar hidden"></span>
+        <button id="authUserInfo" class="rail-avatar hidden" type="button" title="个人设置" aria-label="个人设置"></button>
         <button id="logoutBtn" class="rail-logout hidden" type="button" title="登出">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
         </button>
@@ -315,7 +323,71 @@
   <button id="playHint" class="btn btn-primary hidden play-hint" type="button">点击此处播放对方语音</button>
 
   <div id="toast" class="toast hidden" role="status"></div>
-  <audio id="remoteAudio" autoplay playsinline></audio>
+  <audio id="remoteAudio" autoplay playsinline"></audio>
+
+  <!-- 个人设置面板（头像入口） -->
+  <div id="settingsModal" class="modal-layer hidden" role="dialog" aria-modal="true" aria-label="个人设置">
+    <div class="modal-card settings-card">
+      <header class="settings-head">
+        <h2>设置</h2>
+        <button id="settingsClose" class="icon-btn" type="button" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="settings-body scroll-y">
+        <div id="settingsHint" class="settings-hint-line hidden" role="status"></div>
+
+        <section class="settings-group">
+          <h3>个人资料</h3>
+          <div class="settings-profile">
+            <div id="settingsAvatar" class="settings-avatar">用</div>
+            <div class="settings-fields">
+              <label class="settings-field">
+                <span>姓名</span>
+                <input id="settingsName" maxlength="20" placeholder="输入显示姓名">
+              </label>
+              <div class="settings-field readonly"><span>手机号</span><strong id="settingsPhone">—</strong></div>
+              <div class="settings-field readonly"><span>邮箱</span><strong id="settingsEmail">—</strong></div>
+              <button id="settingsSaveProfile" class="btn btn-primary btn-sm" type="button">保存资料</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-group">
+          <h3>主题</h3>
+          <div id="themeOptions" class="theme-options"></div>
+        </section>
+
+        <section class="settings-group">
+          <h3>消息通知</h3>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-title">桌面通知</div>
+              <div class="settings-note">开启后，收到新私聊消息时在系统通知中提醒（需浏览器授权）。</div>
+            </div>
+            <button id="notifyToggle" class="btn btn-ghost btn-sm" type="button">开启</button>
+          </div>
+        </section>
+
+        <section class="settings-group">
+          <h3>聊天记录</h3>
+          <p class="settings-note">导出全部私聊记录为 JSON 文件，包含每条消息的时间与内容。</p>
+          <button id="exportChatBtn" class="btn btn-ghost btn-sm" type="button">导出聊天记录</button>
+        </section>
+
+        <section class="settings-group">
+          <h3>账号</h3>
+          <button id="settingsLogout" class="btn btn-ghost btn-sm danger-text" type="button">退出登录</button>
+        </section>
+
+        <section class="settings-group about">
+          <h3>关于</h3>
+          <p class="about-name">webth 通信工作台 <span id="aboutVersion" class="about-version"></span></p>
+          <p class="settings-note">WebRTC 实时通信工作台：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · SQLite</p>
+        </section>
+      </div>
+    </div>
+  </div>
 
   <!-- 内部调试：终端编号仅保留在隐藏节点，界面不再显示 -->
   <span id="myId" class="hidden">------</span>
@@ -323,6 +395,7 @@
   <input id="recordDefault" type="checkbox" class="hidden" aria-hidden="true">
 
   <script src="/vendor/mediasoup-client.js?v=__V__"></script>
+  <script src="/theme.js?v=__V__"></script>
   <script src="/core/util.js?v=__V__"></script>
   <script src="/meeting.js?v=__V__"></script>
   <script src="/sfu-client.js?v=__V__"></script>
@@ -330,6 +403,7 @@
   <script src="/filetransfer.js?v=__V__"></script>
   <script src="/auth-ui.js?v=__V__"></script>
   <script src="/chat.js?v=__V__"></script>
+  <script src="/settings.js?v=__V__"></script>
   <script src="/app.js?v=__V__"></script>
 </body>
 </html>

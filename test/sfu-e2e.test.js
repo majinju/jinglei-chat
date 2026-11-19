@@ -62,6 +62,7 @@ beforeEach(async () => {
   if (!chromePath) return;
   app = createApp({
     enableSfu: true,
+    authEnabled: false,
     sfuRtcPorts: { min: 41000, max: 41200 },
   });
   await Promise.resolve(app.hub.sfu?.ready);

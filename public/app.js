@@ -1193,6 +1193,11 @@ class VoiceClient {
     const isChat = name === 'chat';
     const isContacts = name === 'contacts';
     const isMeet = name === 'meet';
+    // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
+    if (!isContacts && this._addFriendOpen) {
+      this._addFriendOpen = false;
+      this.chat?.closeAddFriend?.();
+    }
     this.dom.navChat.classList.toggle('active', isChat);
     this.dom.navContacts.classList.toggle('active', isContacts);
     this.dom.navMeet.classList.toggle('active', isMeet);
@@ -1215,7 +1220,7 @@ class VoiceClient {
       this.dom.meetStage.classList.toggle('hidden', !this.meetingActive);
       this.dom.meetEmpty.classList.toggle('hidden', this.meetingActive);
     }
-    this.dom.contactsPanel.classList.toggle('hidden', !this._addFriendOpen);
+    this.dom.contactsPanel.classList.toggle('hidden', !(isContacts && this._addFriendOpen));
   }
 
   /** ChatUI 的视图事件：添加好友页开关、私聊窗口开关（移动端联动布局） */
@@ -2036,6 +2041,8 @@ class VoiceClient {
  * 门面 window.__voiceClient 在放行后始终挂载，保持现有测试/调试接口不变。
  */
 (async function bootstrapApp() {
+  // 主题：首屏已由内联脚本预应用，这里统一 meta 与默认值
+  window.Theme?.init?.();
   const auth = window.webthAuth;
   let allowed = true;
   let user = null;
@@ -2054,11 +2061,20 @@ class VoiceClient {
       info.textContent = (user.name || user.phone || user.email || '用户')[0];
       info.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
       info.classList.remove('hidden');
+      // 头像 → 个人设置面板
+      info.addEventListener('click', () => window.SettingsPanel?.open?.());
     }
     if (logoutBtn && auth) {
       logoutBtn.classList.remove('hidden');
       logoutBtn.addEventListener('click', () => auth.logout());
     }
+    // 个人设置面板（资料/主题/导出/退出/关于）
+    window.SettingsPanel?.init?.({
+      user,
+      onLogout: () => auth.logout(),
+    });
+    // 资料更新后刷新好友列表，让通讯录显示新姓名
+    window.addEventListener('webth:profile', () => client.chat?.refresh?.());
     // 终端编号退居内部（隐藏节点），界面不再显示
     const myAccount = document.getElementById('myAccount');
     if (myAccount) {
