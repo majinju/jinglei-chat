@@ -8,6 +8,11 @@ const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { SignalingHub } = require('./lib/signaling');
 const { SfuService } = require('./lib/sfu');
+const { loadConfig } = require('./lib/config');
+const { createDb, migrate } = require('./lib/db');
+const { createMailer } = require('./lib/services/mail');
+const { createAuthService } = require('./lib/services/auth');
+const { createApiHandler, parseCookies } = require('./lib/services/api');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -100,28 +105,42 @@ function serveStatic(req, res) {
 }
 
 /** 组装下发浏览器的 ICE 服务器配置（支持 TURN 穿透） */
-function buildIceServers() {
+function buildIceServers(config) {
   const servers = [];
   // 国内可达的 STUN 放前面（Google STUN 在部分网络不可达），多个地址用逗号分隔
-  const stun = process.env.STUN_URL || 'stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302';
-  if (stun) servers.push({ urls: stun.split(',').map((s) => s.trim()) });
-  if (process.env.TURN_URL) {
-    const turn = { urls: process.env.TURN_URL.split(',').map((s) => s.trim()) };
-    if (process.env.TURN_USERNAME) turn.username = process.env.TURN_USERNAME;
-    if (process.env.TURN_CREDENTIAL) turn.credential = process.env.TURN_CREDENTIAL;
-    servers.push(turn);
-  }
+  if (config.ice.stunUrls.length) servers.push({ urls: config.ice.stunUrls });
+  if (config.ice.turn) servers.push(config.ice.turn);
   return servers;
 }
 
 /** 创建可测试的 HTTP(S) + WebSocket 服务 */
 function createApp(options = {}) {
-  const requestHandler = options.requestHandler ?? serveStatic;
+  const config = options.config ?? loadConfig();
+  const staticHandler = options.requestHandler ?? serveStatic;
   let server;
 
-  if (process.env.TLS_KEY && process.env.TLS_CERT) {
+  // ---- P2 权限：组装数据层与鉴权服务 ----
+  const db = config.__db ?? createDb({ dataDir: config.data.dir });
+  if (!config.__db) migrate(db);
+  const mailer = config.__mailer ?? createMailer(config);
+  const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
+  config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
+  const apiHandler = createApiHandler({ config, auth });
+
+  // 最终 HTTP handler：/api/* 交给 API，其余走静态
+  const requestHandler = (req, res) => {
+    let pathname;
+    try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { pathname = ''; }
+    apiHandler(req, res, pathname).then((handled) => {
+      if (!handled) staticHandler(req, res);
+    }).catch((err) => {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('API error: ' + err.message);
+    });
+  };
+
+  if (config.tls.enabled) {
     server = https.createServer(
-      { key: fs.readFileSync(process.env.TLS_KEY), cert: fs.readFileSync(process.env.TLS_CERT) },
+      { key: fs.readFileSync(config.tls.key), cert: fs.readFileSync(config.tls.cert) },
       requestHandler,
     );
   } else {
@@ -130,21 +149,21 @@ function createApp(options = {}) {
 
   const hub = new SignalingHub({
     onLog: options.onLog,
-    iceServers: options.iceServers ?? buildIceServers(),
-    sleepTimeout: options.sleepTimeout ?? (process.env.SLEEP_TIMEOUT ? Number(process.env.SLEEP_TIMEOUT) : 90_000),
-    retireTimeout: options.retireTimeout ?? (process.env.RETIRE_TIMEOUT ? Number(process.env.RETIRE_TIMEOUT) : 300_000),
-    lostTimeout: options.lostTimeout ?? (process.env.LOST_TIMEOUT ? Number(process.env.LOST_TIMEOUT) : 30_000),
+    iceServers: options.iceServers ?? buildIceServers(config),
+    sleepTimeout: options.sleepTimeout ?? config.timeouts.sleep,
+    retireTimeout: options.retireTimeout ?? config.timeouts.retire,
+    lostTimeout: options.lostTimeout ?? config.timeouts.lost,
     now: options.now,
   });
   // SFU 模式：mediasoup worker 是独立进程，默认不启动以免影响单元测试；
   // 设置 ENABLE_SFU=1 或传入 options.enableSfu 开启。
   let sfu = null;
-  if (options.enableSfu === true || process.env.ENABLE_SFU === '1') {
+  if (options.enableSfu === true || config.sfu.enable) {
     sfu = new SfuService({
       onLog: options.onLog,
-      announcedIp: process.env.SFU_ANNOUNCED_IP,
-      rtcMinPort: process.env.SFU_RTC_MIN_PORT ? Number(process.env.SFU_RTC_MIN_PORT) : undefined,
-      rtcMaxPort: process.env.SFU_RTC_MAX_PORT ? Number(process.env.SFU_RTC_MAX_PORT) : undefined,
+      announcedIp: config.sfu.announcedIp,
+      rtcMinPort: config.sfu.rtcMinPort,
+      rtcMaxPort: config.sfu.rtcMaxPort,
     });
     // 先初始化 worker 再注入 hub：否则信令到达时 sfu.handle() 会在 worker 就绪前执行
     sfu.ready = sfu.init().then(() => hub.setSfu(sfu)).catch((err) => {
@@ -170,8 +189,20 @@ function createApp(options = {}) {
       socket.destroy();
       return;
     }
+    // P2：生产开启鉴权时，WS 握手必须带有效 session cookie（URL 查询 ?k= 仅作终端 key，不替代鉴权）
+    let userId = null;
+    if (config.auth.enabled) {
+      const token = parseCookies(req.headers.cookie).session;
+      userId = auth.resolveSession(token);
+      if (!userId) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.clientKey = clientKey;
+      ws.userId = userId;
       wss.emit('connection', ws, req);
     });
   });
@@ -194,13 +225,14 @@ function createApp(options = {}) {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     if (sfu) await sfu.close();
+    if (!config.__db && db.open) db.close();
   }
 
-  return { server, wss, hub, close };
+  return { server, wss, hub, close, auth, apiHandler };
 }
 
-function printAddresses(port) {
-  const protocol = process.env.TLS_KEY && process.env.TLS_CERT ? 'https' : 'http';
+function printAddresses(port, config) {
+  const protocol = config.tls.enabled ? 'https' : 'http';
   console.log(`\n  语音呼叫演示服务已启动`);
   console.log(`  本机访问：${protocol}://localhost:${port}`);
   const interfaces = os.networkInterfaces();
@@ -218,9 +250,10 @@ function printAddresses(port) {
 }
 
 if (require.main === module) {
-  const port = Number(process.env.PORT) || 3000;
-  const app = createApp({ onLog: (msg) => console.log(msg) });
-  app.server.listen(port, '0.0.0.0', () => printAddresses(port));
+  const config = loadConfig();
+  const port = config.server.port;
+  const app = createApp({ config, onLog: (msg) => console.log(msg) });
+  app.server.listen(port, '0.0.0.0', () => printAddresses(port, config));
   process.on('SIGINT', async () => {
     await app.close();
     process.exit(0);

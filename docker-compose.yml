@@ -20,8 +20,15 @@ services:
       - SFU_RTC_MAX_PORT=40015
       # STUN 走国内可达优先；如需 TURN 穿透，在此追加 TURN_URL / TURN_USERNAME / TURN_CREDENTIAL
       - STUN_URL=stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
+      # P1：SQLite 数据库目录（具名卷持久化，容器重建不丢数据）
+      - DATA_DIR=/data
+    volumes:
+      - webth-data:/data
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  webth-data:

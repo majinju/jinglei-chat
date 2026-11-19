@@ -5,3 +5,12 @@ certs/
 
 # 测试截图产物
 test/test-artifacts/
+
+# P1：环境变量与持久化数据（密钥/数据库绝不入库）
+.env
+.env.local
+.env.*.local
+data/
+*.db
+*.db-wal
+*.db-shm

@@ -10,11 +10,14 @@
     "tunnel": "cross-env ENABLE_SFU=1 node scripts/tunnel.js",
     "serve": "cross-env ENABLE_SFU=1 node scripts/tunnel.js",
     "cert": "node scripts/gen-cert.js",
+    "db:init": "node lib/db.js",
     "build:vendor": "esbuild node_modules/mediasoup-client/lib/index.js --bundle --format=iife --global-name=mediasoupClient --outfile=public/vendor/mediasoup-client.js",
     "desktop": "electron desktop/main.js",
-    "test": "node --test --test-concurrency=1 test/signaling.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
+    "test": "node --test --test-concurrency=1 test/signaling.test.js test/config.test.js test/db.test.js test/db-auth.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
     "test:deployed": "node --test --test-concurrency=1 test/deployed.test.js",
     "test:real-ui": "node --test --test-concurrency=1 test/real-ui.test.js",
+    "test:p1": "node --test test/config.test.js test/db.test.js",
+    "test:p2": "node --test test/db-auth.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js",
     "test:unit": "node --test test/signaling.test.js",
     "test:integration": "node --test test/integration.test.js",
     "test:e2e": "node --test test/e2e.test.js"
@@ -23,8 +26,11 @@
     "node": ">=18"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^12.11.1",
     "mediasoup": "^3.32.2",
     "mediasoup-client": "^3.26.0",
+    "nodemailer": "^10.6.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
