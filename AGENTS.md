@@ -1,6 +1,6 @@
 # AGENTS.md — webth 开发指引
 
-面向后续 AI Agent 与开发者，简明列出约定。详细设计见 `DESIGN.md`，阶段计划见 `PLAN-P0.md`。
+面向后续 AI Agent 与开发者，简明列出约定。详细设计见 `docs/DESIGN.md`，阶段计划见 `docs/PLAN-P0.md` ~ `PLAN-P5.md`，历史界面截图也在 `docs/`。
 
 ## 项目定位
 
@@ -13,7 +13,8 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 - `lib/` — 服务端模块（signaling / sfu / db / services）
 - `public/` — 前端（app.js 门面 + core/ + features/）
 - `desktop/` — Electron 置顶悬浮窗
-- `scripts/` — 证书、HTTPS、隧道、nginx UDP 配置片段
+- `docs/` — 设计文档（DESIGN）、阶段计划（PLAN-P0~P5）、历史界面截图
+- `scripts/` — 证书、HTTPS、隧道、nginx UDP 配置片段、coturn TURN 配置
 - `test/` — 单元 / 集成 / E2E / 部署验证 / 真实UI测试
 
 ## 开发要求
