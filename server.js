@@ -9,7 +9,7 @@ const { WebSocketServer } = require('ws');
 const { SignalingHub } = require('./lib/signaling');
 const { SfuService } = require('./lib/sfu');
 const { loadConfig } = require('./lib/config');
-const { createDb, migrate } = require('./lib/db');
+const { createDb, migrate, seedAdmin } = require('./lib/db');
 const { createMailer } = require('./lib/services/mail');
 const { createAuthService } = require('./lib/services/auth');
 const { createApiHandler, parseCookies } = require('./lib/services/api');
@@ -121,7 +121,9 @@ function createApp(options = {}) {
 
   // ---- P2 权限：组装数据层与鉴权服务 ----
   const db = config.__db ?? createDb({ dataDir: config.data.dir });
-  if (!config.__db) migrate(db);
+  migrate(db);
+  // 首次启动自动创建种子管理员（幂等；SEED_PASSWORD 来自 .env）
+  seedAdmin(db, config.auth.seed);
   const mailer = config.__mailer ?? createMailer(config);
   const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
   config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
