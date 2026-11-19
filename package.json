@@ -36,6 +36,7 @@
     "better-sqlite3": "^12.11.1",
     "mediasoup": "^3.32.2",
     "mediasoup-client": "^3.26.0",
+    "mysql2": "^3.24.6",
     "nodemailer": "^10.6.0",
     "ws": "^8.18.0"
   },

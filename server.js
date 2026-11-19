@@ -291,13 +291,47 @@ function printAddresses(port, config) {
 }
 
 if (require.main === module) {
-  const config = loadConfig();
-  const port = config.server.port;
-  const app = createApp({ config, onLog: (msg) => console.log(msg) });
-  app.server.listen(port, '0.0.0.0', () => printAddresses(port, config));
-  process.on('SIGINT', async () => {
-    await app.close();
-    process.exit(0);
+  (async () => {
+    const config = loadConfig();
+    const port = config.server.port;
+
+    // P8：启用 MySQL 时，先异步建连/迁移/加载，再注入 __db 保持 createApp 同步语义
+    let mysqlDb = null;
+    if (config.mysql.enabled) {
+      const { createMySqlDb } = require('./lib/mysql-store');
+      const path = require('node:path');
+      const backfillFile = path.join(config.data.dir, 'webth.db');
+      try {
+        mysqlDb = await createMySqlDb(config.mysql, {
+          codeIntervalMs: config.auth?.codeIntervalMs,
+          backfillFile,
+          onLog: (m) => console.log(m),
+          onWarn: (m) => console.error(m),
+        });
+        config.__db = mysqlDb;
+        console.log(`[MySQL] 已连接 ${config.mysql.host}:${config.mysql.port}/${config.mysql.database}，内存镜像就绪。`);
+      } catch (err) {
+        console.error(`[MySQL] 连接失败，回退 SQLite：${err.message}`);
+        mysqlDb = null;
+        config.__db = undefined;
+      }
+    }
+
+    const app = createApp({ config, onLog: (msg) => console.log(msg) });
+    app.server.listen(port, '0.0.0.0', () => printAddresses(port, config));
+    const shutdown = async () => {
+      await app.close();
+      if (mysqlDb?.__mysql) {
+        try { await mysqlDb.__mysql.flush(); await mysqlDb.__mysql.close(); }
+        catch (err) { console.error('[MySQL] 关闭失败', err); }
+      }
+      process.exit(0);
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  })().catch((err) => {
+    console.error('[启动失败]', err);
+    process.exit(1);
   });
 }
 
