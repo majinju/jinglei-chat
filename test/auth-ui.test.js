@@ -38,7 +38,8 @@ before(async () => {
       '--autoplay-policy=no-user-gesture-required', '--no-sandbox'],
   });
   const config = loadConfig({ NODE_ENV: 'development', AUTH_ENABLED: '1', DEMO_SHOW_CODE: 'true' });
-  db = createDb({ dataDir: ':memory:' });
+  // 测试用 1.5s 限频窗口：注册与忘记密码流程需要短时间内对同一邮箱连续发码
+  db = createDb({ dataDir: ':memory:', codeIntervalMs: 500 });
   migrate(db);
   config.__db = db;
   config.__mailer = { sendCode: async () => ({ skipped: true }) };
@@ -99,6 +100,66 @@ browserTest('auth-ui: 未登录拦截 → 注册 → 主界面 → 刷新 → �
   // 7. 用注册的账号（邮箱）登录
   await page.locator('#authEmail').fill(`ui${stamp}@example.com`);
   await page.locator('#authPassword').fill('pass1234');
+  await page.locator('#authSubmit').click();
+  await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 10000 });
+  assert.equal(await page.evaluate(() => !!window.__voiceClient), true);
+
+  await context.close();
+});
+
+browserTest('auth-ui: 忘记密码 → 邮箱验证码重置 → 新密码登录', async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(baseUrl);
+
+  // 先注册一个专用账号（验证码走演示模式 devCode）
+  await page.waitForSelector('#authPage:not(.hidden)', { timeout: 10000 });
+  await page.locator('[data-auth-tab="register"]').click();
+  await page.waitForSelector('#authPhone');
+  const stamp = Date.now();
+  const email = `forgot${stamp}@example.com`;
+  await page.locator('#authPhone').fill(`137${String(stamp).slice(-8)}`);
+  await page.locator('#authEmail').fill(email);
+  await page.locator('#authPassword').fill('oldpass123');
+  await page.locator('#authName').fill('重置测试');
+  await page.locator('#sendCodeBtn').click();
+  await page.waitForSelector('#devCodeHint:not(.hidden)', { timeout: 10000 });
+  await page.locator('#authCode').fill((await page.locator('#devCodeHint').textContent()).match(/\d{6}/)[0]);
+  await page.locator('#authSubmit').click();
+  await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 10000 });
+
+  // 登出 → 登录页出现「忘记密码？」
+  await page.locator('#logoutBtn').click();
+  await page.waitForSelector('#authPage:not(.hidden)', { timeout: 10000 });
+  await page.locator('#forgotBtn').click();
+  await page.waitForSelector('#authCode', { timeout: 5000 });
+  assert.match(await page.locator('#authCard h2').textContent(), /重置密码/);
+
+  // 未注册邮箱：发送按钮应报错提示（真实 fetch 走服务端校验）
+  await page.locator('#authEmail').fill(`nobody${stamp}@example.com`);
+  await page.locator('#sendCodeBtn').click();
+  await page.waitForSelector('#authError:not(.hidden)', { timeout: 10000 });
+  assert.match(await page.locator('#authError').textContent(), /未注册/);
+
+  // 已注册邮箱：发送重置码（devCode 显示）→ 填码 + 新密码 → 重置成功回到登录页
+  // 显式等待超过限频窗口（500ms），保证与注册发送之间隔开
+  await page.waitForTimeout(900);
+  await page.locator('#authEmail').fill(email);
+  await page.locator('#sendCodeBtn').click();
+  await page.waitForSelector('#devCodeHint:not(.hidden)', { timeout: 10000 });
+  await page.locator('#authCode').fill((await page.locator('#devCodeHint').textContent()).match(/\d{6}/)[0]);
+  await page.locator('#authPassword').fill('newpass456');
+  await page.locator('#authSubmit').click();
+  await page.waitForSelector('#authError.auth-ok', { timeout: 10000 });
+  assert.match(await page.locator('#authError').textContent(), /密码已重置/);
+
+  // 新密码可登录，旧密码被拒
+  await page.locator('#authEmail').fill(email);
+  await page.locator('#authPassword').fill('oldpass123');
+  await page.locator('#authSubmit').click();
+  await page.waitForSelector('#authError:not(.hidden)', { timeout: 10000 });
+  assert.match(await page.locator('#authError').textContent(), /账号或密码错误/);
+  await page.locator('#authPassword').fill('newpass456');
   await page.locator('#authSubmit').click();
   await page.locator('#authPage').waitFor({ state: 'hidden', timeout: 10000 });
   assert.equal(await page.evaluate(() => !!window.__voiceClient), true);

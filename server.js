@@ -121,7 +121,7 @@ function createApp(options = {}) {
   let server;
 
   // ---- P2 权限：组装数据层与鉴权服务 ----
-  const db = config.__db ?? createDb({ dataDir: config.data.dir });
+  const db = config.__db ?? createDb({ dataDir: config.data.dir, codeIntervalMs: config.auth?.codeIntervalMs });
   migrate(db);
   // 首次启动自动创建种子管理员（幂等；SEED_PASSWORD 来自 .env）
   seedAdmin(db, config.auth.seed);
