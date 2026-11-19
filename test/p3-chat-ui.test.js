@@ -66,6 +66,8 @@ async function makeLoggedInPage(user) {
 }
 
 async function joinMeeting(page, room, name) {
+  // P6 重构后默认视图是聊天列表，先切到「会议」入口
+  await page.locator('#navMeet').click();
   await page.locator('#meetRoomInput').fill(room);
   await page.locator('#meetName').fill(name);
   await page.locator('#meetJoinBtn').click();
@@ -84,20 +86,21 @@ browserTest('p3-chat: 群聊实时到达 + 好友申请同意 + 私聊', async (
     await joinMeeting(pageA, 'CHATROOM', '甲');
     await joinMeeting(pageB, 'CHATROOM', '乙');
 
-    // 2. A 打开聊天面板，B 打开聊天面板
-    await pageA.locator('#chatBtn').click();
+    // 2. A/B 打开会议群聊抽屉
+    await pageA.locator('#meetChatBtn').click();
     await pageA.waitForSelector('#chatPanel:not(.hidden)');
-    await pageB.locator('#chatBtn').click();
+    await pageB.locator('#meetChatBtn').click();
     await pageB.waitForSelector('#chatPanel:not(.hidden)');
 
-    // 3. A 发文字 → B 收到
-    await pageA.locator('#chatInput').fill('你好，乙');
-    await pageA.locator('#chatSend').click();
-    await pageB.waitForFunction(() => document.querySelectorAll('#chatLog .chat-bubble').length >= 1, { timeout: 10000 });
-    const bText = await pageB.locator('#chatLog').textContent();
+    // 3. A 发文字 → B 收到（会议群聊走 meetChatLog / meetChatInput）
+    await pageA.locator('#meetChatInput').fill('你好，乙');
+    await pageA.locator('#meetChatForm button[type=submit]').click();
+    await pageB.waitForFunction(() => document.querySelectorAll('#meetChatLog .chat-bubble').length >= 1, { timeout: 10000 });
+    const bText = await pageB.locator('#meetChatLog').textContent();
     assert.match(bText, /你好，乙/);
 
-    // 4. A 加好友：B 通讯录搜索 A 的账号并发申请
+    // 4. A 加好友：B 打开通讯录 → 添加好友页搜索 A 的账号并发申请
+    await pageB.locator('#navContacts').click();
     await pageB.locator('#contactsBtn').click();
     await pageB.waitForSelector('#contactsPanel:not(.hidden)');
     await pageB.locator('#contactSearchInput').fill(`cha${stamp}@x.cn`);
@@ -105,23 +108,24 @@ browserTest('p3-chat: 群聊实时到达 + 好友申请同意 + 私聊', async (
     await pageB.waitForSelector('[data-add-friend]', { timeout: 8000 });
     await pageB.locator('[data-add-friend]').click();
 
-    // 5. A 收到申请并同意
-    await pageA.locator('#contactsBtn').click();
+    // 5. A 收到申请（信号轨徽标 + 待处理列表）并同意
+    await pageA.waitForFunction(() => !document.getElementById('navContactsBadge')?.classList.contains('hidden'), { timeout: 8000 });
+    await pageA.locator('#navContacts').click();
     await pageA.waitForSelector('[data-accept-friend]', { timeout: 8000 });
     await pageA.locator('[data-accept-friend]').first().click();
 
-    // 6. B 好友列表出现甲，点私聊
+    // 6. B 好友列表出现甲，点私聊 → 主区域打开聊天窗口
+    await pageB.locator('#contactsClose').click(); // 从添加好友页返回通讯录
     await pageB.waitForSelector(`[data-dm="${userA.id}"]`, { timeout: 8000 });
     await pageB.locator(`[data-dm="${userA.id}"]`).click();
-    await pageB.waitForSelector('#chatPanel:not(.hidden)');
+    await pageB.waitForSelector('#chatWindow:not(.hidden)');
     // 7. B 发私聊 → A 打开与 B 的私聊窗口后能看到
     await pageB.locator('#chatInput').fill('私聊你好');
     await pageB.locator('#chatSend').click();
-    await pageA.waitForTimeout(1000); // 等消息落库/推送
     // A 从通讯录打开与 B 的私聊（好友关系已建立，B 在 A 的好友列表）
-    await pageA.locator('#contactsBtn').click();
-    await pageA.waitForSelector(`[data-dm="${userB.id}"]`, { timeout: 8000 });
+    await pageA.locator('#contactsClose').click().catch(() => {}); // A 若在添加好友页先返回
     await pageA.locator(`[data-dm="${userB.id}"]`).click();
+    await pageA.waitForSelector('#chatWindow:not(.hidden)');
     await pageA.waitForFunction(() => document.getElementById('chatLog')?.textContent.includes('私聊你好'), { timeout: 10000 });
     const aText = await pageA.locator('#chatLog').textContent();
     assert.match(aText, /私聊你好/);

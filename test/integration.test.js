@@ -80,7 +80,7 @@ test('静态资源可访问，且阻止目录穿越', async () => {
   const html = await fetch(baseUrl + '/');
   assert.equal(html.status, 200);
   assert.match(html.headers.get('content-type'), /text\/html/);
-  assert.match(await html.text(), /语音呼叫演示/);
+  assert.match(await html.text(), /通信工作台/);
 
   const script = await fetch(baseUrl + '/app.js');
   assert.equal(script.status, 200);

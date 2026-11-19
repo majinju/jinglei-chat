@@ -48,12 +48,6 @@ class VoiceClient {
     this.dom = {
       badge: document.getElementById('connBadge'),
       myId: document.getElementById('myId'),
-      copyBtn: document.getElementById('copyBtn'),
-      callForm: document.getElementById('callForm'),
-      targetInput: document.getElementById('targetInput'),
-      callBtn: document.getElementById('callBtn'),
-      peerList: document.getElementById('peerList'),
-      peerCount: document.getElementById('peerCount'),
       statusCard: document.getElementById('statusCard'),
       statusText: document.getElementById('statusText'),
       statusPeer: document.getElementById('statusPeer'),
@@ -69,13 +63,11 @@ class VoiceClient {
       remoteAudio: document.getElementById('remoteAudio'),
       playHint: document.getElementById('playHint'),
       resetBtn: document.getElementById('resetBtn'),
-      onlyAwake: document.getElementById('onlyAwake'),
       formHint: document.getElementById('formHint'),
       mediaWarn: document.getElementById('mediaWarn'),
       mediaWarnText: document.getElementById('mediaWarnText'),
       bgHint: document.getElementById('bgHint'),
       // 视频通话
-      videoToggle: document.getElementById('videoToggle'),
       camBtn: document.getElementById('camBtn'),
       videoPanel: document.getElementById('videoPanel'),
       remoteVideo: document.getElementById('remoteVideo'),
@@ -95,11 +87,13 @@ class VoiceClient {
       meetJoinBtn: document.getElementById('meetJoinBtn'),
       meetLeaveBtn: document.getElementById('meetLeaveBtn'),
       meetLeaveBtn2: document.getElementById('meetLeaveBtn2'),
+      meetQuickBtn: document.getElementById('meetQuickBtn'),
       meetVideo: document.getElementById('meetVideo'),
       meetMode: document.getElementById('meetMode'),
       meetName: document.getElementById('meetName'),
       meetHint: document.getElementById('meetHint'),
       meetStage: document.getElementById('meetStage'),
+      meetEmpty: document.getElementById('meetEmpty'),
       meetRoomLabel: document.getElementById('meetRoomLabel'),
       meetModeLabel: document.getElementById('meetModeLabel'),
       meetCount: document.getElementById('meetCount'),
@@ -109,6 +103,7 @@ class VoiceClient {
       shareBtn: document.getElementById('shareBtn'),
       boardBtn: document.getElementById('boardBtn'),
       fileBtn: document.getElementById('fileBtn'),
+      chatBtn: document.getElementById('meetChatBtn') || document.getElementById('chatBtn'),
       pipBtn: document.getElementById('pipBtn'),
       boardPanel: document.getElementById('boardPanel'),
       boardCanvas: document.getElementById('boardCanvas'),
@@ -124,16 +119,23 @@ class VoiceClient {
       fileTarget: document.getElementById('fileTarget'),
       fileList: document.getElementById('fileList'),
       fileIncoming: document.getElementById('fileIncoming'),
-      // 功能切换 tab
+      // 导航与视图
+      appShell: document.getElementById('appShell'),
+      navChat: document.getElementById('navChat'),
+      navContacts: document.getElementById('navContacts'),
+      navMeet: document.getElementById('navMeet'),
       tabCall: document.getElementById('tabCall'),
-      tabMeeting: document.getElementById('tabMeeting'),
       panelCall: document.getElementById('panelCall'),
-      panelMeeting: document.getElementById('panelMeeting'),
+      viewChatList: document.getElementById('viewChatList'),
+      viewContacts: document.getElementById('viewContacts'),
+      viewMeet: document.getElementById('viewMeet'),
+      contactsPanel: document.getElementById('contactsPanel'),
+      chatWindow: document.getElementById('chatWindow'),
+      chatEmpty: document.getElementById('chatEmpty'),
     };
 
     this.ws = null;
     this.id = null;
-    this.peers = new Map();
     this.pc = null;
     this.localStream = null;
     this.remoteStream = null;
@@ -150,7 +152,6 @@ class VoiceClient {
     this.connectTimeoutId = null;
     this.connectTimeoutMs = 25_000;
     this.reconnectTimer = null;
-    this.onlyAwake = false;
     this.clientKey = getClientKey();
     /** 媒体（麦克风）是否可用：非安全上下文下浏览器会禁用麦克风 */
     this.mediaOk = false;
@@ -159,30 +160,22 @@ class VoiceClient {
     /** 屏幕常亮句柄 */
     this.wakeLock = null;
     // ---- 视频通话 ----
-    /** 本端是否希望本次通话包含视频（发起方=勾选状态；应答方=对端 offer 是否带视频） */
     this.wantVideo = false;
-    /** 本端视频轨是否成功采集（失败时降级为纯语音） */
     this.videoAvailable = false;
-    /** 摄像头当前是否开启 */
     this.cameraOn = true;
     // ---- 录音 ----
     /** @type {MediaRecorder|null} */
     this.recorder = null;
     this.recordChunks = [];
     this.recordStartAt = null;
-    /** 录音用的 AudioContext（把本地麦克风与远端音频混流） */
     this.recordCtx = null;
-    /** 录音是否处于"用户手动关闭"状态（避免默认值反复自动开启） */
     this.recordStopped = false;
     /** ICE 信令链路计数：sent=本端发出 recv=本端收到 added=成功添加 queued=排队中 */
     this.iceStats = { sent: 0, recv: 0, added: 0, queued: 0, errors: [] };
-    /** 打洞失败诊断的摘要暂存（用于上报） */
     this._lastLocalSummary = '?';
     this._lastRemoteSummary = '?';
     this._lastPairSummary = '?';
-    /** 是否为本端创建的 offer（ICE 重启时由发起方主导） */
     this._initiator = false;
-    /** pc 在页面后台期间失败：暂不挂断，回前台后尝试恢复 */
     this._failedWhileHidden = false;
     this._recoverTimer = null;
 
@@ -190,14 +183,15 @@ class VoiceClient {
     /** @type {MeetingSession|null} 会议会话（与 1:1 通话互斥） */
     this.meeting = null;
     this.meetingActive = false;
-    /** 当前显示的顶部功能 tab：'call' | 'meeting' */
-    this.activeTab = 'meeting';
+    /** 当前导航视图：'chat' | 'contacts' | 'meet' */
+    this.activeNav = 'chat';
+    /** 添加好友页是否展开 */
+    this._addFriendOpen = false;
     /** 当前正在共享屏幕的成员编号（自己或对方），null 表示无人共享 */
     this.sharerId = null;
 
-    // 恢复上次记住的默认值：视频开关 / 接通自动录音
+    // 恢复上次记住的默认值：接通自动录音
     try {
-      this.dom.videoToggle.checked = localStorage.getItem('voice-call-video-default') === '1';
       this.dom.recordDefault.checked = localStorage.getItem('voice-call-record-default') === '1';
     } catch {
       // localStorage 不可用（隐私模式等）时使用界面默认值
@@ -212,12 +206,16 @@ class VoiceClient {
       });
     }
 
-    // P3：聊天与关系 UI（门面不变，挂在 this.chat）
+    // P6：聊天与关系 UI（门面不变，挂在 this.chat）
     if (window.createChatUI) {
       this.chat = window.createChatUI({
         send: (msg) => this.send(msg),
+        sendQuiet: (msg) => this.sendQuiet(msg),
         getRoomId: () => this.meeting?.roomId || null,
         escapeHtml,
+        notify: (msg) => this.showToast(msg),
+        onCallFriend: (userId, video) => this._callFriend(userId, video),
+        onViewChanged: (v) => this._onChatViewEvent(v),
       });
       this.chat.bindUI();
     }
@@ -292,15 +290,9 @@ class VoiceClient {
     try {
       if (ok) {
         this.dom.mediaWarn.classList.add('hidden');
-        this.dom.formHint.textContent = '首次通话需允许浏览器使用麦克风。';
-        this.dom.formHint.classList.remove('warn');
       } else {
         this.dom.mediaWarnText.textContent = reason;
         this.dom.mediaWarn.classList.remove('hidden');
-        this.dom.formHint.textContent = '当前环境无法使用麦克风，无法发起通话。请按上方提示改用 HTTPS 访问。';
-        this.dom.formHint.classList.add('warn');
-        this.dom.callBtn.disabled = true;
-        this.dom.callBtn.title = '当前环境无法使用麦克风';
       }
     } catch (err) {
       console.warn('媒体提示渲染失败', err);
@@ -338,9 +330,7 @@ class VoiceClient {
       } else {
         this._cleanup();
         this.id = null;
-        this.peers.clear();
         this.dom.myId.textContent = '------';
-        this.renderPeers();
         this.setStatus('offline');
       }
       clearTimeout(this.reconnectTimer);
@@ -377,13 +367,10 @@ class VoiceClient {
       case 'welcome':
         this.id = msg.id;
         this.iceServers = msg.iceServers?.length ? msg.iceServers : DEFAULT_ICE_SERVERS;
-        this.peers = new Map((msg.peers ?? []).map((p) => [p.id, { awake: true, busy: false, ...p }]));
-        this.dom.myId.textContent = this.id;
+        this.dom.myId.textContent = this.id; // 终端编号仅内部使用（隐藏节点）
         this.setBadge('online', '在线');
         // 通话中掉线重连：若媒体通道仍在则恢复通话，否则回到空闲
         if (this.meetingActive) {
-          // 会议中重连：Mesh 模式可重新 join（重建所有 pc）；
-          // SFU 模式需重建 transport，直接提示用户重新加入更可靠。
           const roomId = this.meeting?.roomId;
           if (this.meeting?.mode === 'sfu') {
             this._leaveMeeting();
@@ -399,28 +386,9 @@ class VoiceClient {
           // 本地已无通话，主动清理服务端可能残留的"通话中"状态
           this.sendQuiet({ type: 'reset-call' });
         }
-        this.renderPeers();
-        if (msg.resumed) this.showToast('已恢复连接，编号保持不变');
-        break;
-
-      case 'peer-joined':
-        this.peers.set(msg.id, { id: msg.id, awake: true, busy: false });
-        this.renderPeers();
-        break;
-
-      case 'peer-resumed':
-        this.peers.set(msg.id, { ...(this.peers.get(msg.id) ?? {}), id: msg.id, awake: true });
-        this.renderPeers();
-        break;
-
-      case 'peer-sleeping':
-        this.peers.set(msg.id, { ...(this.peers.get(msg.id) ?? {}), id: msg.id, awake: false });
-        this.renderPeers();
-        break;
-
-      case 'peer-left':
-        this.peers.delete(msg.id);
-        this.renderPeers();
+        if (msg.resumed) this.showToast('已恢复连接');
+        // P6：连接建立后补拉好友/申请/会话列表（构造期 WS 未开时的兜底）
+        this.chat?.refresh?.();
         break;
 
       case 'calling':
@@ -434,15 +402,13 @@ class VoiceClient {
 
       case 'incoming':
         this.peerId = msg.from;
-        // P3+：来电方优先显示账号姓名（从好友列表解析），未知则回退终端编号
+        // 来电方显示账号姓名（从好友列表解析），未知则回退终端编号
         this.peerName = this._resolveUserName(msg.fromUserId) || null;
-        // 来电时自动切到通话 tab，让状态卡/接听入口可见（不影响任何进行中的会议）
-        this._switchTab('call');
         // 对端是否发起的是视频通话：来电弹窗给出标识，接听即视为同意开启视频
         this.wantVideo = Boolean(msg.video);
         this.dom.incomingBadge.classList.toggle('hidden', !this.wantVideo);
         this.setStatus('incoming', msg.from);
-        this.dom.incomingFrom.textContent = this.peerName ? `${this.peerName}（${msg.from}）` : msg.from;
+        this.dom.incomingFrom.textContent = this.peerName || msg.from;
         break;
 
       case 'accepted':
@@ -977,7 +943,8 @@ class VoiceClient {
     this.peerId = null;
     this.peerName = null;
     this.muted = false;
-    this.dom.muteBtn.textContent = '静音';
+    this._setToolText(this.dom.muteBtn, '静音');
+    this.dom.muteBtn.classList.remove('on');
     // 视频状态复位
     this.dom.remoteVideo.srcObject = null;
     this.dom.localVideo.srcObject = null;
@@ -986,7 +953,7 @@ class VoiceClient {
     this.videoAvailable = false;
     this.wantVideo = false;
     this.cameraOn = true;
-    this.dom.camBtn.textContent = '关闭摄像头';
+    this._setToolText(this.dom.camBtn, '关闭摄像头');
     // 录音收尾：停止录制并生成可下载文件
     this._stopRecording(true);
     if (this.recordCtx) {
@@ -1043,7 +1010,8 @@ class VoiceClient {
     if (!tracks.length) return;
     this.cameraOn = !this.cameraOn;
     tracks.forEach((track) => { track.enabled = this.cameraOn; });
-    this.dom.camBtn.textContent = this.cameraOn ? '关闭摄像头' : '开启摄像头';
+    this._setToolText(this.dom.camBtn, this.cameraOn ? '关闭摄像头' : '开启摄像头');
+    this.dom.camBtn.classList.toggle('on', !this.cameraOn);
     this.dom.localVideo.classList.toggle('cam-off', !this.cameraOn);
     this.showToast(this.cameraOn ? '摄像头已开启' : '摄像头已关闭（对方将看不到你）', 2500);
   }
@@ -1160,7 +1128,7 @@ class VoiceClient {
   /** 录音按钮文案、状态样式与"录音中"计时徽标 */
   _renderRecordBtn() {
     const recording = Boolean(this.recorder);
-    this.dom.recordBtn.textContent = recording ? '停止录音' : '开始录音';
+    this._setToolText(this.dom.recordBtn, recording ? '停止录音' : '开始录音');
     this.dom.recordBtn.classList.toggle('recording', recording);
     this.dom.recBadge.classList.toggle('hidden', !recording);
   }
@@ -1213,20 +1181,60 @@ class VoiceClient {
 
   // ---------------- UI ----------------
 
+  // ---------------- 导航与视图 ----------------
+
   /**
-   * 切换顶部功能 tab。只控制面板显示，绝不调用 endCall/leaveMeeting，
-   * 因此不会中断进行中的 1:1 通话或多人会议。
-   * @param {'call'|'meeting'} name
+   * 切换主导航：chat（聊天）/ contacts（通讯录）/ meet（会议）。
+   * 只切换列表页与主区域视图，绝不中断进行中的通话或会议。
+   * @param {'chat'|'contacts'|'meet'} name
    */
-  _switchTab(name) {
-    const isCall = name === 'call';
-    this.activeTab = isCall ? 'call' : 'meeting';
-    this.dom.tabCall.classList.toggle('active', isCall);
-    this.dom.tabMeeting.classList.toggle('active', !isCall);
-    this.dom.tabCall.setAttribute('aria-selected', String(isCall));
-    this.dom.tabMeeting.setAttribute('aria-selected', String(!isCall));
-    this.dom.panelCall.classList.toggle('hidden', !isCall);
-    this.dom.panelMeeting.classList.toggle('hidden', isCall);
+  _switchNav(name) {
+    this.activeNav = name;
+    const isChat = name === 'chat';
+    const isContacts = name === 'contacts';
+    const isMeet = name === 'meet';
+    this.dom.navChat.classList.toggle('active', isChat);
+    this.dom.navContacts.classList.toggle('active', isContacts);
+    this.dom.navMeet.classList.toggle('active', isMeet);
+    this.dom.viewChatList.classList.toggle('hidden', !isChat);
+    this.dom.viewContacts.classList.toggle('hidden', !isContacts);
+    this.dom.viewMeet.classList.toggle('hidden', !isMeet);
+    // 主区域：聊天视图显示窗口/空态；会议视图显示舞台/空态
+    if (isChat) {
+      const dmOpen = this.chat?.getState().currentDm;
+      this.dom.chatWindow.classList.toggle('hidden', !dmOpen);
+      this.dom.chatEmpty.classList.toggle('hidden', Boolean(dmOpen));
+      this.dom.meetStage.classList.add('hidden');
+      this.dom.meetEmpty.classList.add('hidden');
+      this._onChatViewEvent('chat-nav');
+    } else {
+      this.dom.chatWindow.classList.add('hidden');
+      this.dom.chatEmpty.classList.add('hidden');
+    }
+    if (isMeet) {
+      this.dom.meetStage.classList.toggle('hidden', !this.meetingActive);
+      this.dom.meetEmpty.classList.toggle('hidden', this.meetingActive);
+    }
+    this.dom.contactsPanel.classList.toggle('hidden', !this._addFriendOpen);
+  }
+
+  /** ChatUI 的视图事件：添加好友页开关、私聊窗口开关（移动端联动布局） */
+  _onChatViewEvent(event) {
+    if (event === 'addfriend-open') {
+      this._addFriendOpen = true;
+      this._switchNav('contacts');
+      this.dom.contactsPanel.classList.remove('hidden');
+      this.dom.viewContacts.classList.add('hidden');
+    } else if (event === 'addfriend-close') {
+      this._addFriendOpen = false;
+      this.dom.contactsPanel.classList.add('hidden');
+      this.dom.viewContacts.classList.remove('hidden');
+    } else if (event === 'chat-open') {
+      this._switchNav('chat');
+    }
+    // 移动端：打开会话/会议时主区域覆盖列表栏
+    const mobile = window.matchMedia('(max-width: 920px)').matches;
+    this.dom.appShell?.classList.toggle('mobile-main', mobile && (event === 'chat-open' || this.meetingActive));
   }
 
   // ---------------- 多人会议 ----------------
@@ -1278,11 +1286,12 @@ class VoiceClient {
       this.meetingActive = false;
       return;
     }
-    // 入会成功后确保在会议 tab，会议舞台可见
-    this._switchTab('meeting');
+    // 入会成功后切到会议视图，会议舞台可见
+    this._switchNav('meet');
     this.dom.meetJoinBtn.disabled = true;
     this.dom.meetLeaveBtn.classList.remove('hidden');
     this.dom.meetStage.classList.remove('hidden');
+    this.dom.meetEmpty.classList.add('hidden');
     this.dom.meetRoomLabel.textContent = `会议 ${roomId.toUpperCase()}`;
     this.dom.meetModeLabel.textContent = mode === 'sfu' ? 'SFU 中转' : 'P2P Mesh';
     this.dom.meetHint.textContent = '会议中：可共享屏幕、使用白板、传文件';
@@ -1298,17 +1307,20 @@ class VoiceClient {
     if (this.sharing || this.sharerId === this.id) await this._stopScreenShare();
     this.sharing = false;
     this.sharerId = null;
-    this.dom.shareBtn.textContent = '共享屏幕';
+    this._setToolText(this.dom.shareBtn, '共享屏幕');
+    this.dom.shareBtn.classList.remove('on');
     this.dom.meetStage.classList.remove('sharing');
     this.board?.close();
     this.board = null;
     this.dom.boardPanel.classList.add('hidden');
-    this.dom.boardBtn.textContent = '白板';
+    this._setToolText(this.dom.boardBtn, '白板');
+    this.dom.boardBtn.classList.remove('on');
     this.files?.dispose();
     this.files = null;
     this._clearFileIncoming();
     this.dom.filePanel.classList.add('hidden');
-    this.dom.fileBtn.textContent = '传文件';
+    this._setToolText(this.dom.fileBtn, '传文件');
+    this.dom.fileBtn.classList.remove('on');
     if (this._desktopPipOpen) {
       window.desktopFloat?.close();
       this._desktopPipOpen = false;
@@ -1320,13 +1332,14 @@ class VoiceClient {
     clearInterval(this._pipStreamUpdater);
     const inPagePip = document.getElementById('inPagePip');
     if (inPagePip) inPagePip.classList.add('hidden');
-    this.dom.pipBtn.textContent = '悬浮窗';
+    this._setToolText(this.dom.pipBtn, '悬浮窗');
     this.meeting?.leave();
     this.meetingActive = false;
     this.dom.meetJoinBtn.disabled = false;
     this.dom.meetLeaveBtn.classList.add('hidden');
     this.dom.meetStage.classList.add('hidden');
-    this.dom.meetHint.textContent = '不同设备输入相同会议号即可进入同一会议；会议号 4~16 位字母数字。';
+    if (this.activeNav === 'meet') this.dom.meetEmpty.classList.remove('hidden');
+    this.dom.meetHint.textContent = '快速会议自动生成会议号；同一会议号即可互见。';
     this.setStatus('idle');
     this._releaseWakeLock();
   }
@@ -1401,12 +1414,12 @@ class VoiceClient {
       if (this._desktopPipOpen) {
         window.desktopFloat.close();
         this._desktopPipOpen = false;
-        this.dom.pipBtn.textContent = '悬浮窗';
+        this._setToolText(this.dom.pipBtn, '悬浮窗');
       } else {
         const frame = this._captureMeetingFrame();
         window.desktopFloat.open(frame, { roomId: this.meeting.roomId, id: this.id });
         this._desktopPipOpen = true;
-        this.dom.pipBtn.textContent = '关闭悬浮窗';
+        this._setToolText(this.dom.pipBtn, '关闭悬浮窗');
         // 每秒刷新画面快照
         this._pipStreamUpdater = setInterval(() => {
           window.desktopFloat.open(this._captureMeetingFrame(), { roomId: this.meeting.roomId });
@@ -1418,14 +1431,14 @@ class VoiceClient {
       try { await this.pipWindow.close(); } catch { /* 忽略 */ }
       this.pipWindow = null;
       clearInterval(this._pipStreamUpdater);
-      this.dom.pipBtn.textContent = '悬浮窗';
+      this._setToolText(this.dom.pipBtn, '悬浮窗');
       return;
     }
     const existingPip = document.getElementById('inPagePip');
     if (existingPip && !existingPip.classList.contains('hidden')) {
       existingPip.classList.add('hidden');
       existingPip.querySelector('video').srcObject = null;
-      this.dom.pipBtn.textContent = '悬浮窗';
+      this._setToolText(this.dom.pipBtn, '悬浮窗');
       return;
     }
     // 优先使用 Document Picture-in-Picture（真正的系统级置顶）
@@ -1471,9 +1484,9 @@ class VoiceClient {
         pip.addEventListener('pagehide', () => {
           clearInterval(this._pipStreamUpdater);
           this.pipWindow = null;
-          this.dom.pipBtn.textContent = '悬浮窗';
+          this._setToolText(this.dom.pipBtn, '悬浮窗');
         });
-        this.dom.pipBtn.textContent = '关闭悬浮窗';
+        this._setToolText(this.dom.pipBtn, '关闭悬浮窗');
         return;
       } catch (err) {
         console.warn('[PiP] Document PiP 不可用，降级为页内悬浮窗', err);
@@ -1493,14 +1506,23 @@ class VoiceClient {
     const streams = this.meeting?.remoteStreams() ?? [];
     panel.querySelector('video').srcObject = streams[0]?.stream ?? this.meeting?.localStream;
     panel.classList.remove('hidden');
-    this.dom.pipBtn.textContent = '关闭悬浮窗';
+    this._setToolText(this.dom.pipBtn, '关闭悬浮窗');
+  }
+
+  /** 工具按钮文案：按钮内含图标 + 文本 span，仅更新文本节点 */
+  _setToolText(btn, text) {
+    if (!btn) return;
+    const span = btn.querySelector('span');
+    if (span) span.textContent = text;
+    else btn.textContent = text;
   }
 
   _toggleFilePanel(show = null) {
     if (!this.meetingActive) return;
     const next = show === null ? this.dom.filePanel.classList.contains('hidden') : show;
     this.dom.filePanel.classList.toggle('hidden', !next);
-    this.dom.fileBtn.textContent = next ? '关闭文件' : '传文件';
+    this._setToolText(this.dom.fileBtn, next ? '关闭文件' : '传文件');
+    this.dom.fileBtn.classList.toggle('on', next);
     // 更新目标下拉列表（房间内其他成员）
     if (next) {
       const peers = this.meeting.remoteStreams();
@@ -1608,7 +1630,8 @@ class VoiceClient {
     if (!this.meetingActive) return;
     const next = show === null ? this.dom.boardPanel.classList.contains('hidden') : show;
     this.dom.boardPanel.classList.toggle('hidden', !next);
-    this.dom.boardBtn.textContent = next ? '关闭白板' : '白板';
+    this._setToolText(this.dom.boardBtn, next ? '关闭白板' : '白板');
+    this.dom.boardBtn.classList.toggle('on', next);
     if (next) {
       if (!this.board) {
         this.board = new Whiteboard({
@@ -1625,26 +1648,18 @@ class VoiceClient {
     }
   }
 
-  /** P3：显示/隐藏聊天面板；打开时加载会议历史并通知 ChatUI */
+  /** 会议群聊抽屉开关（会议舞台右侧）；打开时加载会议历史并通知 ChatUI */
   _toggleChat(show) {
     const panel = document.getElementById('chatPanel');
-    const contacts = document.getElementById('contactsPanel');
-    if (contacts) contacts.classList.add('hidden'); // 与通讯录互斥（直接操作，避免互相递归）
     if (!panel) return;
     panel.classList.toggle('hidden', !show);
+    this.dom.chatBtn?.classList.toggle('on', show);
     if (show) {
       this.chat?.setMyUserId(this.authUser?.id);
       this.chat?.onRoomJoined();
+      const title = document.getElementById('meetChatTitle');
+      if (title) title.textContent = `会议聊天 · ${this.meeting?.roomId || ''}`;
     }
-  }
-
-  /** P3：显示/隐藏通讯录面板 */
-  _toggleContacts(show) {
-    const panel = document.getElementById('contactsPanel');
-    const chat = document.getElementById('chatPanel');
-    if (chat) chat.classList.add('hidden');
-    if (!panel) return;
-    panel.classList.toggle('hidden', !show);
   }
 
   /**
@@ -1696,8 +1711,11 @@ class VoiceClient {
     const localStream = this.meeting.localStream;
     const hasVideo = Boolean(localStream?.getVideoTracks().length);
     const camOn = hasVideo && localStream.getVideoTracks()[0].enabled;
-    this.dom.meetCamBtn.textContent = camOn ? '关闭摄像头' : '开启摄像头';
-    this.dom.meetMicBtn.textContent = localStream?.getAudioTracks()[0]?.enabled === false ? '取消静音' : '静音';
+    this._setToolText(this.dom.meetCamBtn, camOn ? '关闭摄像头' : '开启摄像头');
+    this.dom.meetCamBtn.classList.toggle('on', !camOn);
+    const micMuted = localStream?.getAudioTracks()[0]?.enabled === false;
+    this._setToolText(this.dom.meetMicBtn, micMuted ? '取消静音' : '静音');
+    this.dom.meetMicBtn.classList.toggle('on', micMuted);
 
     const sharerId = this.sharerId;
     const isSelfSharing = Boolean(sharerId) && sharerId === this.id;
@@ -1767,19 +1785,15 @@ class VoiceClient {
   }
 
   _bindUI() {
-    // 顶部功能 tab：切到呼叫页，让拨号卡与状态卡可见
-    this.dom.tabCall.addEventListener('click', () => this._switchTab('call'));
-    this.dom.tabMeeting.addEventListener('click', () => this._switchTab('meeting'));
-    this._switchTab('meeting'); // 初始化默认 tab（多人会议）
+    // 三大主导航
+    this.dom.navChat.addEventListener('click', () => this._switchNav('chat'));
+    this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
+    this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
+    // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
+    this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
+    document.getElementById('tabMeeting')?.addEventListener('click', () => this._switchNav('meet'));
+    this._switchNav('chat'); // 初始化默认视图（聊天）
 
-    this.dom.copyBtn.addEventListener('click', () => this._copyId());
-    this.dom.callForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      // 发起 1:1 呼叫时自动切到通话 tab
-      this._switchTab('call');
-      this._unlockAudio();
-      this._startCall();
-    });
     this.dom.acceptBtn.addEventListener('click', () => {
       if (this.state !== 'incoming') return;
       this._unlockAudio();
@@ -1811,7 +1825,8 @@ class VoiceClient {
       if (!tracks.length) return;
       this.muted = !this.muted;
       tracks.forEach((track) => { track.enabled = !this.muted; });
-      this.dom.muteBtn.textContent = this.muted ? '取消静音' : '静音';
+      this._setToolText(this.dom.muteBtn, this.muted ? '取消静音' : '静音');
+      this.dom.muteBtn.classList.toggle('on', this.muted);
     });
     this.dom.playHint.addEventListener('click', () => {
       this._unlockAudio();
@@ -1822,17 +1837,6 @@ class VoiceClient {
       this.showToast('已重置当前通话状态');
       this.endCall(true);
       this.setStatus('idle');
-    });
-    // 仅显示在线终端（隐藏处于后台的终端）
-    this.dom.onlyAwake.addEventListener('change', () => {
-      this.onlyAwake = this.dom.onlyAwake.checked;
-      this.renderPeers();
-    });
-    // 视频开关：立即记住为默认值，下次通话生效（通话中不改当前协商）
-    this.dom.videoToggle.addEventListener('change', () => {
-      try {
-        localStorage.setItem('voice-call-video-default', this.dom.videoToggle.checked ? '1' : '0');
-      } catch { /* 忽略 */ }
     });
     // 自动录音默认值
     this.dom.recordDefault.addEventListener('change', () => {
@@ -1847,6 +1851,13 @@ class VoiceClient {
 
     // ---- 多人会议 ----
     this.dom.meetForm.addEventListener('submit', (e) => this._joinMeeting(e));
+    // 快速会议：自动生成会议号并加入
+    this.dom.meetQuickBtn?.addEventListener('click', () => {
+      const rid = Array.from(crypto.getRandomValues(new Uint8Array(4)))
+        .map((b) => (b % 36).toString(36).toUpperCase()).join('');
+      this.dom.meetRoomInput.value = rid;
+      this.dom.meetForm.requestSubmit();
+    });
     this.dom.meetLeaveBtn.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetLeaveBtn2.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetMicBtn.addEventListener('click', () => {
@@ -1868,14 +1879,10 @@ class VoiceClient {
     });
     this.dom.boardBtn.addEventListener('click', () => this._toggleBoard());
     this.dom.boardClose.addEventListener('click', () => this._toggleBoard(false));
-    // P3：聊天 / 通讯录 面板切换
+    // 会议群聊抽屉（工具栏按钮为 meetChatBtn；chatBtn 保留为兼容钩子）
+    document.getElementById('meetChatBtn')?.addEventListener('click', () => this._toggleChat(true));
     document.getElementById('chatBtn')?.addEventListener('click', () => this._toggleChat(true));
     document.getElementById('chatClose')?.addEventListener('click', () => this._toggleChat(false));
-    document.getElementById('contactsBtn')?.addEventListener('click', () => this._toggleContacts(true));
-    document.getElementById('contactsClose')?.addEventListener('click', () => this._toggleContacts(false));
-    window.addEventListener('chat:tab', (e) => {
-      if (e.detail?.tab === 'chat') this._toggleChat(true);
-    });
     this.dom.boardUndo.addEventListener('click', () => this.board?.undo());
     this.dom.boardRedo?.addEventListener('click', () => this.board?.redo());
     this.dom.boardClear.addEventListener('click', () => this.board?.clear());
@@ -1889,13 +1896,13 @@ class VoiceClient {
       if (!this.meetingActive) return;
       if (this.sharing) {
         await this._stopScreenShare();
-        this.dom.shareBtn.textContent = '共享屏幕';
       } else {
         const ok = await this.meeting.startScreenShare();
         if (ok) {
           this.sharing = true;
           this.sharerId = this.id;
-          this.dom.shareBtn.textContent = '停止共享';
+          this._setToolText(this.dom.shareBtn, '停止共享');
+          this.dom.shareBtn.classList.add('on');
           this._broadcastShareStart();
           this._renderMeeting();
         }
@@ -1903,40 +1910,27 @@ class VoiceClient {
     });
   }
 
-  _startCall() {
-    const to = this.dom.targetInput.value.replace(/\D/g, '');
-    if (to.length !== 6) {
-      this.showToast('请输入 6 位数字编号');
+  /**
+   * P6：按好友账号发起 1:1 呼叫（无匿名呼叫）。
+   * 服务端解析好友在线终端后走标准呼叫流程（calling/incoming）。
+   */
+  _callFriend(userId, video = false) {
+    if (this.state !== 'idle' || this.pc) {
+      this.showToast('请先结束当前通话');
       return;
     }
-    if (this.state !== 'idle') {
-      this.showToast('当前状态无法发起新呼叫');
+    if (this.meetingActive) {
+      this.showToast('会议中无法发起呼叫，请先离开会议');
       return;
     }
-    if (to === this.id) {
-      this.showToast('不能呼叫自己');
-      return;
-    }
-    // 麦克风不可用时直接拦截，绝不发出呼叫信令——
-    // 否则对方会看到来电后立刻被"挂断"，却不知道为什么。
     if (!this.mediaOk) {
       this.showToast('当前环境无法使用麦克风，无法发起通话。请改用 HTTPS 访问。', 5000);
       this._checkMediaSupport();
       return;
     }
-    // 记住视频开关作为下次通话默认值；本次通话是否带视频随信令发给服务端
-    const wantVideo = this.dom.videoToggle.checked;
-    try {
-      localStorage.setItem('voice-call-video-default', wantVideo ? '1' : '0');
-    } catch {
-      // 忽略
-    }
-    this.wantVideo = wantVideo;
-    this.peerId = to;
-    this.send({ type: 'call', to, video: wantVideo });
-    this.setStatus('calling', to);
-    // 发起方也申请屏幕常亮，等待接听期间避免手机锁屏
-    this._acquireWakeLock();
+    this._unlockAudio();
+    this.wantVideo = Boolean(video);
+    this.send({ type: 'call-friend', userId, video: this.wantVideo });
   }
 
   _startRingTimeout() {
@@ -1952,8 +1946,10 @@ class VoiceClient {
   }
 
   setBadge(kind, text) {
-    this.dom.badge.className = `badge badge-${kind}`;
-    this.dom.badge.textContent = text;
+    // 信号轨连接状态点：wait 呼吸琥珀 / online 绿 / offline 红
+    const map = { wait: 'conn-wait', online: 'conn-online', offline: 'conn-offline' };
+    this.dom.badge.className = `conn-dot ${map[kind] ?? 'conn-wait'}`;
+    this.dom.badge.title = text;
   }
 
   /**
@@ -1962,7 +1958,7 @@ class VoiceClient {
    */
   _resolveUserName(userId) {
     if (!userId) return null;
-    const friends = this.chat?.state?.friends;
+    const friends = this.chat?.getState?.()?.friends;
     if (Array.isArray(friends)) {
       const hit = friends.find((f) => f.id === userId);
       if (hit?.name) return hit.name;
@@ -1973,25 +1969,23 @@ class VoiceClient {
 
   setStatus(state, peerId = this.peerId) {
     this.state = state;
-    const inCall = ['calling', 'connecting', 'connected'].includes(state);
-    this.dom.statusCard.classList.toggle('hidden', !inCall);
+    const inCall = ['calling', 'connecting', 'connected', 'incoming', 'meeting'].includes(state);
+    // 全屏呼叫层：仅 1:1 呼叫相关状态显示（meeting 不占呼叫层）
+    const showCallLayer = ['calling', 'connecting', 'connected', 'incoming'].includes(state);
+    this.dom.panelCall.classList.toggle('hidden', !showCallLayer);
+    this.dom.statusCard.classList.toggle('hidden', !showCallLayer);
     this.dom.incoming.classList.toggle('hidden', state !== 'incoming');
     this.dom.statusText.textContent = this._statusLabel(state);
-    this.dom.statusPeer.textContent = inCall && peerId
-      ? `对方：${this.peerName ? `${this.peerName}（${peerId}）` : `编号 ${peerId}`}`
+    this.dom.statusPeer.textContent = inCall && peerId && state !== 'meeting'
+      ? `对方：${this.peerName ? `${this.peerName}` : `终端 ${peerId}`}`
       : '';
-    this.dom.hangupBtn.classList.toggle('hidden', !inCall);
-    this.dom.hangupBtn.textContent = state === 'connected' ? '挂断' : '取消呼叫';
+    this._setToolText(this.dom.hangupBtn, state === 'connected' ? '挂断' : '取消呼叫');
     this.dom.muteBtn.classList.toggle('hidden', state !== 'connected');
     this.dom.muteBtn.disabled = state !== 'connected';
     this.dom.recordBtn.classList.toggle('hidden', state !== 'connected');
     this.dom.recordBtn.disabled = state !== 'connected';
     this.dom.camBtn.classList.toggle('hidden', !(state === 'connected' && this.videoAvailable));
-    this.dom.targetInput.disabled = state !== 'idle';
-    // 麦克风不可用时禁用呼叫入口，避免用户点出一次"接听即挂断"的假通话
-    this.dom.callBtn.disabled = state !== 'idle' || !this.mediaOk;
-    this.dom.callBtn.title = this.mediaOk ? '' : '当前环境无法使用麦克风（需 HTTPS 或 localhost）';
-    this.dom.statusDot.style.background = state === 'connected' ? 'var(--success)' : '';
+    this.dom.statusDot.style.background = state === 'connected' ? 'var(--online)' : '';
 
     if (state === 'connected') this._startTimer();
     else this._stopTimer();
@@ -2003,31 +1997,8 @@ class VoiceClient {
   /** 状态文案：页面在后台时明确标注，避免用户误以为通话断了 */
   _statusLabel(state) {
     if (state === 'connected' && this.hidden) return '通话中（页面在后台）';
+    if (state === 'meeting') return '会议中';
     return STATUS_TEXT[state] ?? '';
-  }
-
-  renderPeers() {
-    const all = [...this.peers.values()].filter((p) => p.id !== this.id);
-    const list = this.onlyAwake ? all.filter((p) => p.awake !== false) : all;
-    this.dom.peerCount.textContent = String(list.length);
-    this.dom.peerList.innerHTML = '';
-    if (!list.length) {
-      const empty = document.createElement('span');
-      empty.className = 'empty';
-      empty.textContent = '暂无其他终端';
-      this.dom.peerList.appendChild(empty);
-      return;
-    }
-    for (const peer of list) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      const asleep = peer.awake === false;
-      chip.className = `peer-chip${peer.busy ? ' busy' : ''}${asleep ? ' asleep' : ''}`;
-      chip.textContent = peer.busy ? `${peer.id}（通话中）` : asleep ? `${peer.id}（后台）` : peer.id;
-      chip.disabled = Boolean(peer.busy);
-      chip.addEventListener('click', () => { this.dom.targetInput.value = peer.id; });
-      this.dom.peerList.appendChild(chip);
-    }
   }
 
   _startTimer() {
@@ -2058,16 +2029,6 @@ class VoiceClient {
     this.dom.toast.classList.remove('hidden');
     this.toastId = setTimeout(() => this.dom.toast.classList.add('hidden'), duration);
   }
-
-  async _copyId() {
-    if (!this.id) return;
-    try {
-      await navigator.clipboard.writeText(this.id);
-      this.showToast('编号已复制');
-    } catch {
-      this.showToast(`你的编号：${this.id}`);
-    }
-  }
 }
 
 /**
@@ -2089,19 +2050,23 @@ class VoiceClient {
   if (user) {
     const info = document.getElementById('authUserInfo');
     const logoutBtn = document.getElementById('logoutBtn');
-    if (info) { info.textContent = user.name || user.phone || user.email || '用户'; info.classList.remove('hidden'); }
+    if (info) {
+      info.textContent = (user.name || user.phone || user.email || '用户')[0];
+      info.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
+      info.classList.remove('hidden');
+    }
     if (logoutBtn && auth) {
       logoutBtn.classList.remove('hidden');
       logoutBtn.addEventListener('click', () => auth.logout());
     }
-    // 编号卡：账号为主体（姓名 + 账号），终端编号降为辅助信息
+    // 终端编号退居内部（隐藏节点），界面不再显示
     const myAccount = document.getElementById('myAccount');
     if (myAccount) {
       const account = user.phone || user.email || '';
       myAccount.textContent = account ? `${user.name || '用户'}（${account}）` : (user.name || '用户');
     }
   } else {
-    // 开发模式（未开启鉴权）下没有账号信息，明确提示而不是留占位符
+    // 开发模式（未开启鉴权）下没有账号信息
     const myAccount = document.getElementById('myAccount');
     if (myAccount) myAccount.textContent = '未登录（开发模式）';
   }

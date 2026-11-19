@@ -193,6 +193,8 @@ function createApp(options = {}) {
       return;
     }
     // P2：生产开启鉴权时，WS 握手必须带有效 session cookie（URL 查询 ?k= 仅作终端 key，不替代鉴权）
+    // P6：鉴权关闭（本地开发）时也尽力解析 cookie——登录用户照样拿到 userId 走聊天服务，
+    //     未登录的匿名连接保持原信令行为（userId 为空）
     let userId = null;
     if (config.auth.enabled) {
       const token = parseCookies(req.headers.cookie).session;
@@ -202,6 +204,11 @@ function createApp(options = {}) {
         socket.destroy();
         return;
       }
+    } else {
+      try {
+        const token = parseCookies(req.headers.cookie).session;
+        userId = auth.resolveSession(token) || null;
+      } catch { userId = null; }
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.clientKey = clientKey;
@@ -212,6 +219,10 @@ function createApp(options = {}) {
 
   // P3：聊天/关系服务（依赖 hub 与 db）
   const chatService = createChatService({ db, hub });
+  // P6：用户上线补推——离线期间的好友申请与私聊未读立即送达
+  hub.onUserOnline = (userId) => {
+    try { chatService.notifyOnline(userId); } catch (err) { console.error('[聊天] 上线补推失败', err); }
+  };
 
   wss.on('connection', (ws) => {
     hub.attach(ws, { clientKey: ws.clientKey, userId: ws.userId });

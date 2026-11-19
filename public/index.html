@@ -2,9 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>语音呼叫演示</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6bff'/%3E%3Cpath d='M12 9v14M20 9v14M8 12v8M24 12v8' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1116">
+  <title>webth · 通信工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1116'/%3E%3Cpath d='M6 16c2-5 4-5 6 0s4 5 6 0 4-5 6 0' stroke='%23ffb020' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css?v=__V__">
 </head>
 <body>
@@ -13,72 +14,163 @@
     <div id="authCard" class="auth-card"></div>
   </div>
 
-  <div class="page">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/>
-          </svg>
-        </span>
-        <h1>语音呼叫演示</h1>
+  <!-- 客户端外壳：信号轨 | 列表栏 | 主区域（PC 三栏 100vh，移动端折叠） -->
+  <div class="app" id="appShell">
+
+    <!-- ① 信号轨：三大主菜单 + 连接状态 + 账号 -->
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+          <path d="M4 16c2.5-6.5 5-6.5 7.5 0s5 6.5 7.5 0 5-6.5 7.5 0" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="2.6" fill="var(--accent)"/>
+        </svg>
       </div>
-      <div class="topbar-right">
-        <span id="authUserInfo" class="auth-user hidden"></span>
-        <button id="logoutBtn" class="btn btn-ghost btn-sm hidden" type="button">登出</button>
-        <div id="connBadge" class="badge badge-wait">连接中…</div>
+      <button id="navChat" class="rail-btn active" type="button" aria-label="聊天">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.9 8.9 0 0 1-3.7-.8L3 20l1.1-5.4a8 8 0 0 1-.9-3.1A8.4 8.4 0 0 1 11.7 3.2 8.4 8.4 0 0 1 21 11.5z"/></svg>
+        <span id="navChatBadge" class="rail-badge hidden">0</span>
+      </button>
+      <button id="tabCall" class="hidden" type="button" aria-hidden="true" tabindex="-1"></button>
+      <button id="tabMeeting" class="hidden" type="button" aria-hidden="true" tabindex="-1"></button>
+      <button id="navContacts" class="rail-btn" type="button" aria-label="通讯录">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></svg>
+        <span id="navContactsBadge" class="rail-badge hidden">0</span>
+      </button>
+      <button id="navMeet" class="rail-btn" type="button" aria-label="会议">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+        <span id="navMeetBadge" class="rail-badge hidden">0</span>
+      </button>
+      <div class="rail-foot">
+        <div id="connBadge" class="conn-dot conn-wait" title="连接中…"></div>
+        <span id="authUserInfo" class="rail-avatar hidden"></span>
+        <button id="logoutBtn" class="rail-logout hidden" type="button" title="登出">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
       </div>
-    </header>
+    </nav>
 
-    <div id="mediaWarn" class="media-warn hidden" role="alert">
-      <strong>当前环境无法使用麦克风</strong>
-      <span id="mediaWarnText"></span>
-      <span class="media-warn-link">处理办法：<a href="/cert">查看手机端接入指引</a>，或改用 localhost 访问</span>
-    </div>
+    <!-- ② 列表栏：当前视图的列表内容 -->
+    <aside class="listpanel" id="listPanel">
 
-    <!-- 接收文件时常驻卡片：即使文件面板隐藏也能点「接收」。放在 #filePanel 之前，
-         确保 [data-accept] first() 命中这里，不与面板内的接收行冲突。 -->
-    <div id="fileIncoming" class="file-incoming hidden" role="status"></div>
+      <!-- 聊天列表页 -->
+      <div id="viewChatList" class="listpage">
+        <header class="list-head">
+          <h2>聊天</h2>
+          <input id="convFilter" class="list-search" placeholder="搜索联系人" autocomplete="off">
+        </header>
+        <div id="convList" class="conv-list"></div>
+      </div>
 
-    <main class="grid">
-      <section class="card id-card">
-        <div class="card-title">当前账号</div>
-        <div class="my-account" id="myAccount">------</div>
-        <div class="my-id-row my-id-sub">
-          <span class="id-label">终端编号</span>
-          <div id="myId" class="my-id">------</div>
-          <button id="copyBtn" class="btn btn-ghost" type="button">复制</button>
+      <!-- 通讯录页 -->
+      <div id="viewContacts" class="listpage hidden">
+        <header class="list-head">
+          <h2>通讯录</h2>
+          <button id="contactsBtn" class="icon-btn" type="button" title="添加好友">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </header>
+        <div id="pendingBox" class="pending-box hidden">
+          <div class="pending-title">好友申请 <span id="pendingCount" class="mini-count"></span></div>
+          <div id="pendingList"></div>
         </div>
-        <p class="hint">好友之间可在通讯录直接点「呼叫」；终端编号用于跨账号呼叫与调试，每个打开页面的终端独立分配。</p>
-      </section>
-
-      <div class="main-tabs" role="tablist">
-        <button id="tabCall" class="main-tab" role="tab" data-tab="call" type="button" aria-selected="false">语音通话</button>
-        <button id="tabMeeting" class="main-tab active" role="tab" data-tab="meeting" type="button" aria-selected="true">多人会议</button>
+        <div id="contactList" class="contact-list"></div>
       </div>
 
-      <div id="panelMeeting" class="tab-panel">
-      <section class="card meet-card">
-        <div class="card-title">多人会议 <span class="title-tag">NEW</span></div>
-        <form id="meetForm" class="call-form">
-          <input id="meetRoomInput" maxlength="16" placeholder="输入会议号（如 TEAM01）" autocomplete="off" aria-label="会议号">
-          <button id="meetJoinBtn" class="btn btn-primary" type="submit">加入会议</button>
-          <button id="meetLeaveBtn" class="btn btn-secondary hidden" type="button">离开</button>
+      <!-- 添加好友抽屉（通讯录内） -->
+      <div id="contactsPanel" class="addfriend-page hidden">
+        <header class="list-head">
+          <button id="contactsClose" class="icon-btn" type="button" title="返回">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h2>添加好友</h2>
+        </header>
+        <div class="contacts-search">
+          <input id="contactSearchInput" placeholder="输入手机号 / 邮箱 / 姓名" maxlength="40">
+          <button id="contactSearchBtn" class="btn btn-primary btn-sm" type="button">搜索</button>
+        </div>
+        <div id="contactSearchResult" class="contacts-search-result"></div>
+      </div>
+
+      <!-- 会议首页 -->
+      <div id="viewMeet" class="listpage hidden">
+        <header class="list-head"><h2>会议</h2></header>
+        <div class="meet-home">
+          <button id="meetQuickBtn" class="meet-quick" type="button">
+            <span class="meet-quick-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+            </span>
+            <span class="meet-quick-label">快速会议</span>
+            <span class="meet-quick-sub">一键发起新会议</span>
+          </button>
+          <form id="meetForm" class="meet-join">
+            <label class="meet-join-label" for="meetRoomInput">加入会议</label>
+            <input id="meetRoomInput" maxlength="16" placeholder="输入会议号" autocomplete="off" aria-label="会议号">
+            <button id="meetJoinBtn" class="btn btn-primary" type="submit">加入</button>
+            <button id="meetLeaveBtn" class="btn btn-ghost hidden" type="button">离开</button>
+            <div class="meet-opts">
+              <label class="toggle"><input type="checkbox" id="meetVideo" checked> 视频</label>
+              <label>模式
+              <select id="meetMode" class="mini-select">
+                <option value="mesh">P2P Mesh（≤6 人）</option>
+                <option value="sfu">SFU 中转（多人）</option>
+              </select>
+              </label>
+              <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="默认账号姓名"></label>
+            </div>
+            <p id="meetHint" class="hint">快速会议自动生成会议号；同一会议号即可互见。</p>
+          </form>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ③ 主区域：聊天窗口 / 会议舞台 -->
+    <main class="mainarea" id="mainArea">
+
+      <!-- 聊天窗口（私聊） -->
+      <section id="chatWindow" class="chat-window hidden">
+        <header class="chat-win-head">
+          <button id="chatBackBtn" class="icon-btn" type="button" title="返回">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <div class="chat-win-id">
+            <span id="chatTitle" class="chat-title">选择一个会话</span>
+            <span id="chatSub" class="chat-sub"></span>
+          </div>
+          <div class="chat-win-actions">
+            <button id="dmCallVoice" class="icon-btn" type="button" title="语音通话">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+            </button>
+            <button id="dmCallVideo" class="icon-btn" type="button" title="视频通话">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+            </button>
+          </div>
+        </header>
+        <div id="chatLog" class="chat-log"></div>
+        <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
+        <form id="chatForm" class="chat-form">
+          <button id="chatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
+          <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" class="hidden"></label>
+          <input id="chatInput" class="chat-input" placeholder="输入消息，Enter 发送" autocomplete="off" maxlength="2000">
+          <button id="chatSend" class="btn btn-primary btn-sm" type="submit">发送</button>
         </form>
-        <div class="call-options">
-          <label class="toggle"><input type="checkbox" id="meetVideo" checked> 开启视频</label>
-          <label>模式
-            <select id="meetMode" class="mini-select">
-              <option value="mesh">P2P Mesh（≤6 人）</option>
-              <option value="sfu">SFU 中转（多人）</option>
-            </select>
-          </label>
-          <label class="toggle">昵称 <input id="meetName" class="name-input" maxlength="12" placeholder="默认账号姓名"></label>
-        </div>
-        <p id="meetHint" class="hint">不同设备输入相同会议号即可进入同一会议；会议号 4~16 位字母数字。</p>
+        <div id="chatToast" class="chat-toast hidden"></div>
       </section>
 
-      <section id="meetStage" class="card meet-stage hidden">
+      <!-- 聊天空态 -->
+      <section id="chatEmpty" class="main-empty">
+        <div class="empty-art" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="72" height="72" fill="none">
+            <path d="M4 16c2.5-6.5 5-6.5 7.5 0s5 6.5 7.5 0 5-6.5 7.5 0" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" opacity=".85"/>
+            <circle cx="16" cy="16" r="2.4" fill="var(--accent)"/>
+          </svg>
+        </div>
+        <p class="empty-title">webth 通信工作台</p>
+        <p class="empty-sub">从左侧选择会话开始聊天，或在通讯录添加好友</p>
+      </section>
+
+      <!-- 会议视图（加入会议后显示舞台） -->
+      <div id="panelMeeting" style="display:contents">
+      <!-- 会议舞台 -->
+      <section id="meetStage" class="meet-stage hidden">
         <div class="stage-top">
           <span id="meetRoomLabel" class="stage-room">会议 ---</span>
           <span id="meetModeLabel" class="stage-mode">Mesh</span>
@@ -87,12 +179,12 @@
         <div id="meetGrid" class="meet-grid"></div>
         <div id="boardPanel" class="board-panel hidden">
           <div class="board-toolbar">
-            <label>颜色 <input id="boardColor" type="color" value="#e11d48"></label>
+            <label>颜色 <input id="boardColor" type="color" value="#ffb020"></label>
             <label>粗细 <input id="boardWidth" type="range" min="1" max="12" value="3"></label>
-            <button id="boardUndo" class="btn btn-ghost" type="button">撤销</button>
-            <button id="boardRedo" class="btn btn-ghost" type="button">重做</button>
-            <button id="boardClear" class="btn btn-ghost" type="button">清空</button>
-            <button id="boardClose" class="btn btn-ghost" type="button">关闭白板</button>
+            <button id="boardUndo" class="btn btn-ghost btn-sm" type="button">撤销</button>
+            <button id="boardRedo" class="btn btn-ghost btn-sm" type="button">重做</button>
+            <button id="boardClear" class="btn btn-ghost btn-sm" type="button">清空</button>
+            <button id="boardClose" class="btn btn-ghost btn-sm" type="button">关闭白板</button>
             <span class="board-hint">所有人同步绘制</span>
           </div>
           <canvas id="boardCanvas" class="board-canvas"></canvas>
@@ -100,130 +192,136 @@
         <div id="filePanel" class="file-panel hidden">
           <div class="file-toolbar">
             <input id="fileInput" type="file" class="hidden">
-            <button id="filePick" class="btn btn-primary" type="button">选择文件发送</button>
+            <button id="filePick" class="btn btn-primary btn-sm" type="button">选择文件发送</button>
             <label class="toggle">发送给
               <select id="fileTarget" class="mini-select"><option value="">所有人</option></select>
             </label>
           </div>
           <div id="fileList" class="file-list"></div>
         </div>
-        <div id="chatPanel" class="chat-panel hidden">
+        <!-- 会议群聊抽屉（保留原 id 供会议内群聊逻辑复用） -->
+        <div id="chatPanel" class="meet-chat-drawer hidden">
           <div class="chat-header">
-            <button id="chatBackBtn" class="btn btn-ghost btn-sm hidden" type="button">‹ 返回</button>
-            <span id="chatTitle" class="chat-title">会议聊天</span>
-            <button id="chatClose" class="btn btn-ghost btn-sm" type="button">关闭</button>
+            <span id="meetChatTitle" class="chat-title">会议聊天</span>
+            <button id="chatClose" class="icon-btn" type="button" title="关闭">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </div>
-          <div id="chatLog" class="chat-log"></div>
-          <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
-          <form id="chatForm" class="chat-form">
-            <button id="chatEmojiBtn" class="btn btn-ghost" type="button" title="表情">😊</button>
-            <label class="chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" class="hidden"></label>
-            <input id="chatInput" class="chat-input" placeholder="输入消息，Enter 发送" autocomplete="off" maxlength="2000">
-            <button id="chatSend" class="btn btn-primary" type="submit">发送</button>
+          <div id="meetChatLog" class="chat-log"></div>
+          <form id="meetChatForm" class="chat-form">
+            <input id="meetChatInput" class="chat-input" placeholder="发送到会议" autocomplete="off" maxlength="2000">
+            <button class="btn btn-primary btn-sm" type="submit">发送</button>
           </form>
-          <div id="chatToast" class="chat-toast hidden"></div>
-        </div>
-        <div id="contactsPanel" class="contacts-panel hidden">
-          <div class="contacts-header">
-            <span class="chat-title">通讯录</span>
-            <button id="contactsClose" class="btn btn-ghost btn-sm" type="button">关闭</button>
-          </div>
-          <div class="contacts-search">
-            <input id="contactSearchInput" placeholder="搜索手机号/邮箱/姓名" maxlength="40">
-            <button id="contactSearchBtn" class="btn btn-sm" type="button">搜索</button>
-          </div>
-          <div id="contactSearchResult" class="contacts-search-result"></div>
-          <div id="contactList" class="contact-list"></div>
         </div>
         <div class="meet-tools">
-          <button id="meetMicBtn" class="btn btn-secondary" type="button">静音</button>
-          <button id="meetCamBtn" class="btn btn-secondary" type="button">关闭摄像头</button>
-          <button id="shareBtn" class="btn btn-secondary" type="button">共享屏幕</button>
-          <button id="boardBtn" class="btn btn-secondary" type="button">白板</button>
-          <button id="fileBtn" class="btn btn-secondary" type="button">传文件</button>
-          <button id="chatBtn" class="btn btn-secondary" type="button">聊天</button>
-          <button id="contactsBtn" class="btn btn-secondary" type="button">通讯录</button>
-          <button id="pipBtn" class="btn btn-secondary" type="button">悬浮窗</button>
-          <button id="meetLeaveBtn2" class="btn btn-danger" type="button">离开会议</button>
+          <button id="meetMicBtn" class="tool-btn" type="button" title="静音">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/></svg>
+            <span>静音</span>
+          </button>
+          <button id="meetCamBtn" class="tool-btn" type="button" title="摄像头">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+            <span>关闭摄像头</span>
+          </button>
+          <button id="shareBtn" class="tool-btn" type="button" title="共享屏幕">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 21v-4"/><path d="M8 21h8"/><path d="M12 11V7m0 0l-2.5 2.5M12 7l2.5 2.5"/></svg>
+            <span>共享屏幕</span>
+          </button>
+          <button id="boardBtn" class="tool-btn" type="button" title="白板">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+            <span>白板</span>
+          </button>
+          <button id="fileBtn" class="tool-btn" type="button" title="传文件">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+            <span>传文件</span>
+          </button>
+          <button id="meetChatBtn" class="tool-btn" type="button" title="聊天">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.9 8.9 0 0 1-3.7-.8L3 20l1.1-5.4a8 8 0 0 1-.9-3.1A8.4 8.4 0 0 1 11.7 3.2 8.4 8.4 0 0 1 21 11.5z"/></svg>
+            <span>聊天</span>
+          </button>
+          <button id="contactsBtnMeet" class="tool-btn hidden" type="button" title="通讯录">通讯录</button>
+          <button id="pipBtn" class="tool-btn" type="button" title="悬浮窗">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
+            <span>悬浮窗</span>
+          </button>
+          <button id="meetLeaveBtn2" class="tool-btn tool-danger" type="button" title="离开会议">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.7 13.3a5.5 5.5 0 0 1 0-6.6l2-2.7a2 2 0 0 1 3 0l1 1a2 2 0 0 0 2.8 0l.4-.4a2 2 0 0 1 2.8 2.8l-.4.4a2 2 0 0 0 0 2.8l1 1" opacity="0"/><path d="M16 13.9V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.1"/><path d="M21 5l-6 6"/><path d="M15 5h6v6"/></svg>
+            <span>离开</span>
+          </button>
         </div>
+      </section>
+
+      <!-- 会议空态 -->
+      <section id="meetEmpty" class="main-empty hidden">
+        <p class="empty-title">会议</p>
+        <p class="empty-sub">从左侧发起快速会议，或输入会议号加入</p>
       </section>
       </div><!-- /#panelMeeting -->
+    </main>
+  </div>
 
-      <div id="panelCall" class="tab-panel hidden">
-      <section class="card call-card">
-        <div class="card-title">拨号呼叫</div>
-        <form id="callForm" class="call-form">
-          <input id="targetInput" inputmode="numeric" pattern="[0-9]*" maxlength="6"
-                 placeholder="输入对方 6 位编号" autocomplete="off" aria-label="对方编号">
-          <button id="callBtn" class="btn btn-primary" type="submit">呼叫</button>
-        </form>
-        <div class="call-options">
-          <label class="toggle"><input type="checkbox" id="videoToggle"> 视频通话</label>
-          <label class="toggle"><input type="checkbox" id="recordDefault"> 接通自动录音</label>
-          <span class="opt-note">开关会被记住作为默认值；录音按钮在接通后的状态卡里，录音文件保存在下方「通话录音」卡片</span>
-        </div>
-        <p id="formHint" class="hint">首次通话需允许浏览器使用麦克风。</p>
-        <div class="peers">
-          <div class="peers-head">在线终端 <span id="peerCount" class="count">0</span>
-            <label class="toggle"><input type="checkbox" id="onlyAwake"> 仅显示在线</label>
-          </div>
-          <div id="peerList" class="peer-list"><span class="empty">暂无其他终端</span></div>
-        </div>
-      </section>
+  <!-- 接收文件时常驻卡片 -->
+  <div id="fileIncoming" class="file-incoming hidden" role="status"></div>
 
-      <section id="statusCard" class="card status-card hidden">
-        <div class="status-top">
-          <span id="statusDot" class="pulse"></span>
-          <span id="statusText">正在呼叫…</span>
-          <span id="recBadge" class="rec-badge hidden"><span class="rec-dot"></span>录音中 <span id="recTime">00:00</span></span>
-          <span id="timer" class="timer"></span>
-        </div>
-        <div id="statusPeer" class="status-peer"></div>
-        <div id="videoPanel" class="video-panel hidden">
-          <video id="remoteVideo" class="remote-video" autoplay playsinline muted></video>
-          <div id="videoWaiting" class="video-waiting hidden">等待对方画面…（对方未开启摄像头或尚未接通）</div>
-          <video id="localVideo" class="local-video" autoplay playsinline muted></video>
-        </div>
-        <div id="bgHint" class="bg-hint hidden">页面在后台：通话连接仍在保持，但移动端系统通常会暂停麦克风采集</div>
-        <div class="actions">
-          <button id="muteBtn" class="btn btn-secondary hidden" type="button">静音</button>
-          <button id="recordBtn" class="btn btn-secondary hidden" type="button">开始录音</button>
-          <button id="camBtn" class="btn btn-secondary hidden" type="button">关闭摄像头</button>
-          <button id="resetBtn" class="btn btn-secondary" type="button">重置连接</button>
-          <button id="hangupBtn" class="btn btn-danger" type="button">挂断</button>
-        </div>
-      </section>
-
-      <section id="recordCard" class="card status-card hidden">
+  <!-- 1:1 呼叫：全屏通话层（保留原状态卡 id） -->
+  <div id="panelCall" class="call-layer hidden">
+    <section id="statusCard" class="call-stage">
+      <div class="stage-top call-stage-top">
+        <span id="statusDot" class="pulse"></span>
+        <span id="statusText">正在呼叫…</span>
+        <span id="recBadge" class="rec-badge hidden"><span class="rec-dot"></span>录音中 <span id="recTime">00:00</span></span>
+        <span id="timer" class="timer"></span>
+      </div>
+      <div id="statusPeer" class="call-peer"></div>
+      <div id="videoPanel" class="video-panel hidden">
+        <video id="remoteVideo" class="remote-video" autoplay playsinline muted></video>
+        <div id="videoWaiting" class="video-waiting hidden">等待对方画面…（对方未开启摄像头或尚未接通）</div>
+        <video id="localVideo" class="local-video" autoplay playsinline muted></video>
+      </div>
+      <div id="bgHint" class="call-bg-hint hidden">页面在后台：通话连接仍在保持，但移动端系统通常会暂停麦克风采集</div>
+      <div id="recordCard" class="call-record hidden">
         <div class="card-title">通话录音</div>
         <div id="recordings" class="recordings"></div>
-      </section>
-      </div><!-- /#panelCall -->
-    </main>
+      </div>
+      <div class="call-actions">
+        <button id="muteBtn" class="tool-btn hidden" type="button"><span>静音</span></button>
+        <button id="recordBtn" class="tool-btn hidden" type="button"><span>开始录音</span></button>
+        <button id="camBtn" class="tool-btn hidden" type="button"><span>关闭摄像头</span></button>
+        <button id="resetBtn" class="tool-btn" type="button"><span>重置</span></button>
+        <button id="hangupBtn" class="tool-btn tool-danger" type="button"><span>挂断</span></button>
+      </div>
+    </section>
+  </div>
 
-    <div id="incoming" class="modal hidden" role="dialog" aria-modal="true" aria-label="来电">
-      <div class="modal-box">
-        <div class="ring-icon" aria-hidden="true"><span></span></div>
-        <div class="modal-title">来电呼叫<span id="incomingBadge" class="video-badge hidden">视频通话</span></div>
-        <div id="incomingFrom" class="modal-number">------</div>
-        <div class="modal-actions">
-          <button id="rejectBtn" class="btn btn-danger" type="button">拒绝</button>
-          <button id="acceptBtn" class="btn btn-success" type="button">接听</button>
-        </div>
+  <!-- 来电弹窗 -->
+  <div id="incoming" class="modal hidden" role="dialog" aria-modal="true" aria-label="来电">
+    <div class="modal-box">
+      <div class="ring-icon" aria-hidden="true"><span></span></div>
+      <div class="modal-title">来电呼叫<span id="incomingBadge" class="video-badge hidden">视频通话</span></div>
+      <div id="incomingFrom" class="modal-number">------</div>
+      <div class="modal-actions">
+        <button id="rejectBtn" class="btn btn-danger" type="button">拒绝</button>
+        <button id="acceptBtn" class="btn btn-success" type="button">接听</button>
       </div>
     </div>
-
-    <button id="playHint" class="btn btn-primary hidden play-hint" type="button">点击此处播放对方语音</button>
-
-    <div id="toast" class="toast hidden" role="status"></div>
-    <audio id="remoteAudio" autoplay playsinline></audio>
-
-    <footer class="footer">
-      <strong>使用说明</strong>
-      <span>在两个浏览器窗口（或两台设备）打开本页 → 各自获得编号 → 输入对方编号呼叫 → 对方接听后即可语音通话。本机 localhost 可直接使用麦克风；跨设备访问需 HTTPS。</span>
-      <span><a href="/cert">手机端接入指引（为什么手机上没声音 / 怎么配置 HTTPS / 后台通话说明）</a></span>
-    </footer>
   </div>
+
+  <!-- 媒体不可用提示 -->
+  <div id="mediaWarn" class="media-warn hidden" role="alert">
+    <strong>当前环境无法使用麦克风</strong>
+    <span id="mediaWarnText"></span>
+    <span class="media-warn-link">处理办法：<a href="/cert">查看手机端接入指引</a>，或改用 localhost 访问</span>
+  </div>
+
+  <button id="playHint" class="btn btn-primary hidden play-hint" type="button">点击此处播放对方语音</button>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <audio id="remoteAudio" autoplay playsinline></audio>
+
+  <!-- 内部调试：终端编号仅保留在隐藏节点，界面不再显示 -->
+  <span id="myId" class="hidden">------</span>
+  <span id="myAccount" class="hidden">------</span>
+  <input id="recordDefault" type="checkbox" class="hidden" aria-hidden="true">
+
   <script src="/vendor/mediasoup-client.js?v=__V__"></script>
   <script src="/core/util.js?v=__V__"></script>
   <script src="/meeting.js?v=__V__"></script>

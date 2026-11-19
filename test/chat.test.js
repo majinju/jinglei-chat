@@ -21,6 +21,7 @@ function setup(t) {
   }
   const hub = {
     findClientByUserId: (uid) => clients.get(uid) || null,
+    findAllClientsByUserId: (uid) => (clients.get(uid) ? [clients.get(uid)] : []),
     roomClients: (roomId) => [...clients.values()].filter((c) => c.roomId === roomId),
     sendToClient: (c, payload) => { if (c) sent.push({ clientId: c.userId, payload }); },
   };
