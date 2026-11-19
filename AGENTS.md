@@ -11,7 +11,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 
 - `server.js` — 启动编排（HTTP/WS/SFU 组装）
 - `lib/` — 服务端模块（signaling / sfu / db / services）
-- `public/` — 前端（app.js 门面 + core/ + features/）
+- `public/` — 前端（app.js 门面 + core/ + features/ + `theme.js` 主题 + `settings.js` 设置面板）
 - `desktop/` — Electron 置顶悬浮窗
 - `docs/` — 设计文档（DESIGN）、阶段计划（PLAN-P0~P5）、历史界面截图
 - `scripts/` — 证书、HTTPS、隧道、nginx UDP 配置片段、coturn TURN 配置
@@ -37,7 +37,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
 
 - 本地全量：`npm test`（49 项，串行）—— 仅开发自测，**不是验收**
 - 真实 UI：`npm run test:real-ui`（需本机 Chrome，走 locator 点击 + 截图 + 文件落地）—— 仅本机真机自测
-- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）—— **阶段通过以这里的真机结果为准**
+- **部署验证（验收依据）**：`npm run test:deployed`（需 `DEPLOY_URL=https://example.com:2006`）+ `node test/public-p0-verify.js`（公网综合 5 项）+ `npm run test:p6b`（P6b 界面/设置/主题/搜索 24 项）—— **阶段通过以这里的真机结果为准**
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
 
 ## 本地启动
@@ -48,12 +48,23 @@ npm start                       # HTTP :3000，含 SFU
 npm run test:real-ui            # 真实 UI 回归
 ```
 
+> P6b 起**本地默认也开启鉴权**（与生产一致，先登录再使用）；纯信令调试可用 `AUTH_ENABLED=0 npm start` 关闭。
+> 本地库中的管理员账号见 `data/webth.db`（默认 `admin@example.com` / 手机 `13800000000`），密码为初始化时的 SEED_PASSWORD。
+
 ## 部署服务端测试
 
 部署在 `root@192.0.2.10:/data/webth`，Docker + 宝塔 nginx HTTPS 反代（2006）+ frp 内网穿透。
 
 1. 服务器拉取：`cd /data/webth && git fetch origin main && git reset --hard origin/main`
 2. 重建：`docker compose up -d --build`（mediasoup worker 首次编译约 15 分钟）
+   - **镜像源不可用时的离线部署**：服务器 Docker 拉不到 `node:20-bookworm-slim`（DNS/加速源超时）时，用现有运行镜像作运行时基础、只覆盖代码（无依赖变更时有效）：
+     ```bash
+     docker tag webth:local webth:snapshot-<旧提交>
+     printf "FROM webth:snapshot-<旧提交>\nWORKDIR /app\nCOPY package.json ./\nCOPY server.js ./\nCOPY lib/ ./lib/\nCOPY public/ ./public/\n" > Dockerfile.overlay
+     docker build -f Dockerfile.overlay -t webth:local .
+     docker compose up -d --force-recreate --no-build
+     ```
+   - 纯静态改动也必须重建镜像，否则旧镜像继续运行
 3. nginx HTTPS 反代：2006 → 容器 3006；HTTP 静态与 WSS 信令走此端口。
 4. **公网视频（关键坑）**：WebRTC 媒体走 UDP，HTTPS 反代转不了。
    - nginx `stream{}` 已配 UDP `40000-40015` 同端口透传到容器（片段见 `scripts/nginx-udp-webth.conf`）；
