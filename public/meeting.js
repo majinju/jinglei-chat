@@ -124,8 +124,7 @@ class MeetingSession {
         // P4 修复补充：预建的 transceiver 若从未进入 SDP（mid=null），replaceTrack 后
         // 媒体仍无处可发。此时由共享方主动发一次 offer 把 video m-line 谈进 SDP。
         // 对端此刻处于 stable，不会触发 glare 忽略。
-        const vt = connection.videoTransceiver;
-        if (vt && vt.mid === null && connection.pc.signalingState === 'stable') {
+        if (connection.pc.signalingState === 'stable') {
           try {
             connection.makingOffer = true;
             await connection.pc.setLocalDescription();

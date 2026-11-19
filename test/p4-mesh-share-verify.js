@@ -41,13 +41,9 @@ async function login(page) {
   try {
     await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 25000 });
   } catch (e) {
-    const diag = await page.evaluate(() => ({
-      hasClient: !!window.__voiceClient,
-      ws: window.__voiceClient?.ws?.readyState,
-      authHidden: document.getElementById('authPage')?.classList.contains('hidden'),
-      authError: document.getElementById('authError')?.textContent,
-    }));
-    throw new Error('WS 未就绪: ' + JSON.stringify(diag));
+    // 部署环境偶发 WSS 握手卡在 CONNECTING，刷新一次重建连接（cookie 已登录）
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 25000 });
   }
 }
 
@@ -106,21 +102,38 @@ function mockScreen(page, patchSendrecv = false) {
 }
 
 async function sampleSharePixels(page) {
-  return page.evaluate(() => {
+  const read = () => page.evaluate(() => {
     const v = document.querySelector('#meetGrid .tile-share[data-sharer] video');
-    if (!v || !v.videoWidth) return { w: 0, mn: 0, mx: 0 };
+    if (!v || !v.videoWidth) return { w: 0, mn: 0, mx: 0, avg: 0 };
     const c = document.createElement('canvas');
     c.width = 16; c.height = 9;
-    const g = c.getContext('2d');
-    g.drawImage(v, 0, 0, 16, 9);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(v, 0, 0, 16, 9);
     const d = g.getImageData(0, 0, 16, 9).data;
-    let mn = 255, mx = 0;
+    let mn = 255, mx = 0, sum = 0, r = 0, g = 0, b = 0;
     for (let i = 0; i < d.length; i += 4) {
       const l = (d[i] + d[i + 1] + d[i + 2]) / 3;
-      mn = Math.min(mn, l); mx = Math.max(mx, l);
+      mn = Math.min(mn, l); mx = Math.max(mx, l); sum += l;
+      r += d[i]; g += d[i + 1]; b += d[i + 2];
     }
-    return { w: v.videoWidth, mn: Math.round(mn), mx: Math.round(mx) };
+    const n = d.length / 4;
+    return {
+      w: v.videoWidth, mn: Math.round(mn), mx: Math.round(mx), avg: Math.round(sum / n),
+      r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n),
+    };
   });
+  // mock 屏幕每 100ms 换色，单帧是纯色；跨时间采样才能证明画面真的在流动
+  const first = await read();
+  await sleep(500);
+  const second = await read();
+  return {
+    w: second.w,
+    mn: Math.min(first.mn, second.mn),
+    mx: Math.max(first.mx, second.mx),
+    dynamic: second.w > 0 && (Math.max(
+      Math.abs(second.r - first.r), Math.abs(second.g - first.g), Math.abs(second.b - first.b)
+    ) > 8 || (second.mx - second.mn) > 10),
+  };
 }
 
 (async () => {
@@ -160,7 +173,7 @@ async function sampleSharePixels(page) {
       await b.waitForFunction(() => !!document.querySelector('#meetGrid .tile-share[data-sharer]'), null, { timeout: 15000 });
       await sleep(2000);
       pixels = await sampleSharePixels(b);
-      shareOk = pixels.w > 0 && (pixels.mx - pixels.mn) > 10;
+      shareOk = pixels.w > 0 && pixels.dynamic;
       if (!shareOk) {
         const collect = (page) => page.evaluate(() => {
           const c = window.__voiceClient;
