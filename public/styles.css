@@ -375,6 +375,8 @@ body {
   background: #fdeaea; color: #c53d3c; padding: 9px 12px; border-radius: 8px;
   font-size: 13px; margin-bottom: 12px;
 }
+.auth-error.auth-ok { background: #e8f7ee; color: #1f7a44; }
+.auth-back { margin-top: 10px; font-size: 13px; }
 .auth-submit { width: 100%; padding: 12px; font-size: 15px; }
 
 /* ===== P3 聊天 / 通讯录 / 私聊 ===== */

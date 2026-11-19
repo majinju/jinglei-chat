@@ -2104,7 +2104,6 @@ class VoiceClient {
     // 开发模式（未开启鉴权）下没有账号信息，明确提示而不是留占位符
     const myAccount = document.getElementById('myAccount');
     if (myAccount) myAccount.textContent = '未登录（开发模式）';
-    }
   }
 
   const client = new VoiceClient();

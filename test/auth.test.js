@@ -91,3 +91,58 @@ test('auth: 演示模式 sendCode 返回 devCode 供页面显示', async (t) => 
   assert.match(r.devCode, /^\d{6}$/);
   closeDb(db);
 });
+
+test('auth: 忘记密码——未注册邮箱被拒，注册邮箱可收重置码', async (t) => {
+  let clock = 3_000_000;
+  const { auth, sent } = setup(t, { now: () => clock });
+  await auth.sendCode('b@example.com');
+  const u = await auth.register({ phone: '13800000002', email: 'b@example.com', name: 'B', password: 'pass1234', code: sent[0].code });
+  assert.equal(u.email, 'b@example.com');
+
+  // 未注册邮箱请求重置 → NO_USER
+  await assert.rejects(() => auth.requestPasswordReset('nobody@example.com'), (e) => e.code === 'NO_USER');
+  // 60s 限频对重置流程同样生效
+  clock += 10_000;
+  await assert.rejects(() => auth.requestPasswordReset('b@example.com'), (e) => e.code === 'TOO_SOON');
+  // 过了限频窗口 → 发送重置码
+  clock += 120_000;
+  const r = await auth.requestPasswordReset('b@example.com');
+  assert.equal(r.ok, true);
+  assert.match(sent[sent.length - 1].code, /^\d{6}$/);
+});
+
+test('auth: 重置密码——新密码生效、旧密码失效、会话全部吊销', async (t) => {
+  let clock = 10_000_000;
+  const { auth, sent } = setup(t, { now: () => clock });
+  await auth.sendCode('c@example.com');
+  const user = await auth.register({ phone: '13800000003', email: 'c@example.com', name: 'C', password: 'oldpass1', code: sent[0].code });
+
+  const oldToken = auth.issueSession(user.id);
+  assert.equal(auth.resolveSession(oldToken), user.id);
+
+  clock += 120_000; // 绕过 60s 限频
+  const r = await auth.requestPasswordReset('c@example.com');
+  const resetCode = sent[sent.length - 1].code;
+  assert.equal(r.ok, true);
+
+  // 错误验证码被拒
+  await assert.rejects(
+    () => auth.resetPassword({ email: 'c@example.com', code: '000000', password: 'newpass99' }),
+    (e) => e.code === 'BAD_CODE',
+  );
+  // 弱密码被拒
+  await assert.rejects(
+    () => auth.resetPassword({ email: 'c@example.com', code: resetCode, password: '123' }),
+    (e) => e.code === 'WEAK_PASSWORD',
+  );
+  // 正确重置
+  const out = await auth.resetPassword({ email: 'c@example.com', code: resetCode, password: 'newpass99' });
+  assert.equal(out.ok, true);
+
+  // 新密码可登录、旧密码失效
+  const relogin = await auth.login({ account: 'c@example.com', password: 'newpass99' });
+  assert.equal(relogin.id, user.id);
+  await assert.rejects(() => auth.login({ account: 'c@example.com', password: 'oldpass1' }), (e) => e.code === 'BAD_CREDENTIALS');
+  // 全部会话已吊销
+  assert.equal(auth.resolveSession(oldToken), undefined);
+});

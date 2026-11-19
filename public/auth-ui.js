@@ -36,27 +36,32 @@
   function renderForm(mode) {
     const box = qs('#authCard');
     if (!box) return;
+    box.dataset.mode = mode || 'login';
     const signup = mode === 'register';
+    const forgot = mode === 'forgot';
     box.innerHTML = `
       <div class="auth-head">
         <div class="auth-logo">w</div>
-        <h2>${signup ? '创建账号' : '登录 webth'}</h2>
-        <p class="auth-sub">${signup ? '注册后即可使用语音/会议/聊天' : '语音 · 会议 · 协作'}</p>
+        <h2>${signup ? '创建账号' : forgot ? '重置密码' : '登录 webth'}</h2>
+        <p class="auth-sub">${signup ? '注册后即可使用语音/会议/聊天' : forgot ? '通过注册邮箱验证码设置新密码' : '语音 · 会议 · 协作'}</p>
       </div>
+      ${forgot ? '' : `
       <div class="auth-tabs">
         <button type="button" class="auth-tab ${signup ? '' : 'active'}" data-auth-tab="login">登录</button>
         <button type="button" class="auth-tab ${signup ? 'active' : ''}" data-auth-tab="register">注册</button>
-      </div>
+      </div>`}
       <form id="authForm" class="auth-form">
         ${signup ? `
           <label>手机号<input id="authPhone" name="phone" inputmode="numeric" maxlength="20" placeholder="13800000000" required></label>
         ` : ''}
-        <label>${signup ? '邮箱' : '账号（手机号或邮箱）'}
-          <input id="authEmail" name="account" ${signup ? 'type="email" placeholder="you@example.com"' : 'placeholder="手机号或邮箱"'} required>
+        <label>${signup ? '邮箱' : forgot ? '注册邮箱' : '账号（手机号或邮箱）'}
+          <input id="authEmail" name="account" ${signup || forgot ? 'type="email" placeholder="you@example.com"' : 'placeholder="手机号或邮箱"'} required>
         </label>
-        <label>密码<input id="authPassword" name="password" type="password" minlength="6" placeholder="至少 6 位" required></label>
+        <label>${forgot ? '新密码' : '密码'}<input id="authPassword" name="password" type="password" minlength="6" placeholder="至少 6 位" required></label>
         ${signup ? `
           <label>姓名<input id="authName" name="name" placeholder="你的昵称"></label>
+        ` : ''}
+        ${signup || forgot ? `
           <div class="auth-code-row">
             <label>邮箱验证码<input id="authCode" name="code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" required></label>
             <button id="sendCodeBtn" type="button" class="btn btn-secondary auth-send">发送验证码</button>
@@ -64,7 +69,9 @@
           <div id="devCodeHint" class="auth-devcode hidden"></div>
         ` : ''}
         <div id="authError" class="auth-error hidden" role="alert"></div>
-        <button id="authSubmit" type="submit" class="btn btn-primary auth-submit">${signup ? '注册并登录' : '登录'}</button>
+        <button id="authSubmit" type="submit" class="btn btn-primary auth-submit">${signup ? '注册并登录' : forgot ? '重置密码' : '登录'}</button>
+        ${forgot ? '<button type="button" id="backLoginBtn" class="btn btn-ghost auth-back">返回登录</button>' : ''}
+        ${!signup && !forgot ? '<button type="button" id="forgotBtn" class="btn btn-ghost auth-back">忘记密码？</button>' : ''}
       </form>
     `;
     box.querySelectorAll('[data-auth-tab]').forEach((btn) => {
@@ -73,6 +80,8 @@
     qs('#authForm').addEventListener('submit', onSubmit);
     const sendBtn = qs('#sendCodeBtn');
     if (sendBtn) sendBtn.addEventListener('click', onSendCode);
+    qs('#forgotBtn')?.addEventListener('click', () => renderForm('forgot'));
+    qs('#backLoginBtn')?.addEventListener('click', () => renderForm('login'));
   }
 
   function showError(msg) {
@@ -88,8 +97,10 @@
     if (!email || !/^\S+@\S+\.\S+$/.test(email)) return showError('请先填写正确的邮箱');
     btn.disabled = true;
     btn.textContent = '发送中…';
+    // 注册走通用 send-code；忘记密码走 forgot（服务端会校验邮箱已注册）
+    const url = qs('#authCard')?.dataset.mode === 'forgot' ? '/api/auth/forgot' : '/api/auth/send-code';
     try {
-      const res = await fetch('/api/auth/send-code', {
+      const res = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
       });
@@ -118,7 +129,25 @@
     submit.disabled = true;
     submit.textContent = '请稍候…';
     try {
-      const isRegister = !!qs('#authPhone');
+      const mode = qs('#authCard')?.dataset.mode || 'login';
+      if (mode === 'forgot') {
+        // 忘记密码：重置成功后回到登录页提示
+        const res = await fetch('/api/auth/reset', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: qs('#authEmail').value.trim(),
+            code: qs('#authCode').value.trim(),
+            password: qs('#authPassword').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || data.error || '重置失败');
+        renderForm('login');
+        const hint = qs('#authError');
+        if (hint) { hint.textContent = '密码已重置，请用新密码登录'; hint.classList.remove('hidden'); hint.classList.add('auth-ok'); }
+        return;
+      }
+      const isRegister = mode === 'register';
       const body = isRegister ? {
         phone: qs('#authPhone').value.trim(),
         email: qs('#authEmail').value.trim(),
@@ -140,7 +169,7 @@
     } catch (err) {
       showError(err.message);
       submit.disabled = false;
-      submit.textContent = qs('#authPhone') ? '注册并登录' : '登录';
+      submit.textContent = qs('#authPhone') ? '注册并登录' : (qs('#authCard')?.dataset.mode === 'forgot' ? '重置密码' : '登录');
     }
   }
 
