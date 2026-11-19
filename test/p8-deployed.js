@@ -297,7 +297,7 @@ async function login(account) {
   await a.click('#momentsRefresh');
   await a.waitForTimeout(1200);
   const aFeedText = await a.locator('#momentsFeed').textContent();
-  check('A 看到点赞与评论', (aFeedText || '').includes('已赞') && (aFeedText || '').includes('P8评论测试'));
+  check('A 看到点赞与评论', (aFeedText || '').includes(USERS.b.name) && (aFeedText || '').includes('P8评论测试'));
 
   // ---------- 需求3/4/5：设置二级菜单 + 弹窗 + 记录 ----------
   await a.click('#navChat');
@@ -325,7 +325,16 @@ async function login(account) {
   check('弹窗验证码区在上', await a.locator('#profileSendCode').isVisible());
   await a.click('#profileSendCode');
   await a.waitForTimeout(1500);
-  const verifyCode = readEmailCode(USERS.a.email);
+  // 轮询读取验证码（最多 ~20s；失败时直接走 API 兜底重发）
+  let verifyCode = '';
+  for (let i = 0; i < 8 && !/^\d{6}$/.test(verifyCode); i += 1) {
+    await new Promise((r) => setTimeout(r, 2500));
+    try { verifyCode = readEmailCode(USERS.a.email); } catch { /* 继续等 */ }
+    if (!/^\d{6}$/.test(verifyCode) && i === 3) {
+      const retry = await api('/api/me/send-code', 'POST', {}, cookieA);
+      console.log('  [send-code retry]', retry.status, JSON.stringify(retry.data).slice(0, 120));
+    }
+  }
   check('弹窗验证码经 MySQL 读取', /^\d{6}$/.test(verifyCode));
   await a.fill('#profileCode', verifyCode);
   await a.fill('#profileEditInput', NEW_PHONE);

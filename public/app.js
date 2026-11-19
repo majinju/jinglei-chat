@@ -1330,7 +1330,8 @@ class VoiceClient {
     const dmOpen = Boolean(this.chat?.getState?.().currentDm);
     const show = mobile && (
       (nav === 'meet' && this.meetingActive) ||
-      (nav === 'chat' && dmOpen)
+      (nav === 'chat' && dmOpen) ||
+      nav === 'moments'
     );
     this.dom.appShell?.classList.toggle('mobile-main', show);
   }
