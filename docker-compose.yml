@@ -89,5 +89,12 @@ services:
         max-file: "2"
 
 volumes:
+  # 显式命名：不随仓库目录名变化，便于备份/迁移与文档引用
   jinglei-chat-data:
+    name: jinglei-chat-data
   jinglei-chat-mysql:
+    name: jinglei-chat-mysql-data
+
+networks:
+  default:
+    name: jinglei-chat-net
