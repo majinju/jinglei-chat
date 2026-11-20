@@ -54,6 +54,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
   - **P9（v3.2，2026-11-20）**：用户 6 项真机反馈全部修复并部署验收——①一级菜单常驻（聊聊/设置页底留 rail 高度 + 切页关设置）②呼叫状态自愈（超时真挂断+发起前 reset-call+来电弹窗 z-index 200）③**被叫等 offer 无 pc 时健康检查不得误杀**（真机 getUserMedia 慢必现，P8 引入的 bug）④通话记录未接通也写（时间/时长）⑤系统账号禁登录（`isSystemAccount`+吊销存量会话，消除多人共享身份串消息）⑥会议录像真实画面（setInterval 15fps 出帧+flush+总是落库）+工具条显隐+共享主画面布局。真机 **36/36**（`test/p9-deployed.js` 17 + `p9-call-deployed.js` 12 + `p9-record-deployed.js` 7）；本地 104/104；P8 回归 58/58。提交 `dd47e2e`~`2828e8d`。
   - **P10（v3.3，2026-11-20）**：用户 8 项真机反馈全部修复并部署验收——①通知开关统一系统通知与页面 toast（只弹一次）②**同账号多终端同时振铃**（`callId/ringTargets/ringCount`，别处接听后其他终端 `answered-elsewhere`）③手机通话全屏 `100dvh`④桌面设置页不遮左侧 rail⑤录像上传去掉 `keepalive` + 服务端先写文件后落库（有效文件 136KB~223KB）⑥tile 固定 16:9 + `object-fit:contain` + 成员条⑦会议 video 复用 / `replaceTrack` 开关摄像头 / 远端混音 / 帧活性自愈⑧按钮矩阵与手机-桌面交叉验收。真机 **41/41**（`test/p10-deployed.js`）；回归 P8 58/58 + 16/16、P9 36/36；本地 105 项 81 pass / 24 skip / 0 fail。提交 `31ad1c8`、`5b779e8`、`fd1e0c0`、`3e9efe7`。
   - **P11（v3.4，2026-11-20）**：用户 4 项新需求全部修复并部署验收——①真实头像上传/落库/全站刷新②手机设置二级菜单全宽（修复 PC `left:64px` 反盖）③PC 会议二级菜单默认收起、可展开/收起④通话控件微信式悬浮无背景、5 秒自动隐藏/轻触显示，PC 改右侧 390px 全高面板且聊天区收窄。真机 **30/30**（`test/p11-deployed.js`）；回归 P10 41/41、P9 36/36、P8 58/58 + 16/16；本地 105 项 81 pass / 24 skip / 0 fail。提交 `e9231b1`、`5f04e81`。
+  - **P12（v3.5，2026-11-20）**：用户 3 项反馈全部修复并部署验收——①**通话页移除录音文件列表**（录音仍上传落库，只保留在设置-录音录像记录）②通话按钮改为会议同风格线性 SVG 图标，`_renderCallControls()` 由真实状态统一渲染（静音/关摄像头/录音中→红色圆底+斜杠/停止图标+反向文案），两端结构一致，手机远端画面 `cover` 真正铺满全屏③**会议「收起菜单」改为整列收起**：隐藏 `.listpanel` 且网格改 `64px minmax(0,1fr)`，舞台 1216/1280，切聊聊自动还原、离会复位。真机 **29/29**（`test/p12-deployed.js`）；回归 P11 30/30、P10 41/41、P9 36/36、P8 58/58 + 16/16；本地 105 项 81 pass / 24 skip / 0 fail。提交 `a133807`、`285b51f`、`7f76525`、`2ee24ff`。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）、`DEPLOY_MYSQL_PWD`（P9/P10 真机脚本读验证码）
 
 ## 本地启动
@@ -118,5 +119,14 @@ npm run test:real-ui            # 真实 UI 回归
 
 - **头像**：只存服务端 URL `users.avatar_url`，文件落 `<data>/avatars/` 并随 `webth-data:/data` 卷持久化；上传走二进制 `POST /api/me/avatar`（≤5MB、魔数校验），禁止 base64 走 JSON body。读取路由 `/api/avatar/:name` 必须校验 `数字_字母数字下划线.扩展名`（文件名有两段下划线，正则不能漏 `_`）。所有头像渲染统一用 `webthUtil.avatarHtml/setAvatar`，只接受本站 URL。
 - **响应式覆盖顺序**：`.settings-page` 基础规则写在前面，但 `max-width:920px` 的覆盖也在前面，`max-width:720px` 必须再次显式 `left:0;right:0`，否则后写的基础 `inset:0 0 0 64px` 会反盖，手机设置页左侧露出上一页。
-- **会议菜单**：PC 入会默认 `#viewMeet.menu-collapsed`，`#meetMenuToggle` 可反复切换；离会必须恢复。
+- **会议菜单**：PC 入会默认 `#viewMeet.menu-collapsed`，`#meetMenuToggle` 可反复切换；离会必须恢复。（P12 起「收起」= 整列收起，见下节）
 - **通话界面**：1:1 呼叫时 `body.call-active` 让 `.app` 收窄 390px，`#panelCall` 固定右侧手机宽度全高；移动端保持全屏。控件用 `.call-ctl` 圆形图标 + 文字，按钮组与按钮本身背景透明；`_showCallUi()` 重置 5 秒定时器，`controls-hidden` 只淡出控件不遮画面。
+
+## P12 约定（必记）
+
+- **会议收起 = 整列收起**：`_setMeetMenuCollapsed(true)` 给 `#appShell` 加 `meet-focus`，CSS 必须同时 `display:none` 掉 `.listpanel` **并把网格改成两列** `64px minmax(0,1fr)`。只写 `64px 0 1fr` 会让主区域落进 0 宽的第二列，表现为画面挤成一条/按钮点不到。
+- **收起状态跟随导航**：`meet-focus` 只在「会议进行中 + 已收起 + 当前 nav=meet」时生效；`_switchNav()` 末尾统一调 `_syncMeetFocus()`，否则切到聊聊会把聊天列表一起吞掉。展开按钮放在会议舞台 `stage-top`，不要放回列表头（收起后列表整列都没了）。
+- **通话按钮状态统一渲染**：图标/文案/`aria-pressed`/红色关闭态全部由 `_renderCallControls()` 从真实状态推导，禁止各事件里零散 `_setToolText`。图标用 `ico-a`（常态）/`ico-b`（关闭或录音态）双 SVG，隐藏规则必须写成 `.call-ctl .call-ico .ico-b`，否则被 `.call-ico svg { display:block }` 反盖导致双图标重叠。
+- **通话控件对比度**：圆底用深色半透明 `rgba(8,14,22,.44)` + 白色描边 + 文字阴影；不要用 `rgba(255,255,255,.16)`，亮色视频上会糊成一片。
+- **通话页信息瘦身**：录音文件不在通话页展示，只在设置-录音录像记录里查看；`_saveRecording()` 只负责上传，不要往通话层插 DOM。
+- **手机视频全屏**：竖屏下 `object-fit:contain` 会把 16:9 画面缩成一条，手机媒体查询内必须 `cover` 且 `.video-panel` 绝对定位铺满整屏，顶部状态栏加渐变压暗。
