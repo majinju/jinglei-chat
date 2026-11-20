@@ -251,6 +251,23 @@ class VoiceClient {
       this.chat.bindUI();
     }
 
+    // P11：设置页更换头像后同步内存用户、聊天自己和一级菜单头像
+    // P11：通话界面轻触显示控件，5 秒无操作自动隐藏（微信式）
+    const callPanel = document.getElementById('panelCall');
+    for (const evt of ['click', 'touchstart', 'mousemove']) {
+      callPanel?.addEventListener(evt, () => this._showCallUi(), { passive: true });
+    }
+
+    window.addEventListener('webth:user-updated', (e) => {
+      const u = e.detail;
+      this.authUser = u;
+      this.chat?.setMe?.(u);
+      const info = document.getElementById('authUserInfo');
+      if (info && window.webthUtil?.setAvatar) {
+        window.webthUtil.setAvatar(info, u, (u?.name || u?.phone || u?.email || '用')[0]);
+      }
+    });
+
     this._bindUI();
     this._bindLifecycle();
     this._startHeartbeat();
@@ -1476,6 +1493,7 @@ class VoiceClient {
     this.send({ type: 'meeting-start', roomId });
     // 入会成功后切到会议视图，会议舞台可见
     this._switchNav('meet');
+    this._setMeetMenuCollapsed(true);
     this.dom.meetJoinBtn.disabled = true;
     this.dom.meetLeaveBtn.classList.remove('hidden');
     this.dom.meetStage.classList.remove('hidden');
@@ -1615,6 +1633,18 @@ class VoiceClient {
     } catch { /* 列表加载失败不打断主流程 */ }
   }
 
+  /** P11：PC 入会后默认收起会议二级菜单，可手动展开/收起；离会恢复 */
+  _setMeetMenuCollapsed(collapsed) {
+    const view = document.getElementById('viewMeet');
+    const btn = document.getElementById('meetMenuToggle');
+    view?.classList.toggle('menu-collapsed', Boolean(collapsed));
+    if (btn) {
+      btn.classList.toggle('hidden', !this.meetingActive);
+      btn.textContent = collapsed ? '展开菜单' : '收起菜单';
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+  }
+
   async _leaveMeeting() {
     if (!this.meetingActive) return;
     // 自己正在共享时离会：先停掉屏幕流。_stopScreenShare 已内含 share-stop 广播，
@@ -1663,6 +1693,7 @@ class VoiceClient {
     this._meetAudioKey = '';
     if (this.dom.meetMixAudio) this.dom.meetMixAudio.srcObject = null;
     this.meetingActive = false;
+    this._setMeetMenuCollapsed(false);
     // 通知服务层：最后一人离会时写会议结束时间（服务端幂等判定）
     if (leftRoom) this.sendQuiet({ type: 'meeting-end', roomId: leftRoom });
     this.dom.meetJoinBtn.disabled = false;
@@ -2556,6 +2587,10 @@ class VoiceClient {
     this.dom.meetStartBtn?.addEventListener('click', () => this._startNewMeeting());
     this.dom.schedCancel?.addEventListener('click', () => this._showMeetTab('start'));
     this.dom.schedSubmit?.addEventListener('click', () => this._submitSchedule());
+    document.getElementById('meetMenuToggle')?.addEventListener('click', () => {
+      const view = document.getElementById('viewMeet');
+      this._setMeetMenuCollapsed(!view?.classList.contains('menu-collapsed'));
+    });
     this.dom.meetLeaveBtn.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetLeaveBtn2.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetMicBtn.addEventListener('click', () => {
@@ -2701,11 +2736,31 @@ class VoiceClient {
     return null;
   }
 
+  /** P11：通话控件点击/移动后重新显示，5 秒无操作淡出（保留画面） */
+  _showCallUi() {
+    const panel = this.dom.panelCall;
+    if (!panel || panel.classList.contains('hidden')) return;
+    panel.classList.remove('controls-hidden');
+    clearTimeout(this._callUiTimer);
+    this._callUiTimer = setTimeout(() => {
+      if (!this.dom.panelCall.classList.contains('hidden')) {
+        this.dom.panelCall.classList.add('controls-hidden');
+      }
+    }, 5000);
+  }
+
+  _stopCallUiIdle() {
+    clearTimeout(this._callUiTimer);
+    this._callUiTimer = null;
+    this.dom.panelCall?.classList.remove('controls-hidden');
+  }
+
   setStatus(state, peerId = this.peerId) {
     this.state = state;
     const inCall = ['calling', 'connecting', 'connected', 'incoming', 'meeting'].includes(state);
     // 全屏呼叫层：仅 1:1 呼叫相关状态显示（meeting 不占呼叫层）
     const showCallLayer = ['calling', 'connecting', 'connected', 'incoming'].includes(state);
+    document.body.classList.toggle('call-active', showCallLayer);
     this.dom.panelCall.classList.toggle('hidden', !showCallLayer);
     this.dom.statusCard.classList.toggle('hidden', !showCallLayer);
     this.dom.incoming.classList.toggle('hidden', state !== 'incoming');
@@ -2721,6 +2776,8 @@ class VoiceClient {
     this.dom.camBtn.classList.toggle('hidden', !(state === 'connected' && this.videoAvailable));
     this.dom.statusDot.style.background = state === 'connected' ? 'var(--online)' : '';
 
+    if (showCallLayer) this._showCallUi();
+    else this._stopCallUiIdle();
     if (state === 'connected') this._startTimer();
     else this._stopTimer();
     if (state !== 'connecting') this._clearConnectTimeout();
@@ -2798,7 +2855,8 @@ class VoiceClient {
     const info = document.getElementById('authUserInfo');
     const logoutBtn = document.getElementById('logoutBtn');
     if (info) {
-      info.textContent = (user.name || user.phone || user.email || '用户')[0];
+      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(info, user, (user.name || user.phone || user.email || '用户')[0]);
+      else info.textContent = (user.name || user.phone || user.email || '用户')[0];
       info.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
       info.classList.remove('hidden');
       // 头像 → 个人设置面板
@@ -2830,7 +2888,10 @@ class VoiceClient {
   const client = new VoiceClient();
   // P3：把当前登录用户注入聊天模块（用于区分自己的消息）
   client.authUser = user;
-  if (user && client.chat) client.chat.setMyUserId(user.id);
+  if (user && client.chat) {
+    client.chat.setMyUserId(user.id);
+    client.chat.setMe?.(user);
+  }
   // P8：聊聊（朋友圈式动态）
   client.moments = window.createMoments?.({ myUserId: user?.id, myName: user?.name });
   // 供自动化测试读取内部状态

@@ -47,7 +47,10 @@
   function render() {
     if (!user) return;
     const avatar = $('settingsAvatar');
-    if (avatar) avatar.textContent = avatarChar(user);
+    if (avatar) {
+      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(avatar, user, avatarChar(user));
+      else avatar.textContent = avatarChar(user);
+    }
     const nameText = $('settingsNameText');
     if (nameText) nameText.textContent = user.name || '未设置';
     const phone = $('settingsPhone');
@@ -108,8 +111,33 @@
   function syncRailAvatar() {
     const railAvatar = document.getElementById('authUserInfo');
     if (railAvatar) {
-      railAvatar.textContent = avatarChar(user);
+      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(railAvatar, user, avatarChar(user));
+      else railAvatar.textContent = avatarChar(user);
       railAvatar.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
+    }
+  }
+
+  /** P11：上传头像并同步全站显示；用自定义事件通知 app.js 更新内存用户 */
+  async function uploadAvatar(file) {
+    if (!file) return;
+    if (!/^image\/(jpeg|png|gif|webp)$/i.test(file.type)) return setHint('仅支持 jpg/png/gif/webp 图片', 'warn');
+    if (file.size > 5 * 1024 * 1024) return setHint('头像不能超过 5MB', 'warn');
+    setHint('正在上传头像…', 'info');
+    try {
+      const res = await fetch('/api/me/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type },
+        body: await file.arrayBuffer(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || '头像上传失败');
+      user = { ...user, ...(data.user || {}) };
+      render();
+      syncRailAvatar();
+      window.dispatchEvent(new CustomEvent('webth:user-updated', { detail: user }));
+      setHint('头像已更新', 'ok');
+    } catch (err) {
+      setHint(err.message || '头像上传失败', 'warn');
     }
   }
 
@@ -380,6 +408,13 @@
       });
     });
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.addEventListener('click', () => switchPane(b.dataset.settings)));
+    // P11：头像上传（点击头像或按钮都可选图）
+    $('avatarEditBtn')?.addEventListener('click', () => $('avatarFileInput')?.click());
+    $('settingsAvatar')?.addEventListener('click', () => $('avatarFileInput')?.click());
+    $('avatarFileInput')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      uploadAvatar(file).finally(() => { e.target.value = ''; });
+    });
     // 姓名行内编辑
     document.querySelectorAll('.edit-field[data-edit="name"]').forEach((b) => b.addEventListener('click', startNameEdit));
     $('settingsSaveProfile')?.addEventListener('click', saveName);

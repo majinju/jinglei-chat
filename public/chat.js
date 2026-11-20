@@ -16,6 +16,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   const state = {
     myUserId: null,
+    me: null,                // P11：当前用户（含头像 URL），用于自己的消息气泡头像
     roomHistoryLoaded: new Set(),
     roomMessages: [],
     roomHasMore: false,      // P8：会议聊天是否还有更早消息
@@ -67,6 +68,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   function avatarChar(name) { return (name || '?')[0]; }
 
+  /** P11：优先渲染图片头像，回退首字母；user 可为 publicUser 或姓名字符串 */
+  function avatarOf(user, className, fallback) {
+    if (window.webthUtil?.avatarHtml) return window.webthUtil.avatarHtml(user, className, fallback);
+    const label = (user && typeof user === 'object') ? (user.name || fallback) : (user || fallback || '?');
+    return `<span class="${className}">${esc(avatarChar(label))}</span>`;
+  }
+
   // ---------- 消息气泡 ----------
   function bubbleHtml(msg, mine, index, list) {
     const time = msg.createdAt ? new Date(msg.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -88,9 +96,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       body = esc(msg.content);
     }
     const senderName = mine ? '我' : (msg.senderName || friendName(msg.senderId));
+    const senderUser = mine ? (state.me || { name: '我' }) : (friendOf(msg.senderId) || { name: senderName });
     const cls = msg.kind === 'call' ? ' chat-msg-system' : '';
     return `<div class="chat-msg ${mine ? 'mine' : 'theirs'}${cls}">
-      <span class="chat-msg-avatar">${esc(avatarChar(senderName))}</span>
+      ${avatarOf(senderUser, 'chat-msg-avatar', senderName)}
       <span class="chat-msg-col">
         <span class="chat-msg-meta">${esc(senderName)} · ${time}</span>
         <span class="chat-bubble ${mine ? 'mine' : 'theirs'}">${body}</span>
@@ -187,7 +196,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         ? new Date(c.last.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
         : '';
       return `<div class="conv-row${Number(c.peerId) === state.currentDm ? ' active' : ''}" data-conv="${Number(c.peerId)}" data-name="${esc(name)}">
-        <span class="conv-avatar">${esc(avatarChar(name))}</span>
+        ${avatarOf(c.peer, 'conv-avatar', name)}
         <span class="conv-main">
           <span class="conv-name">${esc(name)}</span>
           <span class="conv-preview">${esc(preview)}</span>
@@ -356,14 +365,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       pendingList.innerHTML = [
         ...incoming.map((p) => `
         <div class="pending-row" data-pending-peer="${Number(p.requester)}">
-          <span class="contact-avatar">${esc(avatarChar(p.user?.name))}</span>
+          ${avatarOf(p.user, 'contact-avatar', p.user?.name)}
           <span class="contact-name">${esc(p.user?.name || '')}<em class="pending-tag">请求加你为好友</em></span>
           <button class="btn btn-primary btn-sm" data-accept-friend="${Number(p.requester)}">同意</button>
           <button class="btn btn-ghost btn-sm" data-reject-friend="${Number(p.requester)}">拒绝</button>
         </div>`),
         ...outgoing.map((p) => `
         <div class="pending-row" data-pending-peer="${Number(p.peerId ?? p.user?.id)}">
-          <span class="contact-avatar">${esc(avatarChar(p.user?.name))}</span>
+          ${avatarOf(p.user, 'contact-avatar', p.user?.name)}
           <span class="contact-name">${esc(p.user?.name || '')}<em class="pending-tag">等待对方同意</em></span>
           <button class="btn btn-ghost btn-sm" data-cancel-friend="${Number(p.peerId ?? p.user?.id)}">撤回</button>
         </div>`),
@@ -407,7 +416,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const displayName = (f) => f.remark || f.name || '';
     const rowHtml = (f) => `
       <div class="contact-row" data-friend="${Number(f.id)}" data-name="${esc(displayName(f))}">
-        <span class="contact-avatar${f.online ? '' : ' offline'}">${esc(avatarChar(displayName(f)))}</span>
+        ${avatarOf(f, `contact-avatar${f.online ? '' : ' offline'}`, displayName(f))}
         <span class="contact-main">
           <span class="contact-name">${esc(displayName(f))}${f.remark ? `<em class="pending-tag">${esc(f.name || '')}</em>` : ''}</span>
           <span class="contact-sub">${esc(f.phone || f.email || '')}</span>
@@ -455,7 +464,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       onlineTag.classList.toggle('on', Boolean(f?.online));
     }
     const avatar = el('cpAvatar');
-    if (avatar) avatar.textContent = avatarChar(shown);
+    if (avatar) {
+      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(avatar, f || { name: shown }, shown);
+      else avatar.textContent = avatarChar(shown);
+    }
     // 备注输入：先用列表已有数据，再向服务端拉完整资料
     const remarkInput = el('cpRemark');
     const noteInput = el('cpNote');
@@ -491,7 +503,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     }
     box.innerHTML = state.searchResult.map((u) => `
       <div class="contact-row">
-        <span class="contact-avatar">${esc(avatarChar(u.name))}</span>
+        ${avatarOf(u, 'contact-avatar', u.name)}
         <span class="contact-main">
           <span class="contact-name">${esc(u.name || '')}</span>
           <span class="contact-sub">${esc(u.phone || u.email || '')}</span>
@@ -868,6 +880,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     closeContactProfile,
     getState: () => state,
     setMyUserId: (id) => { state.myUserId = id; },
+    setMe: (u) => { state.me = u || null; },
     updateBadges,
   };
 }

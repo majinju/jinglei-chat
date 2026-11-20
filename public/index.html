@@ -138,7 +138,10 @@
       <!-- 会议首页 -->
       <!-- 会议首页（P8 需求6：四标签 —— 发起 / 加入 / 预定 / 我的会议） -->
       <div id="viewMeet" class="listpage hidden">
-        <header class="list-head"><h2>会议</h2></header>
+        <header class="list-head">
+          <h2>会议</h2>
+          <button id="meetMenuToggle" class="meet-menu-toggle hidden" type="button">展开菜单</button>
+        </header>
         <nav id="meetTabs" class="meet-tabs" role="tablist">
           <button class="meet-tab active" data-mtab="start" type="button">发起会议</button>
           <button class="meet-tab" data-mtab="join" type="button">加入会议</button>
@@ -446,11 +449,11 @@
         <div id="recordings" class="recordings"></div>
       </div>
       <div class="call-actions">
-        <button id="muteBtn" class="tool-btn hidden" type="button"><span>静音</span></button>
-        <button id="recordBtn" class="tool-btn hidden" type="button"><span>开始录音</span></button>
-        <button id="camBtn" class="tool-btn hidden" type="button"><span>关闭摄像头</span></button>
-        <button id="resetBtn" class="tool-btn" type="button"><span>重置</span></button>
-        <button id="hangupBtn" class="tool-btn tool-danger" type="button"><span>挂断</span></button>
+        <button id="muteBtn" class="tool-btn call-ctl hidden" type="button" title="静音"><span class="call-ico" aria-hidden="true">🎙</span><span>静音</span></button>
+        <button id="recordBtn" class="tool-btn call-ctl hidden" type="button" title="录音"><span class="call-ico" aria-hidden="true">●</span><span>录音</span></button>
+        <button id="camBtn" class="tool-btn call-ctl hidden" type="button" title="摄像头"><span class="call-ico" aria-hidden="true">▣</span><span>摄像头</span></button>
+        <button id="resetBtn" class="tool-btn call-ctl" type="button" title="重置"><span class="call-ico" aria-hidden="true">↻</span><span>重置</span></button>
+        <button id="hangupBtn" class="tool-btn call-ctl call-hangup" type="button" title="挂断"><span class="call-ico" aria-hidden="true">⌁</span><span>挂断</span></button>
       </div>
     </section>
   </div>
@@ -529,7 +532,11 @@
       <section class="settings-pane" data-settings-pane="profile">
         <h3 class="settings-pane-title">个人资料</h3>
         <div class="settings-profile">
-          <div id="settingsAvatar" class="settings-avatar">用</div>
+          <div class="settings-avatar-wrap">
+            <div id="settingsAvatar" class="settings-avatar">用</div>
+            <button id="avatarEditBtn" class="avatar-edit-btn" type="button" title="更换头像">更换头像</button>
+            <input id="avatarFileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="hidden">
+          </div>
           <div class="settings-fields">
             <div class="settings-field readonly" data-field="name">
               <span>姓名</span><strong id="settingsNameText">—</strong>

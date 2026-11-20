@@ -27,6 +27,43 @@
     }
   }
 
+  /** P11：头像工具。只接受本站 /api/avatar/... URL，避免任意地址注入。 */
+  function avatarUrl(user) {
+    const url = user && typeof user === 'object' ? user.avatar_url : '';
+    return typeof url === 'string' && /^\/api\/avatar\/[A-Za-z0-9_.]+$/.test(url) ? url : '';
+  }
+
+  function avatarLabel(user, fallback) {
+    if (user && typeof user === 'object') return user.name || user.phone || user.email || fallback || '用';
+    return user || fallback || '用';
+  }
+
+  function avatarHtml(user, className, fallback) {
+    const cls = escapeHtml(className || 'avatar');
+    const label = avatarLabel(user, fallback);
+    const url = avatarUrl(user);
+    if (url) {
+      return `<span class="${cls} avatar-image" style="background-image:url('${escapeHtml(url)}')" title="${escapeHtml(label)}"></span>`;
+    }
+    const ch = escapeHtml(String(label).trim().charAt(0).toUpperCase() || '用');
+    return `<span class="${cls}">${ch}</span>`;
+  }
+
+  function setAvatar(el, user, fallback) {
+    if (!el) return;
+    const label = avatarLabel(user, fallback);
+    const url = avatarUrl(user);
+    el.title = `${label}`;
+    el.classList.toggle('avatar-image', Boolean(url));
+    if (url) {
+      el.style.backgroundImage = `url("${url}")`;
+      el.textContent = '';
+    } else {
+      el.style.backgroundImage = '';
+      el.textContent = String(label).trim().charAt(0).toUpperCase() || '用';
+    }
+  }
+
   function statusText(state) {
     return {
       offline: '连接已断开，正在重连…',
@@ -36,5 +73,5 @@
     }[state] || '';
   }
 
-  window.webthUtil = { escapeHtml, getClientKey, statusText };
+  window.webthUtil = { escapeHtml, getClientKey, statusText, avatarUrl, avatarHtml, setAvatar };
 })();
