@@ -132,6 +132,9 @@ docker compose build
 docker compose up -d
 ```
 
+> 如果构建卡在下载依赖（`registry.npmjs.org` 在部分网络不可达），换国内源：
+> `docker compose build --build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
+
 - 容器内 `3000`，宿主机映射 `127.0.0.1:3006`；由 nginx 终结 TLS 并反代。
 - 需要跨网通话时启用 `coturn` 服务，并把 `40000-40030/udp` 映射到公网（参见 `docker-compose.yml` 注释）。
 - HTTPS 必须：浏览器只允许在 `https://` 或 `localhost` 下使用麦克风/摄像头。

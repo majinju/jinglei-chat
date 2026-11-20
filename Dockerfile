@@ -11,7 +11,11 @@ RUN apt-get update \
 ENV MEDIASOUP_SKIP_WORKER_PREBUILT_DOWNLOAD=true
 
 COPY package.json package-lock.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+# 可选 npm 源：registry.npmjs.org 在部分网络下不可达，构建时可用
+#   docker build --build-arg NPM_REGISTRY=https://registry.npmmirror.com -t jinglei-chat:local .
+ARG NPM_REGISTRY=
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
+ && npm install --omit=dev --no-audit --no-fund
 
 # ---------- runtime ----------
 FROM node:20-bookworm-slim AS runtime
