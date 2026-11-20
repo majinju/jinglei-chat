@@ -235,6 +235,19 @@ const probeControls = (page) => page.evaluate(() => {
     check('手机端按钮结构与 PC 完全一致', mobileCtl.mute?.icons === 2 && mobileCtl.cam?.icons === 2 && mobileCtl.rec?.icons === 2
       && mobileCtl.mute?.label === '静音' && mobileCtl.hangup?.label === '挂断', JSON.stringify({ mute: mobileCtl.mute, cam: mobileCtl.cam, rec: mobileCtl.rec }));
     check('通话按钮本身无背景块（只有图标圈有底色）', mobileCtl.mute?.btnBg === 'rgba(0, 0, 0, 0)', mobileCtl.mute?.btnBg);
+    // 手机控件 5 秒会自动隐藏，截图前先轻触画面让它显示出来，便于核对排版
+    await b.page.touchscreen.tap(195, 400);
+    await sleep(400);
+    const mobileFill = await b.page.evaluate(() => {
+      const v = document.getElementById('remoteVideo');
+      const r = v.getBoundingClientRect();
+      return {
+        vw: innerWidth, vh: innerHeight,
+        w: Math.round(r.width), h: Math.round(r.height),
+        fit: getComputedStyle(v).objectFit,
+      };
+    });
+    check('手机远端画面铺满整屏（不再留黑边）', mobileFill.w === mobileFill.vw && mobileFill.h === mobileFill.vh && mobileFill.fit === 'cover', JSON.stringify(mobileFill));
     await b.page.screenshot({ path: `${OUT}/02-call-controls-mobile.png` });
 
     await a.page.evaluate(() => window.__voiceClient.endCall(true));

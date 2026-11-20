@@ -1502,3 +1502,17 @@ body {
     transition-duration: .01ms !important;
   }
 }
+
+/* P12：手机端视频通话真正铺满整屏——远端画面边缘铺满（cover），控件悬浮其上 */
+@media (max-width: 920px) {
+  .call-layer .call-stage { padding: 0; gap: 0; }
+  .call-layer .video-panel { position: absolute; inset: 0; border-radius: 0; background: #000; }
+  .call-layer .remote-video { object-fit: cover; }
+  .call-layer .call-stage-top {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 4;
+    padding: calc(14px + env(safe-area-inset-top)) 16px 30px;
+    background: linear-gradient(180deg, rgba(4,7,12,.78), rgba(4,7,12,0));
+  }
+  .call-layer .call-actions { bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .call-layer .local-video { right: 12px; bottom: calc(112px + env(safe-area-inset-bottom)); }
+}
