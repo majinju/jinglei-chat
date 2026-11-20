@@ -2233,7 +2233,6 @@ class VoiceClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },
         body: blob,
-        keepalive: true,
       });
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
