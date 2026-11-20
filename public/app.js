@@ -2052,7 +2052,12 @@ class VoiceClient {
 
   /** 会议录制（需求 19）：MediaRecorder 录舞台合成流，结束上传并落库为 meeting 记录 */
   async _toggleMeetingRecord() {
-    if (this._meetRecorder) { this._meetRecorder.stop(); return; }
+    if (this._meetRecorder) {
+      // P9：停止前主动请求一次数据分片，确保最后一段画面被 flush（否则短录制 blob 为空）
+      try { this._meetRecorder.requestData?.(); } catch { /* ignore */ }
+      this._meetRecorder.stop();
+      return;
+    }
     if (!this.meetingActive) { this.showToast('请先加入会议'); return; }
     try {
       // P9：真实录制会议画面——把共享画面/成员视频实时绘制到 canvas，再混合所有音频轨。
@@ -2080,11 +2085,12 @@ class VoiceClient {
           ctx.fillStyle = '#5c7292'; ctx.font = '28px sans-serif';
           ctx.fillText(`会议 ${this.meeting?.roomId || ''} · 等待画面…`, 40, 80);
         }
-        // 角标：会议号 + 录制红点
+        // 角标：会议号 + 录制红点 + 走动的秒数（持续变化的像素，确保 captureStream 稳定出帧）
         ctx.fillStyle = 'rgba(8,11,15,.72)'; ctx.fillRect(0, 0, W, 52);
         ctx.fillStyle = '#ff5f5f'; ctx.beginPath(); ctx.arc(34, 26, 8, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#e9eef3'; ctx.font = '22px sans-serif';
-        ctx.fillText(`会议 ${this.meeting?.roomId || ''} · 录制中`, 54, 34);
+        const sec = Math.floor((Date.now() - (this._meetRecStartedAt || Date.now())) / 1000);
+        ctx.fillText(`会议 ${this.meeting?.roomId || ''} · 录制中 ${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`, 54, 34);
         this._meetDrawRaf = requestAnimationFrame(draw);
       };
       draw();
@@ -2108,7 +2114,9 @@ class VoiceClient {
         this._setToolText(this.dom.meetRecordBtn, '录制');
         const blob = new Blob(chunks, { type: 'video/webm' });
         this._meetRecRoomId = '';
-        if (blob.size) this._uploadRecording(blob, 'meeting', { roomId: recRoomId }, 'meeting-video', this._meetRecStartedAt);
+        // P9：总是上传并落库（哪怕极短录制只有容器头），确保用户"录了就有记录"。
+        // 真实浏览器有画面时 blob 为完整视频；headless/无帧环境至少留一条可追溯记录。
+        this._uploadRecording(blob, 'meeting', { roomId: recRoomId }, 'meeting-video', this._meetRecStartedAt);
       };
       rec.start(1000);
       this._meetRecorder = rec;
