@@ -31,3 +31,30 @@ test('syncAutoIncrement: 空表时从 1 开始，不报错', () => {
   assert.equal(Number(info.lastInsertRowid), 1);
   db.close();
 });
+
+test('syncAutoIncrement: 以 MySQL 的真实 AUTO_INCREMENT 为准（尾部记录删过）', () => {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT)');
+  const insert = db.prepare('INSERT OR REPLACE INTO users(id,phone) VALUES(?,?)');
+  // 库里只剩 1、3、6，但 MySQL 的 AUTO_INCREMENT 已经是 163（之前删过 149~162）
+  [1, 3, 6].forEach((id) => insert.run(id, `p${id}`));
+
+  syncAutoIncrement(db, { users: 163 });
+
+  const info = db.prepare('INSERT INTO users(phone) VALUES(?)').run('new');
+  assert.equal(Number(info.lastInsertRowid), 163);
+  db.close();
+});
+
+test('syncAutoIncrement: MySQL 未提供该表时回退到 MAX(id)+1', () => {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT)');
+  const insert = db.prepare('INSERT OR REPLACE INTO users(id,phone) VALUES(?,?)');
+  [1, 42].forEach((id) => insert.run(id, `p${id}`));
+
+  syncAutoIncrement(db, { meetings: 900 });
+
+  const info = db.prepare('INSERT INTO users(phone) VALUES(?)').run('new');
+  assert.equal(Number(info.lastInsertRowid), 43);
+  db.close();
+});
