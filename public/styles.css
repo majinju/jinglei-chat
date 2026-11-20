@@ -1448,23 +1448,23 @@ body {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   min-height: 0; padding: 0; background: transparent; border: 0; cursor: pointer;
   color: #fff; font-family: var(--font-ui); font-size: 11px; letter-spacing: .2px;
-  text-shadow: 0 1px 3px rgba(0,0,0,.75);
+  text-shadow: 0 1px 4px rgba(0,0,0,.9);
   -webkit-tap-highlight-color: transparent;
 }
-/* 图标圈与会议工具栏同一套线性图标语言；关闭/录音用红色实心圈明确表达当前状态 */
+/* 图标圈与会议工具栏同一套线性图标语言；深色半透明底保证在亮画面/暗画面上都清晰 */
 .call-layer .call-ctl .call-ico {
   position: relative; width: 52px; height: 52px; border-radius: 50%;
   display: grid; place-items: center;
-  background: rgba(255,255,255,.16);
-  border: 1px solid rgba(255,255,255,.12);
-  box-shadow: 0 4px 14px rgba(0,0,0,.28);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 14, 22, .44);
+  border: 1px solid rgba(255,255,255,.22);
+  box-shadow: 0 4px 14px rgba(0,0,0,.32);
+  backdrop-filter: blur(8px);
   transition: background .18s ease, border-color .18s ease, transform .12s ease;
 }
 .call-layer .call-ctl .call-ico svg { display: block; }
 /* 两套图标互斥显示：这里必须比 .call-ico svg 权重高，否则会叠在一起 */
 .call-layer .call-ctl .call-ico .ico-b { display: none; }
-.call-layer .call-ctl:hover .call-ico { background: rgba(255,255,255,.24); }
+.call-layer .call-ctl:hover .call-ico { background: rgba(8, 14, 22, .62); }
 .call-layer .call-ctl:active .call-ico { transform: scale(.93); }
 .call-layer .call-ctl:focus-visible .call-ico { outline: 2px solid #fff; outline-offset: 2px; }
 .call-layer .call-ctl:disabled { opacity: .45; cursor: not-allowed; }
@@ -1479,7 +1479,7 @@ body {
 .call-layer .call-ctl.is-recording .call-ico { animation: call-rec 1.5s ease-in-out infinite; }
 @keyframes call-rec { 50% { box-shadow: 0 0 0 6px rgba(230,67,64,.22); } }
 .call-layer .call-hangup .call-ico { background: #e64340; border-color: rgba(255,255,255,.28); }
-.call-layer .call-subtle .call-ico { background: rgba(255,255,255,.1); color: rgba(255,255,255,.82); }
+.call-layer .call-subtle .call-ico { background: rgba(8, 14, 22, .3); color: rgba(255,255,255,.86); }
 .call-layer.controls-hidden .call-stage-top,
 .call-layer.controls-hidden .call-actions {
   opacity: 0; pointer-events: none;
