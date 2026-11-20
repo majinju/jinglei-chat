@@ -585,8 +585,13 @@ class VoiceClient {
     this.healthId = setInterval(() => {
       const inCall = this.state === 'connected' || this.state === 'connecting';
       if (!inCall) return;
-      const pcState = this.pc?.connectionState;
-      if (!this.pc || pcState === 'closed' || (pcState === 'failed' && !this._failing)) {
+      // P9 修复：被叫方接听后处于 connecting、尚未收到对端 offer 时本就没有 pc，
+      // 这是正常等待状态，绝不能判为"连接失效"（真机 getUserMedia 较慢时必现误杀，
+      // 导致被叫先发 hangup、主叫 offer 中断，双方通话建立失败）。
+      // "无 pc 的 connecting"由 _startConnectTimeout / _startRingTimeout 负责超时收尾。
+      if (!this.pc) return;
+      const pcState = this.pc.connectionState;
+      if (pcState === 'closed' || (pcState === 'failed' && !this._failing)) {
         // failed 时由 onconnectionstatechange 的诊断流程负责收尾，这里只兜底
         this.showToast('通话连接已失效，已自动结束', 4000);
         this.endCall(true);
