@@ -30,7 +30,7 @@
     return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
-  // ---------- 图片压缩 ----------
+  // ---------- 图片压缩与上传 ----------
   function compressImage(file, maxSize = 1280, quality = 0.8) {
     return new Promise((resolve) => {
       const reader = new FileReader();
@@ -42,7 +42,7 @@
           canvas.width = Math.round(img.width * scale);
           canvas.height = Math.round(img.height * scale);
           canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', quality));
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', quality);
         };
         img.onerror = () => resolve(null);
         img.src = String(reader.result);
@@ -50,6 +50,16 @@
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(file);
     });
+  }
+
+  // 单张图片二进制上传，换取服务端 URL（data URL 会被 64KB body 上限拒绝）
+  async function uploadImage(blob) {
+    const res = await fetch('/api/moments/upload', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || '图片上传失败');
+    return data.url;
   }
 
   // ---------- 灯箱 ----------
@@ -262,11 +272,22 @@
     el('momentsImages')?.addEventListener('change', async (e) => {
       const files = [...(e.target?.files || [])].slice(0, 9 - previewImages.length);
       e.target.value = '';
-      for (const f of files) {
-        const dataUrl = await compressImage(f);
-        if (dataUrl && previewImages.length < 9) previewImages.push(dataUrl);
+      if (!files.length) return;
+      const countEl = el('momentsImgCount');
+      if (countEl) countEl.textContent = '图片上传中…';
+      try {
+        for (const f of files) {
+          if (previewImages.length >= 9) break;
+          const blob = await compressImage(f);
+          if (!blob) continue;
+          const url = await uploadImage(blob);
+          previewImages.push(url);
+        }
+      } catch (err) {
+        alert(err.message || '图片上传失败');
+      } finally {
+        renderPreview();
       }
-      renderPreview();
     });
   }
 

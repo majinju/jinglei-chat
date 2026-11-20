@@ -707,7 +707,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     reader.readAsDataURL(file);
   }
 
-  /** P8：textarea 多行输入——Enter 提交，Shift+Enter / Ctrl+Enter 换行 */
+  /** P8：textarea 多行输入——Enter 提交，Shift+Enter / Ctrl+Enter 换行；输入时自动增高 */
   function bindMultilineSubmit(textarea, form) {
     if (!textarea || !form) return;
     textarea.addEventListener('keydown', (e) => {
@@ -715,6 +715,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
         e.preventDefault();
         form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
       }
+    });
+    textarea.addEventListener('input', () => {
+      textarea.style.height = 'auto';
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
     });
   }
 
@@ -727,7 +731,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       const input = el('chatInput');
       const v = input?.value;
       if (input && v && v.trim()) sendDm('text', v.trim());
-      if (input) input.value = '';
+      if (input) { input.value = ''; input.style.height = ''; }
     });
     // P8 需求8：多行输入——Enter 发送，Shift+Enter 换行
     bindMultilineSubmit(el('chatInput'), form);

@@ -323,6 +323,15 @@
   }
 
   // ---------- 打开/关闭 ----------
+  const isMobile = () => window.matchMedia('(max-width: 720px)').matches;
+  /** 移动端：头像先进入二级菜单页；选中项后才进入对应分区 */
+  function showMenu(show) {
+    const page = $('settingsPage');
+    const menu = $('settingsMenu');
+    if (!page || !menu) return;
+    page.classList.toggle('in-menu', show);
+    menu.classList.toggle('hidden', !show);
+  }
   function open() {
     const page = $('settingsPage');
     if (!page) return;
@@ -331,10 +340,13 @@
     switchPane('profile');
     page.classList.remove('hidden');
     if (currentPane === 'records') refreshRecords(1);
+    // 移动端先展示二级菜单，桌面端保持左右两栏直达个人资料
+    showMenu(isMobile());
     $('settingsBack')?.focus?.({ preventScroll: true });
   }
   function close() {
     $('settingsPage')?.classList.add('hidden');
+    showMenu(false);
     closeProfileEdit();
     hideLogout();
   }
@@ -342,7 +354,18 @@
   function bind() {
     if (bound) return;
     bound = true;
-    $('settingsBack')?.addEventListener('click', close);
+    $('settingsBack')?.addEventListener('click', () => {
+      // 移动端从分区返回时先回到二级菜单，再返回才退出设置页
+      if (isMobile()) { showMenu(true); return; }
+      close();
+    });
+    $('settingsMenuBack')?.addEventListener('click', close);
+    $('settingsMenu')?.querySelectorAll('[data-menu]').forEach((b) => {
+      b.addEventListener('click', () => {
+        showMenu(false);
+        switchPane(b.dataset.menu);
+      });
+    });
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.addEventListener('click', () => switchPane(b.dataset.settings)));
     // 姓名行内编辑
     document.querySelectorAll('.edit-field[data-edit="name"]').forEach((b) => b.addEventListener('click', startNameEdit));
