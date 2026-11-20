@@ -26,7 +26,9 @@
     "test:integration": "node --test test/integration.test.js",
     "test:e2e": "node --test test/e2e.test.js",
     "test:p8:local": "node test/p8-local.js",
-    "test:p8": "node test/p8-deployed.js"
+    "test:p8": "node test/p8-deployed.js",
+    "test:p8fix": "node test/p8-fix-deployed.js",
+    "test:p8fix:local": "node test/p8-fix-local.js && node test/p8-fix-visual.js"
   },
   "engines": {
     "node": ">=18"

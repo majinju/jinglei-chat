@@ -48,6 +48,8 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
   - P8 真机截图与断言输出：`test-artifacts/p8-deployed/`（01~12 张截图 + 终端日志）
   - P8 本地等价自检：`npm run test:p8:local`（本地真实浏览器 60 项）；另有 `npm run test:p7:api`（后端 13 项）。
   - P8 部署结果（2026-11-20）：真机 **58/58 通过**；本地全量 **104/104**、P8 本地浏览器 **60/60**；数据落库证据（users/friendships 备注/meetings/moments_posts/moments_comments）均经服务器 MySQL webth 直查确认。
+  - **P8 修复轮（2026-11-20，提交 700274d）**：用户真机反馈 10 项已修——①聊天/会议聊天工具栏独立一行、发送按钮叠输入框右下角（`.chat-form-v2` 样式曾缺失，本轮补齐）②资料页底部按钮防溢出 ③通讯录搜索框并入标题行 ④我的会议分页（`/api/meetings?page&pageSize` + `countMeetings`）⑤**过期预定会议展示为已结束**（`listMeetings` 输出有效状态，与 `isRoomActive` 的「结束 1h 后失效」一致——G4UVZL 案例根因：列表显示预定中但加入报不存在）⑥会议聊天按钮 toggle（原先恒 `_toggleChat(true)`）⑦**离会自动停录并上传**（`_leaveMeeting` 停 `_meetRecorder`；录制开始即固定 roomId）⑧会议舞台/人数/room 文字强制亮色（浅色主题不再看不清）⑨**聊聊带图发布改服务端上传**：`POST /api/moments/upload` 二进制→`/api/moments/img/<file>`；原 data URL 方案撞 64KB JSON body 上限 + `createMomentPost` 只收 `data:` 前缀两处 bug ⑩移动端点头像先出设置二级菜单页（`#settingsMenu` 覆盖层，窄屏 JS 判定）。
+  - 修复轮验收：本地全量 **104/104**、P8 本地 **60/60**、修复专项本地 **10/10 + 视觉 9/9**（`test:p8fix:local`）、公网 **58/58 + 修复专项 16/16**（`npm run test:p8fix`）；带图动态 URL 与图片文件均经服务器 MySQL/磁盘确认。
   - 历史：P7 真机 **77/77**（脚本 `test/p7-deployed.js` 面向 P7 界面，P8 起 UI 变更后部分选择器失效，仅作历史记录）。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
 
