@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="app-name" content="__APP_NAME__">
   <meta name="theme-color" content="#0a1020">
-  <title>静雷聊天</title>
+  <title>__APP_NAME__</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <!-- 首屏主题预应用：避免深色→浅色闪烁（默认商务蓝，不写 data-theme） -->
   <script>
@@ -28,7 +29,7 @@
     <!-- ① 信号轨：三大主菜单 + 连接状态 + 账号 -->
     <nav class="rail" aria-label="主导航">
       <div class="rail-logo" aria-hidden="true">
-        <img src="/logo.svg" alt="静雷聊天" width="28" height="28">
+        <img src="/logo.svg" alt="__APP_NAME__" width="28" height="28">
       </div>
       <button id="navChat" class="rail-btn active" type="button" aria-label="聊天">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.9 8.9 0 0 1-3.7-.8L3 20l1.1-5.4a8 8 0 0 1-.9-3.1A8.4 8.4 0 0 1 11.7 3.2 8.4 8.4 0 0 1 21 11.5z"/></svg>
@@ -249,7 +250,7 @@
             <circle cx="16" cy="16" r="2.4" fill="var(--accent)"/>
           </svg>
         </div>
-        <p class="empty-title">静雷聊天</p>
+        <p class="empty-title">__APP_NAME__</p>
         <p class="empty-sub">从左侧选择会话开始聊天，或在通讯录添加好友</p>
       </section>
 
@@ -630,8 +631,8 @@
       <!-- 关于 -->
       <section class="settings-pane hidden" data-settings-pane="about">
         <h3 class="settings-pane-title">关于</h3>
-        <p class="about-name">静雷聊天 <span id="aboutVersion" class="about-version"></span></p>
-        <p class="settings-note">静雷聊天：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · MySQL</p>
+        <p class="about-name">__APP_NAME__ <span id="aboutVersion" class="about-version"></span></p>
+        <p class="settings-note">__APP_NAME__：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · MySQL</p>
       </section>
     </div>
   </div>

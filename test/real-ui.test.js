@@ -7,8 +7,8 @@
  * locator.click() / 真实鼠标事件完成，不直接调用 window.__voiceClient 的内部
  * 业务方法。内部状态仅在断言"结果是否同步到位"时读取。
  *
- * 目标地址默认 https://example.com:2006（自签名证书，context 需 ignoreHTTPSErrors）。
- *   DEPLOY_URL=https://example.com:2006 CHROME_PATH="..." npm run test:real-ui
+ * 目标地址默认 http://127.0.0.1:3000（自签名证书，context 需 ignoreHTTPSErrors）。
+ *   DEPLOY_URL=http://127.0.0.1:3000 CHROME_PATH="..." npm run test:real-ui
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +16,7 @@ const { before, after, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 
-const DEPLOY_URL = process.env.DEPLOY_URL || 'https://example.com:2006';
+const DEPLOY_URL = process.env.DEPLOY_URL || 'http://127.0.0.1:3000';
 const ARTIFACTS_DIR = path.join(__dirname, 'test-artifacts');
 fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
 

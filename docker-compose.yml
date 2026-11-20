@@ -4,11 +4,11 @@ services:
     image: webth:local
     container_name: webth
     restart: unless-stopped
-    # P2：从服务器 .env 注入鉴权/SMTP/种子/会话等敏感配置（.env 不入库）
+    # 敏感配置全部来自 .env（.env 不入库，模板见 .env.example）
     env_file:
       - .env
-    # 容器内 3000；宿主机映射到 3006（nginx 反向代理到此端口）
-    # SFU 媒体走 UDP，16 个端口足够十来人演示；经 nginx stream + frp 同端口透传到公网
+    # 容器内 3000；宿主机映射到 3006（由 nginx 反代到 443/自定义端口）
+    # SFU 媒体走 UDP，端口段需与 SFU_RTC_MIN/MAX_PORT 一致
     ports:
       - "127.0.0.1:3006:3000"
       - "40000-40015:40000-40015/udp"
@@ -17,17 +17,15 @@ services:
       - PORT=3000
       - TZ=Asia/Shanghai
       - ENABLE_SFU=1
-      # SFU 对外公告地址：ICE 候选指向此域名，由 frp 同端口 UDP 映射穿透到 nginx
-      - SFU_ANNOUNCED_IP=${SFU_ANNOUNCED_IP:-example.com}
-      - SFU_RTC_MIN_PORT=40000
-      - SFU_RTC_MAX_PORT=40015
-      # STUN 优先走自建（coturn 同时提供 STUN），公网 STUN 兜底
-      - STUN_URL=stun:example.com:40016,stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302
-      # TURN：coturn 监听 40016（公网同端口映射），中继端口段 40017-40030
-      - TURN_URL=turn:example.com:40016?transport=udp
-      - TURN_USERNAME=${TURN_USERNAME}
-      - TURN_CREDENTIAL=${TURN_CREDENTIAL}
-      # P1：SQLite 数据库目录（具名卷持久化，容器重建不丢数据）
+      # 公网/局域网 ICE 候选地址：部署时在 .env 填域名或公网 IP
+      - SFU_ANNOUNCED_IP=${SFU_ANNOUNCED_IP:-127.0.0.1}
+      - SFU_RTC_MIN_PORT=${SFU_RTC_MIN_PORT:-40000}
+      - SFU_RTC_MAX_PORT=${SFU_RTC_MAX_PORT:-40015}
+      - STUN_URL=${STUN_URL:-stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302}
+      - TURN_URL=${TURN_URL:-}
+      - TURN_USERNAME=${TURN_USERNAME:-}
+      - TURN_CREDENTIAL=${TURN_CREDENTIAL:-}
+      # SQLite 数据库目录（具名卷持久化，容器重建不丢数据）
       - DATA_DIR=/data
     volumes:
       - webth-data:/data
@@ -37,12 +35,9 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # P5+：coturn TURN/STUN 服务器（Mesh 跨网打洞兜底）
-  # 端口规划（用户 frp 已做公网同端口 UDP 映射 40000-40030 → 本机）：
-  #   40000-40015  mediasoup SFU 媒体
-  #   40016        TURN 监听端口（原计划 3478，公网不可直映射，改用 40016）
-  #   40017-40030  TURN 中继端口段（原计划 40100-40120，改用 40017-40030）
-  # 凭据经 .env 注入（TURN_USERNAME / TURN_CREDENTIAL），绝不入库。
+  # coturn：TURN/STUN 兜底，跨网打洞失败时中继媒体。
+  # 端口规划：40016 监听 / 40017-40030 中继；公网需同端口 UDP 映射（frp 或防火墙）。
+  # 不需要 TURN 时可用 `docker compose up -d webth` 只启动主服务。
   coturn:
     image: coturn/coturn:4.6-alpine
     container_name: webth-coturn
@@ -55,9 +50,9 @@ services:
       --no-tls --no-dtls
       --min-port=40017
       --max-port=40030
-      --realm=example.com
+      --realm=${TURN_REALM:-webth}
       --user=${TURN_USERNAME:-webth}:${TURN_CREDENTIAL:-changeme}
-      --external-ip=${TURN_EXTERNAL_IP:-example.com}
+      --external-ip=${TURN_EXTERNAL_IP:-127.0.0.1}
       --no-multicast-peers
       --no-cli
       --log-file=stdout
@@ -70,5 +65,29 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  # 可选：本地/自建 MySQL。启用方式：
+  #   1) .env 里设 MYSQL_HOST=mysql MYSQL_USER=webth MYSQL_PASSWORD=... MYSQL_DATABASE=webth
+  #   2) docker compose --profile mysql up -d
+  mysql:
+    image: mysql:8.0
+    container_name: webth-mysql
+    profiles: ["mysql"]
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-root}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-webth}
+      - MYSQL_USER=${MYSQL_USER:-webth}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-webth}
+      - TZ=Asia/Shanghai
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - webth-mysql:/var/lib/mysql
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
 volumes:
   webth-data:
+  webth-mysql:

@@ -3,11 +3,12 @@ certs/
 *.log
 .DS_Store
 
-# 测试截图产物
+# 测试与截图产物
 test/test-artifacts/
 test-artifacts/
+tmp-dev/
 
-# P1：环境变量与持久化数据（密钥/数据库绝不入库）
+# 环境变量与持久化数据（密钥/数据库绝不入库）
 .env
 .env.local
 .env.*.local
@@ -15,3 +16,7 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+# 本地开发辅助（AI 代理说明、工作记忆），保留在本地不入库
+AGENTS.md
+.workbuddy/

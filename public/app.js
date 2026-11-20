@@ -1,5 +1,7 @@
 'use strict';
 
+const APP_NAME = document.querySelector('meta[name="app-name"]')?.content || '静雷聊天';
+
 const DEFAULT_ICE_SERVERS = [
   { urls: ['stun:stun.miwifi.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
@@ -235,6 +237,13 @@ class VoiceClient {
         if (action === 'float-mic') { this.meeting?.toggleMic(); this._renderMeeting(); }
         else if (action === 'float-cam') { this.meeting?.toggleCamera()?.then(() => this._renderMeeting()); }
         else if (action === 'float-leave') this._leaveMeeting();
+        else if (action === 'float-close-toggle') {
+          // 悬浮窗自己点了关闭：同步主窗口状态，避免再次点击时状态错乱
+          this._desktopPipOpen = false;
+          clearInterval(this._pipStreamUpdater);
+          window.desktopFloat?.close();
+          this._setToolText(this.dom.pipBtn, '悬浮窗');
+        }
       });
     }
 
@@ -1526,7 +1535,7 @@ class VoiceClient {
   async _startNewMeeting() {
     if (this.meetingActive) { this.showToast('你已在会议中'); return; }
     if (this.state !== 'idle' || this.pc) { this.showToast('请先结束当前通话再发起会议'); return; }
-    const topic = String(this.dom.meetNewTopic?.value || '').trim() || '静雷会议';
+    const topic = String(this.dom.meetNewTopic?.value || '').trim() || `${APP_NAME}会议`;
     const password = String(this.dom.meetNewPassword?.value || '').trim();
     try {
       const res = await fetch('/api/meetings', {
@@ -1558,7 +1567,7 @@ class VoiceClient {
 
   /** 预定会议（需求 16）：主题/时间范围/密码 */
   async _submitSchedule() {
-    const topic = String(this.dom.schedTopic?.value || '').trim() || '静雷会议';
+    const topic = String(this.dom.schedTopic?.value || '').trim() || `${APP_NAME}会议`;
     const start = this.dom.schedStart?.value;
     const end = this.dom.schedEnd?.value;
     const password = String(this.dom.schedPassword?.value || '').trim();
@@ -1610,7 +1619,7 @@ class VoiceClient {
         const recs = recFor(m.roomId);
         return `<div class="my-meeting-row${joinable ? ' joinable' : ''}" data-join-room="${escapeHtml(m.roomId)}" role="button" tabindex="0">
           <div class="mm-main">
-            <span class="mm-topic">${escapeHtml(m.topic || '静雷会议')}</span>
+            <span class="mm-topic">${escapeHtml(m.topic || `${APP_NAME}会议`)}</span>
             <span class="mm-room">${escapeHtml(m.roomId)}</span>
             <span class="mm-time">${escapeHtml(time)}</span>
           </div>

@@ -1,436 +1,187 @@
-# 静雷聊天 · 网页语音/视频会议演示
+# webth · WebRTC 实时通信
 
-一个用 Node.js 实现的 WebRTC 实时通信演示：**1:1 呼叫 + 多人会议 + 白板 + 桌面共享 + 文件传输 + 悬浮窗**。
+基于 Node.js 与 WebRTC 的自托管实时通信项目：**1:1 语音/视频呼叫、多人会议、即时聊天、白板、桌面共享、文件传输、录音录像**，同时提供浏览器、手机网页与 Electron 桌面端三种形态。
 
-- **每个访问方自动获得一个 6 位编号**（如 `482913`）
-- **1:1 呼叫**：按编号呼叫、来电接听/拒绝、双向语音/视频、通话录音（手动/自动，可回听下载）
-- **多人会议**：输入相同会议号即进入同一房间，支持 **P2P Mesh**（≤6 人）与 **SFU 中转**（mediasoup，多人）双模式，运行时可切换
-- **多人白板**：Canvas 手绘（颜色/粗细/撤销/清空），笔迹实时同步给房间所有人
-- **桌面共享**：`getDisplayMedia()` 共享屏幕/窗口，共享画面占主位
-- **会议文件传输**：分片发送、进度显示、接收确认、自动下载（Mesh/SFU 通用）
-- **悬浮窗**：Chrome/Edge 用 Document PiP 弹出系统级置顶小窗；桌面端用 Electron 真置顶窗口；其他浏览器降级为页面内小窗
-- **在线列表**：实时显示各终端状态（在线 / 后台 / 通话中），手机切后台不会立刻判定离线
-
-技术栈：Node.js 原生 HTTP + `ws`（信令）+ WebRTC（音视频）+ `mediasoup`/`mediasoup-client`（SFU）+ `MediaRecorder`（录音）+ Canvas（白板）+ Electron（桌面壳）。
-
-> Mesh 模式下服务端只做信令，媒体浏览器间直连；SFU 模式下 mediasoup 在服务端转发 RTP，适合多人/跨网。
+> 不需要云服务：一台装了 Node.js 的机器（或一台 Docker 主机）就能跑起来；默认使用 SQLite，需要时可切到 MySQL。
 
 ---
 
-## 一、最快开始（同一台电脑上演示）
+## 功能
 
-```bash
-cd F:/workspace/conda-test/webth
-npm install          # 首次运行需要，装 ws 和 playwright-core
-npm start            # 默认 3000 端口
-```
+| 模块 | 能力 |
+| --- | --- |
+| 账号 | 邮箱验证码注册、手机号/邮箱登录、忘记密码重置、会话 24h、头像上传、个人资料 |
+| 1:1 通话 | 按编号/好友呼叫、多终端同时振铃、首个接听者获会话、静音、开关摄像头、通话录音 |
+| 多人会议 | 会议号入会、预定会议、会议密码、P2P Mesh（≤6 人）与 SFU（mediasoup）双模式 |
+| 会议协作 | 白板、屏幕共享、文件传输、会议内聊天、成员列表、宫格/演讲布局、全屏、悬浮窗 |
+| 聊天 | 好友私聊、群聊、未读数、已读水位、图片/文件、聊天记录导出、系统消息 |
+| 通讯录 | 好友申请/同意/拉黑、备注与备注资料、分组、按手机号/邮箱/姓名搜索 |
+| 聊聊 | 朋友圈式动态：发图文、点赞、评论，仅好友可见 |
+| 记录 | 通话/会议录音录像落库、在线回放、下载、按对象搜索、分页 |
+| 桌面端 | Electron 壳：复用 Web UI，会议可弹出系统级置顶悬浮窗（含静音/关摄像头/离开） |
+| 响应式 | 桌面三栏、手机全屏通话层与浮动按钮（5 秒无操作自动隐藏） |
 
-启动后终端会打印可访问地址：
-
-```
-  语音呼叫演示服务已启动
-  本机访问：http://localhost:3000
-  局域网访问：http://192.168.x.x:3000  (Wi-Fi)
-  信令端点：ws://<host>:3000/ws
-```
-
-打开**两个浏览器窗口**访问 `http://localhost:3000`，两边会各自显示一个编号：
-
-1. A 端在「呼叫编号」输入框填入 B 端的编号 → 点「呼叫」（需要视频就先勾选「视频通话」）
-2. B 端弹出来电窗口（视频来电会显示「视频通话」徽标）→ 点「接听」
-3. 双方状态变为「通话中」，开始通话；可静音、录音、开关摄像头（视频通话）、挂断
-4. 若勾选了「接通自动录音」，接通后自动开始录音；挂断后在「通话录音」区回听或下载
-
-> 两个窗口用同一个浏览器也行，但建议用不同浏览器（或一个普通窗口 + 一个无痕窗口），避免共用同一个麦克风。
-
-### 界面预览
-
-| 呼叫中 | 通话中 | 对方切后台 |
-|---|---|---|
-| ![呼叫中](docs/02-呼叫中界面.png) | ![通话中](docs/01-通话中界面.png) | ![对方后台](docs/03-对方后台状态.png) |
+技术栈：原生 Node.js HTTP + `ws` 信令 + WebRTC + `mediasoup`/`mediasoup-client`（SFU）+ `better-sqlite3`/`mysql2` + `nodemailer` + Electron。
 
 ---
 
-## 二、多人会议与协作功能
+## 快速开始（3 分钟）
 
-### 进入会议
+```bash
+git clone <your-repo-url> webth
+cd webth
+npm install
 
-在页面「多人会议」卡片输入会议号（4~16 位字母数字），选择模式后点「加入会议」；其他设备输入**相同会议号**即进入同一会议。会议号无需预先创建，第一个人加入时自动建立。
+cp .env.example .env      # 已给出一套可直接运行的默认值
+npm run setup             # 建库 + 创建管理员 + 写入演示数据
+npm run dev               # 开发模式：页面直接显示邮箱验证码
+```
 
-### 两种模式怎么选
+打开 <http://localhost:3000>，用演示账号登录：
 
-| 模式 | 原理 | 适用 | 限制 |
-|---|---|---|---|
-| **P2P Mesh** | 每两人之间各建一条 WebRTC 连接，服务端只转发信令 | 4~6 人、局域网演示、面试讲解 | 人数越多每人上行带宽越大（N 人约 N-1 路上行） |
-| **SFU 中转** | mediasoup 在服务端接收每个人的流再转发，每人只上传 1 路 | 6 人以上、跨网络、正式演示 | 需要服务端开放 UDP 端口段（`SFU_RTC_MIN_PORT~MAX_PORT`），跨公网需设 `SFU_ANNOUNCED_IP` |
+| 账号 | 密码 | 说明 |
+| --- | --- | --- |
+| `13800000001` | `Demo@123456` | 演示用户甲 |
+| `13800000002` | `Demo@123456` | 演示用户乙 |
+| 示例会议号 | `DEMO01` | 有效期 1 小时 |
 
-两种模式运行时可切换；切换会重建连接，瞬间画面可能中断后自动恢复。
+管理员账号在 `npm run setup` 时创建，初始密码只在控制台打印一次（`SEED_*` 可自定义）。
 
-### 会议中的功能
+> `npm run dev` 会设置 `DEMO_SHOW_CODE=1`，注册/找回密码的验证码直接显示在页面上，无需配置邮箱。
+> 想用接近生产的方式启动：`npm start`（启用 SFU，多人会议走服务端转发）。
 
-- **视频网格**：每人一个画面（本端镜像显示），某人没开摄像头时显示「无画面」占位
-- **静音 / 关摄像头**：只切轨道 `enabled`，不触发重新协商
-- **共享屏幕**：点「共享屏幕」→ 浏览器选择窗口/屏幕 → 共享画面占主位；再次点击或停止共享即恢复摄像头
-- **多人白板**：点「白板」打开画布，可改颜色/粗细、撤销、清空；笔迹实时同步（坐标归一化，不同分辨率一致）；后加入者自动同步已有画布
-- **文件传输**：点「传文件」→ 选择接收人（默认所有人）→ 选文件；接收方看到提示后点「接收」，传完自动下载；支持进度和取消
-- **悬浮窗**：
-  - Chrome/Edge 116+：点「悬浮窗」弹出 **Document PiP** 系统级置顶小窗（带静音/关摄像头/离开按钮），切到别的窗口仍浮在最前
-  - 桌面端：运行 `npm run desktop`，点「悬浮窗」打开 **Electron 真置顶窗口**，全平台可用
-  - 其他浏览器：降级为页面右下角固定小窗
+### 桌面端
 
-> 白板与文件传输走信令通道中转（非严格 P2P），这样 Mesh 与 SFU 两种模式行为一致；文件分片 8KB，单文件建议 ≤ 20MB。
+```bash
+npm run desktop
+```
+
+- 默认加载 `http://127.0.0.1:3000`；服务未启动时会自动拉起。
+- 连接已部署的服务：`WEBTH_URL=https://your-host npm run desktop`，或 `WEBTH_NO_SPAWN=1` 禁止自动拉起。
+- 会议中点工具栏「悬浮窗」即可弹出置顶小窗，可拖动、可静音/关摄像头/离开。
+- 国内网络如果 `npm install` 卡在 Electron 下载：
+
+  ```bash
+  ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install electron
+  ```
 
 ---
 
-## 三、手机 / 跨设备使用（必须走 HTTPS）
+## 配置
 
-浏览器的安全策略规定：**只有 `https://` 或 `localhost` 页面才能访问麦克风**。
-用局域网 IP 以 `http://` 访问时，手机浏览器会直接禁用麦克风 —— 这就是"手机端没声音、对方一接听就显示挂断"的根本原因。
-
-### 方案 A：隧道模式（推荐，手机零配置）
-
-```bash
-cd F:/workspace/conda-test/webth
-npm run tunnel   # 一条命令：自动启动本地服务 + 申请公网隧道，打印 https://xxx.trycloudflare.com
-```
-
-`npm run tunnel` 会自动处理依赖关系：若 3000 端口已有服务在运行则直接复用，否则先拉起本地服务、等端口就绪后再开隧道；Ctrl+C 会同时结束服务与隧道，不留孤儿进程。（也可以只跑服务不开隧道：`npm start`）
-
-手机直接用浏览器打开那个 `https://xxx.trycloudflare.com` 地址即可：
-**不需要安装任何证书**，手机走 4G/5G 流量也能连（信令 WebSocket 已实测可穿过隧道）。
-
-> 首次运行会通过 npx 临时下载 cloudflared，需要联网并等待约 30 秒。
-> 日志里的 `Failed to initialize DNS local resolver` 是无害警告，不影响使用。
-
-**隧道模式的实测结论**（已在本机验证）：
-
-| 检查项 | 结果 |
-|---|---|
-| 公网首页 / 静态资源 | HTTP 200 |
-| 信令 WebSocket 穿透 | 握手成功，正常下发编号与 ICE 配置 |
-| 页面安全上下文 | `isSecureContext === true`（手机麦克风可用） |
-| 真实语音通话 | 双向音频字节持续传输，远端音频正常播放 |
-| 浏览器控制台 | 无报错、无 404 |
-
-**使用注意**：
-
-- 隧道地址是**临时**的，每次重新启动 `npm run tunnel` 都会变化，需要重新分享给手机。
-- 服务与隧道现在由同一条命令管理：本地服务崩溃时隧道会随之退出并在日志中提示原因，避免出现"隧道活着但一直 502"的假死状态。
-- 快速隧道没有 SLA，随时可能失效；正式使用请用 Cloudflare 命名隧道（`cloudflared tunnel login` + `tunnel create`）。
-- 隧道是公开的，**任何拿到这个网址的人都能接入通话**，请勿用于正式业务。
-
-### 方案 B：局域网 HTTPS（需在手机上信任一次证书）
-
-```bash
-npm run cert        # 生成含本机所有局域网 IP 的自签名证书
-npm run start:https # 以 HTTPS 启动，默认 3443 端口
-```
-
-手机访问 `https://192.168.x.x:3443`，首次提示证书不受信任时选择**继续访问**。
-若要彻底消除警告，可在手机浏览器打开 `http://<电脑IP>:3000/cert` 页面，按页面里的步骤把证书安装为「CA 证书」并信任。
-
-### 方案 C：同机演示
-
-直接 `npm start` 后用 `http://localhost:3000` 打开两个窗口即可，localhost 被浏览器视为安全上下文。
-
-### 手机和电脑不在同一网络时
-
-对称型 NAT 会导致媒体直连失败，需要 TURN 中转服务器：
-
-```bash
-TURN_URL=turn:your-turn-server.com:3478 \
-TURN_USERNAME=user \
-TURN_CREDENTIAL=password \
-npm start
-```
-
-服务端会把 ICE 配置通过 `welcome` 消息下发给浏览器，无需改前端代码。
-
-> 网页版还有一份**手机端接入指引**：服务运行后访问 `http://<电脑IP>:3000/cert`（或 https 下同路径）即可打开，包含上述所有步骤与证书下载。
-
----
-
-## 四、可用命令一览
-
-| 命令 | 说明 |
-|---|---|
-| `npm start` | 以 HTTP 启动，默认 3000 端口 |
-| `npm run tunnel` | 启动 Cloudflare 快速隧道，输出公网 HTTPS 地址（手机免装证书） |
-| `npm run start:https` | 以 HTTPS 启动（自动生成证书），默认 3443 端口 |
-| `npm run cert` | 生成/更新自签名证书（`-- --force` 可强制重建） |
-| `npm test` | 运行全部自动化测试（单元 + 集成 + 端到端） |
-| `npm run test:unit` | 仅信令中枢单元测试 |
-| `npm run test:integration` | 仅真实服务 + WebSocket 集成测试 |
-| `npm run test:e2e` | 仅双浏览器真实通话端到端测试 |
-| `npm run desktop` | Electron 桌面端启动（自动拉起 web 服务，支持真置顶悬浮窗） |
-| `npm run build:vendor` | 重新打包 mediasoup-client 浏览器库（升级依赖后用） |
-
-### 环境变量
+所有配置走环境变量或 `.env`（`.env` 不会入库）。完整列表与注释见 [`.env.example`](.env.example)，常用项：
 
 | 变量 | 默认值 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | `PORT` | `3000` | 监听端口 |
-| `TLS_KEY` / `TLS_CERT` | 空 | 同时设置则启用 HTTPS |
-| `STUN_URL` | `stun:stun.miwifi.com:3478,stun:stun.l.google.com:19302` | STUN 地址，多个用逗号分隔（国内可达的放前面） |
-| `TURN_URL` / `TURN_USERNAME` / `TURN_CREDENTIAL` | 空 | TURN 中转配置 |
-| `SLEEP_TIMEOUT` | `90000` | 心跳超时毫秒数，超过则标记为「休眠」 |
-| `RETIRE_TIMEOUT` | `300000` | 休眠宽限期毫秒数，超过才判定离线并释放编号 |
-| `LOST_TIMEOUT` | `30000` | 通话中信令失联的等待宽限期 |
-| `ENABLE_SFU` | 由 npm 脚本设为 `1` | 是否启动 mediasoup SFU（测试默认关闭，避免 worker 干扰） |
-| `SFU_ANNOUNCED_IP` | 自动取首个局域网 IP | SFU 对外公告的 IP（跨网部署必须设为公网 IP） |
-| `SFU_RTC_MIN_PORT` / `SFU_RTC_MAX_PORT` | `40000` / `40200` | SFU 媒体 RTP 端口范围 |
+| `APP_NAME` | `静雷聊天` | 页面标题/登录页/通知里的应用名 |
+| `DATA_DIR` | `./data` | SQLite、头像、录音、本地收件箱所在目录 |
+| `NODE_ENV` | `development` | `production` 会强制关闭演示模式与本地收件箱，并给 Cookie 加 `Secure` |
+| `ENABLE_SFU` | `0` | 是否启用 mediasoup（多人会议 SFU 模式） |
+| `SFU_ANNOUNCED_IP` | `127.0.0.1` | SFU 对外公告地址，公网部署填域名或公网 IP |
+| `STUN_URL` / `TURN_URL` | 公共 STUN | 逗号分隔；TURN 用于跨网兜底 |
+| `SESSION_SECRET` | 空 | 留空则每次启动随机（重启后旧会话失效），生产建议固定 |
+| `SEED_PHONE` / `SEED_EMAIL` / `SEED_NAME` / `SEED_PASSWORD` | 示例值 | 首次启动创建的管理员；密码留空则随机生成并打印一次 |
+| `SYSTEM_PHONE` / `SYSTEM_EMAIL` / `SYSTEM_NAME` / `SYSTEM_PASSWORD` | 示例值 | 系统消息账号（禁止登录），密码留空则随机 |
+| `SMTP_*` | 空 | 注册/找回密码发信；留空时开发环境写入 `DATA_DIR/mail-outbox.log` |
+| `ALLOW_SIGNUP` | `1` | `0` 关闭注册 |
+| `MYSQL_HOST` 等 | 空 | 填写后切换到 MySQL（见下文） |
+
+### 数据库：SQLite ↔ MySQL
+
+- **默认 SQLite**：`DATA_DIR/webth.db`，启动自动建表，零依赖。
+- **切换 MySQL**：在 `.env` 里填 `MYSQL_HOST/MYSQL_PORT/MYSQL_USER/MYSQL_PASSWORD/MYSQL_DATABASE` 后重启即可。
+  - 启动时自动建表、补列；
+  - MySQL 为空且本地存在 SQLite 存量库时，会自动迁移一次；
+  - 运行期以 MySQL 为权威存储，进程内用 SQLite 内存库做查询镜像（保持同步代码接口），写入按顺序异步写穿 MySQL。
+- 本地想用 MySQL 容器：`docker compose --profile mysql up -d`，并把 `MYSQL_HOST` 设为 `mysql`。
+
+> 迁移/备份：SQLite 直接拷贝 `DATA_DIR` 即可；MySQL 用 `mysqldump`。切换前建议先备份。
 
 ---
 
-## 五、目录结构
-
-```
-webth/
-├── server.js              # HTTP/HTTPS 静态服务 + /ws 信令端点 + 启动入口
-├── package.json
-├── lib/
-│   ├── signaling.js       # 信令中枢：编号分配、在线三态、1:1 呼叫、多人房间与消息路由
-│   └── sfu.js             # SFU 服务：mediasoup Worker/Router/Transport/Producer/Consumer
-├── public/
-│   ├── index.html         # 页面结构
-│   ├── styles.css         # 样式（含会议网格、白板、文件列表、悬浮窗）
-│   ├── app.js             # 前端主控：WebSocket、WebRTC、录音、会议 UI 编排、PiP
-│   ├── meeting.js         # Mesh 会议：单边 offer 的 Perfect Negotiation
-│   ├── sfu-client.js      # SFU 会话：mediasoup-client 发布/订阅
-│   ├── whiteboard.js      # 多人白板：Canvas 笔迹归一化同步
-│   ├── filetransfer.js    # 会议文件：分片、进度、接收确认、自动下载
-│   └── vendor/            # mediasoup-client 浏览器打包产物
-├── desktop/
-│   ├── main.js            # Electron 主进程：主窗口 + 置顶悬浮窗 + IPC
-│   ├── preload.js         # Electron 上下文桥接
-│   └── float.html         # 悬浮窗界面
-├── scripts/
-│   ├── gen-cert.js        # 生成局域网 HTTPS 自签名证书（跨平台）
-│   ├── start-https.js     # 跨平台 HTTPS 启动器
-│   └── tunnel.js          # Cloudflare 快速隧道（手机免装证书访问）
-├── test/
-│   ├── signaling.test.js  # 单元测试（信令中枢）
-│   ├── integration.test.js# 集成测试（真实 HTTP + WebSocket）
-│   ├── e2e.test.js        # 端到端测试（1:1 通话、三人 Mesh、白板、文件传输）
-│   └── sfu-e2e.test.js    # SFU 端到端（三人 mediasoup 真实流订阅）
-├── certs/                 # 自签名证书（由 npm run cert 生成）
-└── docs/                  # 界面截图
-```
-
-网页端另有一份 **手机端接入指引**：`public/cert.html`，服务启动后访问 `/cert` 即可打开（内容与本文第二节一致，并提供证书下载）。
-
----
-
-## 六、工作原理
-
-### 角色划分
-
-| 模块 | 职责 |
-|---|---|
-| 服务端 `lib/signaling.js` | 分配编号、维护在线列表与通话状态机、转发信令消息 |
-| 客户端 `public/app.js` | 建立 WebSocket、发起/接听呼叫、协商 WebRTC、播放远端音频 |
-
-### 在线状态是"三态"而不是"两态"
-
-这是为了解决"手机切后台就显示离线"的问题：
-
-| 状态 | 触发条件 | 对方列表显示 | 编号 |
-|---|---|---|---|
-| **在线** | 连接正常且近期有心跳 | 正常可点击呼叫 | 保留 |
-| **休眠** | 连接断开或心跳超时（页面被冻结） | 灰色 `编号（后台）` | **保留** |
-| **离线** | 休眠超过宽限期仍未恢复 | 从列表移除 | 释放 |
-
-客户端用 `sessionStorage` 生成一个终端持久标识，通过 `?k=` 参数带给服务端，因此**同一台设备重连后编号不变**，对方不用重新记号。
-
-### 呼叫流程
-
-```
-A                        服务端                      B
-|-- call(to=B) --------->|                          |
-|                         |-- incoming(from=A) ----->|
-|                         |<-- accept(to=A) ---------|
-|<-- accepted(from=B) ----|                          |
-|-- offer  -------------->|-- offer ----------------->|
-|<-- answer --------------|<-- answer ---------------|
-|-- ice   -------------->|-- ice ------------------->|
-|=========== WebRTC 音视频直连（不经过服务器）=======|
-|-- hangup ------------->|-- hangup --------------->|
-```
-
-### 信令消息一览
-
-客户端 → 服务端：`call`、`accept`、`reject`、`hangup`、`offer`、`answer`、`ice`、`sleep`、`wake`、`reset-call`、`ping`
-
-服务端 → 客户端：`welcome`、`peer-joined`、`peer-left`、`peer-sleeping`、`peer-resumed`、`calling`、`incoming`、`accepted`、`rejected`、`busy`、`hangup`、`peer-lost`、`peer-back`、`offer`、`answer`、`ice`、`error`、`pong`
-
-> 视频通话标志：`call` 消息可携带 `video: true`，服务端原样转发到 `incoming`，被叫方据此在来电弹窗提示"视频通话"并决定是否采集摄像头。
-
----
-
-## 七、测试
+## 测试
 
 ```bash
-npm test
+npm test              # 标准回归：信令/配置/数据层/鉴权/邮件/聊天/集成/端到端/SFU
+npm run test:desktop  # Electron 桌面端冒烟：登录 → 入会 → 悬浮窗
+npm run test:unit     # 只跑纯单元测试
+npm run test:e2e      # 浏览器端到端（本地起服务 + 真实 Chrome）
 ```
 
-共 **47 项**测试，覆盖：
+部署到服务器后的真机验收脚本在 `test/acceptance/`，需要 SSH 与 MySQL 访问权限（用于读取测试验证码与断言会议状态）：
 
-| 层级 | 数量 | 覆盖内容 |
-|---|---|---|
-| 单元测试 | 23 | 编号唯一性与复用、上下线广播、完整呼叫流程、拒绝/忙线/自呼、休眠与离线判定、通话失联宽限期、麦克风状态转发、非法信令处理、**多人房间加入/定向转发/模式切换/与 1:1 互斥** |
-| 集成测试 | 6 | 静态资源与目录穿越防护、真实 WebSocket 编号分配、SDP/ICE 转发、断线休眠与编号复用、非法路径 |
-| 端到端 | 18 | 双 Chrome 真实语音连接、`getStats()` 音频字节 > 0、静音/挂断/拒绝/超时回滚/后台不中断、非安全上下文拦截、**三人 Mesh 会议两两建连并互收音频**、**三人 SFU 会议 mediasoup producer/consumer 订阅**、**白板笔迹同步**、**文件分片传输与接收端落地校验** |
-
-端到端测试使用 `playwright-core` 驱动**本机已安装的 Chrome**（不下载浏览器），并启用虚拟麦克风设备。
-
----
-
-## 八、常见问题
-
-**Q：手机端通话完全没声音 / 对方一接听就显示挂断？**
-手机用 `http://192.168.x.x:3000` 访问时，浏览器直接禁用了麦克风。现在页面顶部会有醒目的红色提示条，呼叫按钮会被禁用，**不会再发出呼叫信令**，所以对方也不会再看到"一接听就挂断"。如果对端麦克风不可用，接听方会明确拒接并把真实原因告知发起方（显示"对方设备无法使用麦克风"），而不是含糊的"对方已挂断"。解决方式见第二节（推荐隧道模式）。
-
-**Q：手机浏览器切到后台还能像听音乐一样继续通话吗？**
-**桌面浏览器可以，手机浏览器不行** —— 这是操作系统级限制，网页无法绕过：
-
-| 场景 | 能否保持通话 | 说明 |
-|---|---|---|
-| 电脑 Chrome/Edge 切标签页、最小化窗口 | ✅ 可以 | 麦克风持续采集，就像后台听音乐。本项目已实测：隐藏后音频收发字节持续增长 |
-| iOS Safari 切后台 | ❌ 不行 | 系统冻结页面并停止麦克风采集 |
-| Android Chrome 切后台 | ❌ 不行 | 系统挂起音频采集并冻结 JS |
-
-浏览器没有提供任何"后台录音"权限 API（`getUserMedia` 在后台必然被系统暂停）。
-本项目能做到的是：切后台时**通话连接不断**（WebRTC 媒体通道独立于信令）、弹出系统通知提醒你通话还在、检测到系统暂停麦克风时**通知对端**（对方会看到"对方切到后台，麦克风被系统暂停"），回到前台自动恢复语音与画面。
-另外通话中会申请**屏幕常亮**（Wake Lock），避免手机锁屏造成断流；并把 AudioSession 设为 `voice-communication`，防止系统把通话音频当背景音压制。
-若确实需要"手机上切后台也能说话"，只能做成原生 App（Android 前台服务 + MediaProjection；iOS 用 AVAudioSession 后台模式）。
-
-**Q：双方都显示"连接中"，无法发起呼叫？**
-已修复（编号复用时残留的通话状态 + 页面重复建立两条信令连接）。若仍遇到，点界面上的 **「重置连接」** 按钮即可回到空闲态。
-
-**Q：窗口隐藏后对方显示离线？**
-已修复为「休眠」状态，编号保留。默认 90 秒无心跳才转休眠、5 分钟宽限期后才真正离线。
-
-**Q：自动播放策略拦截音频？**
-接听/呼叫按钮的用户手势内会解锁音频播放；若浏览器仍然拦截，页面会显示「点击此处播放对方语音」的兜底按钮。
-
-**Q：手机上显示的是旧版页面 / 改了代码没生效？**
-静态资源现在带版本号并强制 `no-store`，每次启动都会拉最新版本。若仍是旧界面，手动刷新一次（手机浏览器下拉刷新或关闭标签页重开）。
-
-**Q：为什么接听后通话总是"正在建立语音连接…"然后失败？**
-最常见原因：**手机在"接听→接通"的协商窗口内锁屏或切到后台**。移动端浏览器会立即冻结后台页面的 JS，ICE 候选交换随之停摆，连接必然超时（本项目日志里所有失败案例都是这个模式）。本项目已做三层防护：接听瞬间就申请屏幕常亮（不只接通后）、后台期间的失败不立即挂断、回到前台自动尝试 ICE 重启恢复。但最可靠的操作习惯是：**接听后保持屏幕亮着，直到看到"通话中"和计时器**。
-
-**Q：录音按钮在哪里 / 录音文件保存在哪？**
-接通后，状态卡的操作区（「静音」旁边）就是**「开始录音」**按钮；勾选了「接通自动录音」时，接通瞬间自动开始。录音中状态区会出现红色"录音中 + 计时"徽标，按钮变为「停止录音」。录音结束（手动停止或挂断）后，文件出现在页面下方的**「通话录音」卡片**中，可在线回听或点击下载。录音是本地混流（你的麦克风 + 对方声音），不会经过服务器。
-
-**Q：视频通话建立后很快失败，提示"打洞未成功/改用 TURN"？**
-视频通话与语音通话走**完全相同的 P2P 通道**（同一批 ICE 候选、同一条传输），视频本身不会让连接更容易断——失败是 ICE 打洞不通。失败提示会附带 `getStats()` 诊断结论，按类别定位：
-
-| 提示中的关键词 | 含义 | 处理 |
-|---|---|---|
-| "本机连公网候选都没拿到" | 本机 STUN 不通，UDP 出口被拦 | 关闭 VPN / 换网络 |
-| "对端一个候选都没发过来" | 对方网络拦死了 UDP | 让对方关 VPN / 换网络 |
-| "N 对连通性检查全部失败" | 双方候选正常但对不通 | 对称 NAT / 路由器 AP 隔离 → 同 Wi-Fi 或自建 TURN |
-| "连通性检查超时未完成" | 网络丢包严重 | 换网络重试 |
-
-也可以用诊断脚本直接探测 STUN/TURN 可达性：`node scripts/test-stun.js`、`node scripts/test-turn.js`。
-
-**最可靠的演示路径**：手机和电脑连**同一个 Wi-Fi**（此时走 host 候选直连，根本不需要 STUN/TURN）。跨网络（一边流量一边宽带）的对称 NAT 场景，STUN 打洞基本必败，正式使用请部署 TURN（环境变量见第二节）。
-
-**Q：想改编号位数？**
-修改 `lib/signaling.js` 中 `this.codeLength`（默认 6）。
-
-**Q：想改成视频通话？**
-已经内置：勾选拨号区的「视频通话」再呼叫即可。实现要点是发起方的 offer 自带视频 m-line，服务端只把 `call` 里的 `video` 标志转发给被叫方（来电弹窗据此显示"视频通话"徽标）；被叫方从 offer SDP 中检测到 `m=video` 后也采集摄像头应答。摄像头不可用（被拒/无设备）时自动降级为纯语音——视频 m-line 保持 `recvonly`，仍能看到对方画面，通话不会失败。
+```bash
+DEPLOY_URL=https://your-host \
+DEPLOY_SSH_HOST=root@your-server \
+DEPLOY_MYSQL_PWD=*** \
+node test/acceptance/13-meeting-lifecycle.js
+```
 
 ---
 
-## 九、面试要点
+## 部署（Docker + nginx）
 
-用这个项目讲故事 / 回应追问时，可以按下面的脉络展开。
+```bash
+cp .env.example .env      # 生产至少改：NODE_ENV=production、SFU_ANNOUNCED_IP、SEED_*、SESSION_SECRET、SMTP_*
+docker compose build
+docker compose up -d
+```
 
-### 1. 为什么信令走服务器、媒体走 P2P？
-
-WebRTC 的分工：服务端只承担「握手前的介绍人」角色——转发 SDP（媒体能力协商）与 ICE 候选（网络地址交换）以及呼叫业务信令；一旦协商完成，音视频流在两个浏览器之间**点对点直连**，不消耗服务器带宽。追问「能不能不走信令服务器」可以答：不能完全去掉，SDP/ICE 必须有渠道交换，除非用手动复制粘贴等歪招。
-
-### 2. NAT 穿透：STUN 与 TURN 的区别？
-
-- **STUN**：让终端发现自己的公网映射地址，解决锥形 NAT 下的打洞直连；
-- **TURN**：对称型 NAT 下双方地址互相不可达，必须有一台公网服务器**中继媒体流**，代价是带宽与延迟。
-本项目把 ICE 配置放在服务端环境变量里（`STUN_URL`/`TURN_URL`），经 `welcome` 消息下发，客户端零配置。追问「怎么判断需要 TURN」可答：`getStats()` 里 `candidate-pair` 的 `local/remoteCandidateType` 为 `relay` 即走了中继。
-
-### 3. 在线状态为什么是「三态」而不是「两态」？
-
-手机切后台会被系统冻结页面，WebSocket 断开——但用户并没有"离开"。两态模型会把人判离线、编号被回收，对方再也呼不通。三态：**在线 → 休眠（连接断/心跳超时，编号保留）→ 离线（宽限期超时才释放）**。配套机制：`sessionStorage` 生成终端持久标识使重连后编号不变、心跳超时 + 宽限期两级判定、通话中信令失联另有独立宽限期。
-
-### 4. 状态机怎么保证不卡死在中间态？
-
-「正在呼叫」「正在连接」这类中间态是客服工单的常客，本项目用四道兜底：
-- 振铃 30 秒无应答提示；
-- 建立连接 25 秒超时回滚；
-- 每 5 秒健康检查：状态与 `RTCPeerConnection.connectionState` 不一致时自愈；
-- 任何流程失败（权限被拒、协商异常）走统一 `_failCall` 回滚到空闲态，**绝不停留在中间态**。
-另有一个「重置连接」按钮作为用户侧最终兜底。
-
-### 5. 移动端浏览器的那些"坑"都踩过哪些？
-
-- **安全策略**：`getUserMedia` 只在 HTTPS/localhost 可用——非安全上下文直接禁用呼叫入口并给出版本化提示，而不是发出呼叫后"一接听就挂断"；
-- **自动播放策略**：远端音频必须在用户手势内解锁 `play()`，失败时给出兜底点击按钮；
-- **后台冻结**：iOS/Android 切后台会暂停媒体采集（系统级，网页无法绕过）——能做到的是连接不断 + 系统通知 + 检测 `track.mute` 告知对端 + Wake Lock 防锁屏 + AudioSession 防音频被压制。
-
-### 6. 视频通话是怎么加进去的？
-
-关键是**协商由 offer 主导**：发起方勾选视频后 `getUserMedia` 带上 `video`，offer 里自然出现视频 m-line；`call` 信令携带 `video` 标志由服务端转发，被叫方来电弹窗先提示"视频通话"，接听后从 offer SDP 检测 `m=video` 再采集摄像头应答。**优雅降级**：被叫摄像头不可用时回退纯音频，视频 m-line 变 `recvonly`（单向视频），通话不失败。通话中开关摄像头用 `track.enabled`，无需重新协商（renegotiation）。
-
-### 7. 录音为什么用 Web Audio 混流？
-
-通话有两个音频源：本地麦克风、远端流。`MediaRecorder` 只能录一个流，所以用 `AudioContext.createMediaStreamDestination()` 把两路 `MediaStreamAudioSourceNode` 汇成一个混音流再录。两个细节：远端流必须正在 `<audio>` 元素里播放（Chrome 才能从中取到非静默数据）；按 `isTypeSupported` 选 `audio/webm;codecs=opus`（Safari 退到 `audio/mp4`）。默认值（接通自动录音）存 `localStorage`，手动停止后本次通话不再自动恢复，避免"关了又被打开"。
-
-### 8. 测试策略为什么分三层？
-
-| 层 | 测什么 | 为什么值得 |
-|---|---|---|
-| 单元 | 信令状态机（FakeSocket 注入） | 编号分配/呼叫流转/超时判定全是纯逻辑，毫秒级反馈 |
-| 集成 | 真实 HTTP + WebSocket | 抓传输层问题（路径、升级握手、JSON 序列化） |
-| 端到端 | 双 Chrome 真实通话 | 用 `getStats()` 校验音频字节 > 0、`currentTime` 推进——证明"真的在出声"而不是"连接建立了" |
-
-E2E 用 `playwright-core` 驱动本机 Chrome + 虚拟麦克风，覆盖拒绝、忙线、超时回滚、切后台、非安全上下文等异常分支。
-
-### 9. Mesh 和 SFU 怎么选？为什么两种都实现？
-
-多人通话有两种主流拓扑：
-
-- **Mesh（全互联）**：N 人各建 N-1 条 WebRTC 连接，服务端只做信令。优点是零媒体基础设施、延迟最低；缺点是每人要上传 N-1 路流，4~6 人以上带宽和 CPU 都会爆。
-- **SFU（选择性转发）**：每人只上传 1 路到服务器，服务器按订阅关系转发。带宽随人数线性增长而非平方级，适合大规模；代价是要运维 mediasoup 这类有原生 worker 的媒体服务器、开放 UDP 端口段、跨公网还要正确配置 `announcedIp`。
-
-本项目两种都实现并可运行时切换：小房间用 Mesh 省资源，人多/跨网切 SFU。面试时最好能画出两种拓扑图并说出「上行人数的复杂度差异」这个核心权衡。
-
-### 10. 多人协商里的 glare（双方同时 offer）怎么解决？
-
-标准做法是 **Perfect Negotiation**（W3C 推荐）：双方按 ID 字典序分 polite/impolite 角色，冲突时 impolite 忽略对方 offer、polite 执行 rollback 再接受。本项目踩过一个坑：三方几乎同时加入时，`negotiationneeded` 在多个连接上瞬间连发，rollback 逻辑有竞态，连接会永久停在 `new` 状态。最终改成**单边 offer**——每对连接固定由 polite 方发起 offer、impolite 方只回答，从根源消除 glare。这比标准方案更克制，代价是重协商时也要由 polite 方主导。
-
-### 11. 白板同步与文件传输为什么走信令通道而不是 DataChannel？
-
-RTCDataChannel 是真正的 P2P 数据通道，但**SFU 模式下客户端没有彼此的直连**，DataChannel 无从建立。为了让 Mesh/SFU 两种模式行为一致、跨网可用，笔迹和文件分片都复用既有 `room-signal` 通道（服务端按房间广播或定向转发）。白板坐标做 0~1 归一化以适配不同分辨率；文件切 8KB 分片、带序号去重、接收确认后才开始发送、完成后自动下载。面试可主动说明这个取舍：如果只做 Mesh，用 DataChannel 会更省服务器带宽。
-
-### 12. 浏览器里能做「腾讯会议那种置顶悬浮窗」吗？
-
-能，但有条件：
-- **Document Picture-in-Picture API**（Chrome/Edge 116+）：可以把任意 DOM（视频 + 控件）弹进一个真正由浏览器管理的系统级置顶小窗，是最接近原生会议软件体验的浏览器方案；
-- **Electron 壳**：用 `alwaysOnTop` 的独立 `BrowserWindow`，全平台真置顶，通过 IPC 与主页面同步状态与控制指令；本项目用首帧快照（canvas → dataURL）传给悬浮窗，避免复杂的流代理；
-- **降级**：不支持 Document PiP 的浏览器只能做页面内 fixed 小窗——切到其他应用就看不见了，这是纯 Web 的硬限制，说清楚比硬吹更重要。
-
-### 13. 如果要上生产，差什么？
-
-诚实列出差距比假装"能上线"加分：
-- **鉴权**：任何拿到编号的人都能呼叫，需账号体系 + 编号绑定；
-- **持久化**：信令状态全在内存，重启即失忆，需 Redis/数据库；
-- **信令安全**：编号即凭证，需 token 化 + 消息加密（DTLS 已保护媒体）；
-- **TURN 成本**：媒体中继按带宽计费，需限流与配额；
-- **规模化**：单进程广播模型是演示级，多实例需要把「编号 → 连接」路由出去（Redis pub/sub 或按编号一致性哈希分片）；
-- **合规**：录音功能上线需双方告知同意、存储加密与留存策略。
+- 容器内 `3000`，宿主机映射 `127.0.0.1:3006`；由 nginx 终结 TLS 并反代。
+- 需要跨网通话时启用 `coturn` 服务，并把 `40000-40030/udp` 映射到公网（参见 `docker-compose.yml` 注释）。
+- HTTPS 必须：浏览器只允许在 `https://` 或 `localhost` 下使用麦克风/摄像头。
+- 反向代理需要透传 WebSocket：`proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`。
 
 ---
 
-## 十、许可
+## 目录结构
 
-仅用于演示与学习，不含鉴权与持久化存储，请勿直接暴露到公网。
+```
+server.js              HTTP/HTTPS + WebSocket 入口，装配各服务
+lib/
+  config.js            环境变量解析（.env + process.env）
+  db.js                SQLite 数据层与全部表结构/迁移/种子
+  mysql-store.js       MySQL 权威存储 + 内存镜像写穿
+  signaling.js         信令中心：在线状态、1:1 呼叫、房间成员
+  sfu.js               mediasoup worker/router 管理
+  services/            鉴权、邮件、HTTP API、聊天服务
+public/                前端（无构建步骤的普通脚本）
+  app.js               主控制器：通话 / 会议 / 布局
+  chat.js moments.js   聊天、通讯录、动态
+  meeting.js           Mesh 会议媒体
+  sfu-client.js        SFU 客户端
+  filetransfer.js whiteboard.js
+  styles.css
+desktop/               Electron 主进程、preload、悬浮窗
+scripts/               启动器、证书、隧道、演示数据
+test/                  标准测试 + acceptance（部署验收）
+docs/DESIGN.md         架构、数据模型、API、安全与测试说明
+```
+
+---
+
+## 安全与隐私默认值
+
+- 仓库内**不含**真实手机号、邮箱、SMTP 授权码、数据库口令；示例值统一为 `example.com` / `138000000xx`。
+- `.env`、`data/`、数据库文件、测试截图、本地 AI 记忆目录均已加入 `.gitignore`。
+- 会话 Cookie：`HttpOnly` + `SameSite=Lax`，生产加 `Secure`；会话 token 32 字节随机、24 小时过期。
+- 密码 `bcrypt`（cost 10）存储；验证码 6 位、5 分钟有效、5 次尝试上限、60 秒发送间隔。
+- 上传：图片按魔数校验，录制文件 100MB 上限；文件名服务端生成，读取做归属校验，无目录穿越。
+- 写请求校验 `Origin` 同源；HTML 响应带 CSP / `X-Frame-Options` / `nosniff`。
+- 登录失败 8 次锁定 5 分钟；同一邮箱 1 小时最多 12 封验证码。
+
+发现安全问题请私下联系维护者，不要直接开公开 issue。
+
+---
+
+## 已知限制
+
+- 单进程部署：在线状态与限流计数在内存中，多实例需要外置状态（Redis）。
+- Mesh 模式适合小房间（≤6 人）；更多成员请用 SFU。
+- 录音录像为浏览器端 `MediaRecorder` 产物（webm/mp4），Safari 兼容性有限。
+- 邮件未配置 SMTP 时，生产环境会拒绝发送验证码（防止验证码进日志）。
+
+## License
+
+[MIT](LICENSE)

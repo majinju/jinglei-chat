@@ -39,30 +39,30 @@ test('db: users 表字段与唯一约束正确', (t) => {
 
 test('db: 种子管理员可建，bcrypt 可校验，幂等不重复', (t) => {
   const db = freshDb(t);
-  const result = seedAdmin(db, { phone: '13800000000', email: 'admin@example.com', name: '管理员', password: 'MyP@ssw0rd123' });
+  const result = seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'MyP@ssw0rd123' });
   assert.equal(result.created, true);
   assert.equal(result.plainPassword, undefined, '提供密码时不应返回明文');
-  const row = db.prepare('SELECT * FROM users WHERE phone=?').get('13800000000');
+  const row = db.prepare('SELECT * FROM users WHERE phone=?').get('13900001111');
   assert.ok(row);
   assert.equal(row.name, '管理员');
-  assert.equal(row.email, 'admin@example.com');
+  assert.equal(row.email, 'user@example.com');
   assert.notEqual(row.password_hash, 'MyP@ssw0rd123');
   const bcrypt = require('bcryptjs');
   assert.equal(bcrypt.compareSync('MyP@ssw0rd123', row.password_hash), true);
   // 再次调用幂等
-  const again = seedAdmin(db, { phone: '13800000000', email: 'admin@example.com', name: '管理员', password: 'other' });
+  const again = seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'other' });
   assert.equal(again.created, false);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
 });
 
 test('db: 未提供密码时生成强密码，仅返回一次明文', (t) => {
   const db = freshDb(t);
-  const result = seedAdmin(db, { phone: '13800000000', email: 'admin@example.com', name: '管理员', password: '' });
+  const result = seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: '' });
   assert.equal(result.created, true);
   assert.ok(result.plainPassword, '应返回生成的强密码明文一次');
   assert.ok(result.plainPassword.length >= 16, '强密码至少 16 位');
   const bcrypt = require('bcryptjs');
-  const row = db.prepare('SELECT * FROM users WHERE phone=?').get('13800000000');
+  const row = db.prepare('SELECT * FROM users WHERE phone=?').get('13900001111');
   assert.equal(bcrypt.compareSync(result.plainPassword, row.password_hash), true);
   // 强密码包含大小写/数字/符号中的多类
   assert.match(result.plainPassword, /[a-z]/);

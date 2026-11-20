@@ -10,6 +10,7 @@
  */
 (function () {
   const $ = (id) => document.getElementById(id);
+  const APP_NAME = document.querySelector('meta[name="app-name"]')?.content || '静雷聊天';
 
   let user = null;
   let onLogout = null;
@@ -255,7 +256,7 @@
     if (perm !== 'granted') { renderNotify(); return setHint('浏览器未授权通知，请在地址栏权限中允许', 'warn'); }
     try { localStorage.setItem(NOTIFY_KEY, '1'); } catch { /* ignore */ }
     renderNotify(); setHint('已开启桌面通知', 'ok');
-    pushNotify('静雷聊天', '桌面通知已开启');
+    pushNotify(APP_NAME, '桌面通知已开启');
   }
   /**
    * P10：返回是否真的弹出了系统通知，调用方据此决定是否回退到页面提示，

@@ -14,12 +14,12 @@ test('mail: sendCode 用注入 transport 发给指定邮箱', async () => {
   const sent = [];
   const transport = { sendMail: async (msg) => { sent.push(msg); return { messageId: 'x' }; } };
   const mailer = createMailer({
-    mail: { from: 'no-reply@example.com', host: 'smtp.exmail.qq.com', port: 465, secure: true },
+    mail: { from: 'jlxtxx@example.com', host: 'smtp.exmail.qq.com', port: 465, secure: true },
   }, transport);
   await mailer.sendCode('user@example.com', '654321');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'user@example.com');
-  assert.equal(sent[0].from, 'no-reply@example.com');
+  assert.equal(sent[0].from, 'jlxtxx@example.com');
   assert.match(sent[0].subject, /验证码/);
   assert.match(sent[0].html, /654321/);
 });

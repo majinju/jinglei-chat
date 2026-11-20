@@ -43,6 +43,31 @@ const ASSET_VERSION = (() => {
   }
 })();
 
+/**
+ * 内容安全策略：脚本/样式仍有内联片段，故保留 'unsafe-inline'；
+ * 关键限制是 connect-src 只允许本站与 ws(s)，img/media 允许 data/blob（录像回放与本地预览）。
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob: mediastream:",
+  "connect-src 'self' ws: wss:",
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
+/** 应用显示名（config.app.name，HTML 中 __APP_NAME__ 占位符在响应时替换） */
+let APP_NAME = '静雷聊天';
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
 function serveStatic(req, res) {
   let pathname;
   try {
@@ -96,7 +121,12 @@ function serveStatic(req, res) {
     const ext = path.extname(filepath).toLowerCase();
     let body = data;
     if (ext === '.html') {
-      body = Buffer.from(data.toString('utf8').replace(/__V__/g, ASSET_VERSION), 'utf8');
+      body = Buffer.from(
+        data.toString('utf8')
+          .replace(/__V__/g, ASSET_VERSION)
+          .replace(/__APP_NAME__/g, escapeHtml(APP_NAME)),
+        'utf8',
+      );
     }
     res.writeHead(200, {
       'Content-Type': MIME[ext] ?? 'application/octet-stream',
@@ -104,6 +134,10 @@ function serveStatic(req, res) {
       'Cache-Control': 'no-store, no-cache, must-revalidate',
       Pragma: 'no-cache',
       Expires: '0',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'same-origin',
+      ...(ext === '.html' ? { 'Content-Security-Policy': CSP } : {}),
     });
     res.end(body);
   });
@@ -122,6 +156,7 @@ function buildIceServers(config) {
 function createApp(options = {}) {
   const config = options.config ?? loadConfig();
   const staticHandler = options.requestHandler ?? serveStatic;
+  APP_NAME = config.app?.name || '静雷聊天';
   let server;
 
   // ---- P2 权限：组装数据层与鉴权服务 ----
@@ -130,7 +165,7 @@ function createApp(options = {}) {
   // 首次启动自动创建种子管理员（幂等；SEED_PASSWORD 来自 .env）
   seedAdmin(db, config.auth.seed);
   // P7：初始化系统消息账号 + 给所有存量用户补默认好友关系（幂等）
-  seedSystemAccount(db);
+  seedSystemAccount(db, config.auth.system);
   linkSystemFriendsAll(db);
   // P9：吊销系统账号历史会话——此前它可能被人登录，残留 session 仍可访问共享身份。
   // 禁止登录 + 吊销存量会话，双保险消除"串消息/看到所有聊天"根源。
@@ -196,7 +231,9 @@ function createApp(options = {}) {
     });
   }
 
-  const wss = new WebSocketServer({ noServer: true });
+  // 单条 WS 消息上限 1MB：聊天文本、信令、8KB 文件分片都远小于该值，
+  // 避免超大帧把内存打满（ws 默认 100MB）
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
     let pathname;

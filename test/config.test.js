@@ -73,19 +73,19 @@ test('config: 演示模式开发环境可开、生产环境强制关闭', () => 
 
 test('config: P2/P3 预留键（auth/mail/seed）结构齐全', () => {
   const c = loadConfig({
-    SESSION_SECRET: 's', SEED_PHONE: '13800000000', SEED_EMAIL: 'admin@example.com',
+    SESSION_SECRET: 's', SEED_PHONE: '13900001111', SEED_EMAIL: 'user@example.com',
     SEED_NAME: '管理员', SEED_PASSWORD: 'pw',
     SMTP_HOST: 'smtp.qq.com', SMTP_PORT: '465', SMTP_SECURE: 'true',
-    SMTP_USER: 'admin@example.com', SMTP_PASS: 'code', SMTP_FROM: 'a@b.c',
+    SMTP_USER: 'user@example.com', SMTP_PASS: 'code', SMTP_FROM: 'a@b.c',
   });
   assert.equal(c.auth.sessionSecret, 's');
   assert.deepEqual(c.auth.seed, {
-    phone: '13800000000', email: 'admin@example.com', name: '管理员', password: 'pw',
+    phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'pw',
   });
   assert.equal(c.mail.host, 'smtp.qq.com');
   assert.equal(c.mail.port, 465);
   assert.equal(c.mail.secure, true);
-  assert.equal(c.mail.user, 'admin@example.com');
+  assert.equal(c.mail.user, 'user@example.com');
   assert.equal(c.mail.pass, 'code');
   assert.equal(c.mail.from, 'a@b.c');
 });
@@ -96,6 +96,11 @@ test('config: 种子账号默认值（姓名管理员，密码空由脚本生成
   assert.equal(c.auth.seed.email, 'admin@example.com');
   assert.equal(c.auth.seed.name, '管理员');
   assert.equal(c.auth.seed.password, '');
+  // 系统消息账号：默认示例值，密码留空由 seedSystemAccount 随机生成（不再有固定明文）
+  assert.equal(c.auth.system.phone, 'system');
+  assert.equal(c.auth.system.email, 'system@example.com');
+  assert.equal(c.auth.system.password, '');
+  assert.equal(c.app.name, '静雷聊天');
 });
 
 test('config: .env 文件加载，真实环境变量优先', () => {

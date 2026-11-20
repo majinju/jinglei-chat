@@ -13,6 +13,8 @@
 
 (function () {
   const qs = (s, r = document) => r.querySelector(s);
+  // 应用显示名由服务端注入（APP_NAME 环境变量），前端只读 meta，避免多处硬编码
+  const APP_NAME = qs('meta[name="app-name"]')?.content || '静雷聊天';
 
   let config = { authEnabled: false, allowSignup: true, demoShowCode: false };
   let devCode = '';
@@ -45,9 +47,9 @@
     const forgot = mode === 'forgot';
     box.innerHTML = `
       <div class="auth-head">
-        <img class="auth-logo" src="/logo.svg" alt="静雷聊天">
-        <h2>${signup ? '创建账号' : forgot ? '重置密码' : '登录静雷聊天'}</h2>
-        <p class="auth-sub">${signup ? '注册后即可使用语音/会议/聊天' : forgot ? '通过注册邮箱验证码设置新密码' : '静雷聊天 · 随时沟通'}</p>
+        <img class="auth-logo" src="/logo.svg" alt="${APP_NAME}">
+        <h2>${signup ? '创建账号' : forgot ? '重置密码' : `登录${APP_NAME}`}</h2>
+        <p class="auth-sub">${signup ? '注册后即可使用语音/会议/聊天' : forgot ? '通过注册邮箱验证码设置新密码' : `${APP_NAME} · 随时沟通`}</p>
       </div>
       ${forgot ? '' : `
       <div class="auth-tabs">

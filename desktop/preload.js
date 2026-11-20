@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('desktopFloat', {
   open: (frame, state) => ipcMainSend('float-open', { frame, state }),
   close: () => ipcMainSend('float-close'),
   onControl: (handler) => {
-    for (const channel of ['float-mic', 'float-cam', 'float-leave']) {
+    for (const channel of ['float-mic', 'float-cam', 'float-leave', 'float-close-toggle']) {
       ipcRenderer.on(channel, () => handler(channel));
     }
   },

@@ -2,7 +2,12 @@ node_modules
 certs
 docs
 test
+test-artifacts
 scripts
+desktop
 .git
 .workbuddy
+.env
+AGENTS.md
+data
 *.log

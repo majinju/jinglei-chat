@@ -6,19 +6,12 @@
  *  3. PC 入会默认收起会议二级菜单，可展开/收起
  *  4. 通话控件 5 秒自动隐藏、轻触显示、无遮挡背景
  *  5. PC 通话改为右侧手机宽度面板，聊天区收窄
- * 运行：DEPLOY_MYSQL_PWD=<pwd> node test/p11-deployed.js
+ * 运行：DEPLOY_URL=... DEPLOY_SSH_HOST=... DEPLOY_MYSQL_PWD=... node test/acceptance/11-avatar-and-layout.js
  */
 const fs = require('node:fs');
-const { execSync } = require('node:child_process');
 const { chromium } = require('playwright-core');
+const { BASE, SSH_HOST, MYSQL_PWD, mysql, findChrome, sleep } = require('./_env');
 
-const BASE = process.env.DEPLOY_URL || 'https://example.com:2006';
-const SSH_HOST = process.env.DEPLOY_SSH_HOST || 'root@192.0.2.10';
-const MYSQL_PWD = process.env.DEPLOY_MYSQL_PWD;
-if (!MYSQL_PWD) {
-  console.error('缺少 DEPLOY_MYSQL_PWD');
-  process.exit(3);
-}
 const OUT = 'test-artifacts/p11-deployed';
 const SFX = Date.now().toString().slice(-6);
 fs.mkdirSync(OUT, { recursive: true });
@@ -29,28 +22,6 @@ const check = (name, cond, extra = '') => {
   console.log(`  ${cond ? 'ok' : 'FAIL'} ${name}${extra ? ` ${extra}` : ''}`);
   cond ? pass++ : fail++;
 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function findChrome() {
-  const pwRoot = 'C:\\Users\\Hi\\AppData\\Local\\ms-playwright';
-  const candidates = [process.env.CHROME_PATH];
-  if (fs.existsSync(pwRoot)) {
-    for (const dir of fs.readdirSync(pwRoot).filter((d) => d.startsWith('chromium-'))) {
-      for (const bin of ['chrome-win64/chrome.exe', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']) {
-        candidates.push(`${pwRoot}/${dir}/${bin}`);
-      }
-    }
-  }
-  candidates.push('/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
-  return candidates.find((p) => p && fs.existsSync(p));
-}
-
-function mysql(sql) {
-  return execSync(
-    `ssh -o BatchMode=yes -o ConnectTimeout=12 ${SSH_HOST} docker exec -i -e MYSQL_PWD='${MYSQL_PWD}' mysql mysql -uwebth --default-character-set=utf8mb4 webth -N`,
-    { encoding: 'utf8', maxBuffer: 12 * 1024 * 1024, input: sql },
-  ).trim();
-}
 
 async function readEmailCode(email) {
   for (let i = 0; i < 12; i += 1) {
