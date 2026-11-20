@@ -8,7 +8,7 @@
  * 首屏由 index.html <head> 内联脚本预先应用，避免闪烁。
  */
 (function () {
-  const STORAGE_KEY = 'webth-theme';
+  const STORAGE_KEY = 'jinglei-chat-theme';
   const DEFAULT_THEME = 'blue';
 
   const THEMES = [
@@ -55,7 +55,7 @@
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#eef2f9' : theme === 'graphite' ? '#0c1116' : '#0a1020');
-    window.dispatchEvent(new CustomEvent('webth:theme', { detail: { theme } }));
+    window.dispatchEvent(new CustomEvent('jinglei-chat:theme', { detail: { theme } }));
     return theme;
   }
 

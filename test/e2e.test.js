@@ -819,7 +819,7 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
     }
 
-    const content = 'hello webth file transfer!\n'.repeat(100);
+    const content = 'hello jinglei-chat file transfer!\n'.repeat(100);
     // P7：文件入口已并入会议聊天，不再有独立「传文件」按钮/面板
     await a.locator('#meetChatBtn').click();
     await b.locator('#meetChatBtn').click();

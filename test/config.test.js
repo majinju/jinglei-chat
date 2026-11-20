@@ -107,7 +107,7 @@ test('config: .env 文件加载，真实环境变量优先', () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'webth-envtest-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jinglei-chat-envtest-'));
   const envFile = path.join(dir, '.env');
   fs.writeFileSync(envFile, 'PORT=7788\nDEMO_SHOW_CODE=true\n# comment\nSEED_NAME=来自文件\n');
   try {

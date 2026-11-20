@@ -10,8 +10,8 @@
  *  - 悬浮窗上的静音 / 关摄像头 / 离开按钮通过 IPC 回传主窗口执行
  *
  * 环境变量：
- *  - WEBTH_URL        指定要加载的地址（默认 http://127.0.0.1:3000）
- *  - WEBTH_NO_SPAWN=1 不自动拉起本地服务（连接已有部署时使用）
+ *  - JINGLEI_CHAT_URL        指定要加载的地址（默认 http://127.0.0.1:3000）
+ *  - JINGLEI_CHAT_NO_SPAWN=1 不自动拉起本地服务（连接已有部署时使用）
  *
  * 使用：npm run desktop（本地服务未启动时会自动拉起）
  */
@@ -20,8 +20,8 @@ const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell, dialog } =
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const BASE_URL = (process.env.WEBTH_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-const AUTO_SPAWN = process.env.WEBTH_NO_SPAWN !== '1';
+const BASE_URL = (process.env.JINGLEI_CHAT_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const AUTO_SPAWN = process.env.JINGLEI_CHAT_NO_SPAWN !== '1';
 const SERVER_START_TIMEOUT = 30_000;
 
 let mainWindow = null;
@@ -52,7 +52,7 @@ async function ensureServer() {
 
   console.log(`[desktop] ${BASE_URL} 未响应，正在启动本地服务…`);
   try {
-    serverChild = spawn(process.env.WEBTH_NODE || 'node', ['server.js'], {
+    serverChild = spawn(process.env.JINGLEI_CHAT_NODE || 'node', ['server.js'], {
       cwd: path.join(__dirname, '..'),
       env: { ...process.env, ENABLE_SFU: process.env.ENABLE_SFU || '1' },
       stdio: 'ignore',
@@ -78,7 +78,7 @@ function createMainWindow() {
       contextIsolation: true,
       preload: path.join(__dirname, 'preload.js'),
     },
-    title: 'webth 桌面端',
+    title: 'jinglei-chat 桌面端',
   });
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadURL(BASE_URL).catch((err) => console.error('[desktop] 页面加载失败：', err.message));
@@ -159,7 +159,7 @@ app.whenReady().then(async () => {
   if (!ok) {
     dialog.showErrorBox(
       '无法连接本地服务',
-      `请先在项目目录执行 npm start 启动服务，或设置 WEBTH_URL 指向已部署地址。\n\n当前地址：${BASE_URL}`,
+      `请先在项目目录执行 npm start 启动服务，或设置 JINGLEI_CHAT_URL 指向已部署地址。\n\n当前地址：${BASE_URL}`,
     );
     app.quit();
     return;

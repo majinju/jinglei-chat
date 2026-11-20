@@ -6,7 +6,7 @@
  *   个人资料 / 系统设置（主题+通知）/ 录音录像记录 / 关于
  * 手机号与邮箱修改走独立弹窗 #profileEditModal：先验证邮箱验证码 → 新信息 → 确认。
  * 对外接口保持 window.SettingsPanel = { init, open, close, setUser, refreshRecords }
- * 与 window.WebthNotify 不变，app.js 无需改动调用方式。
+ * 与 window.JingleiChatNotify 不变，app.js 无需改动调用方式。
  */
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -49,7 +49,7 @@
     if (!user) return;
     const avatar = $('settingsAvatar');
     if (avatar) {
-      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(avatar, user, avatarChar(user));
+      if (window.jingleiChatUtil?.setAvatar) window.jingleiChatUtil.setAvatar(avatar, user, avatarChar(user));
       else avatar.textContent = avatarChar(user);
     }
     const nameText = $('settingsNameText');
@@ -112,7 +112,7 @@
   function syncRailAvatar() {
     const railAvatar = document.getElementById('authUserInfo');
     if (railAvatar) {
-      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(railAvatar, user, avatarChar(user));
+      if (window.jingleiChatUtil?.setAvatar) window.jingleiChatUtil.setAvatar(railAvatar, user, avatarChar(user));
       else railAvatar.textContent = avatarChar(user);
       railAvatar.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
     }
@@ -135,7 +135,7 @@
       user = { ...user, ...(data.user || {}) };
       render();
       syncRailAvatar();
-      window.dispatchEvent(new CustomEvent('webth:user-updated', { detail: user }));
+      window.dispatchEvent(new CustomEvent('jinglei-chat:user-updated', { detail: user }));
       setHint('头像已更新', 'ok');
     } catch (err) {
       setHint(err.message || '头像上传失败', 'warn');
@@ -207,7 +207,7 @@
       render();
       setHint('资料已保存', 'ok');
       syncRailAvatar();
-      window.dispatchEvent(new CustomEvent('webth:profile', { detail: { user } }));
+      window.dispatchEvent(new CustomEvent('jinglei-chat:profile', { detail: { user } }));
       closeProfileEdit();
     } catch (err) { setHint(err.message || '保存失败', 'warn'); }
     finally { if (btn) btn.disabled = false; }
@@ -233,7 +233,7 @@
   }
 
   // ---------- 通知 ----------
-  const NOTIFY_KEY = 'webth-notify';
+  const NOTIFY_KEY = 'jinglei-chat-notify';
   function notifyEnabled() { try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch { return false; } }
   function renderNotify() {
     const btn = $('notifyToggle');
@@ -268,7 +268,7 @@
     try {
       const n = new Notification(title, {
         body,
-        tag: options.tag || 'webth-dm',
+        tag: options.tag || 'jinglei-chat-dm',
         icon: '/logo.svg',
       });
       n.onclick = () => { window.focus(); n.close(); };
@@ -276,7 +276,7 @@
       return true;
     } catch { return false; }
   }
-  window.WebthNotify = { push: pushNotify, enabled: notifyEnabled };
+  window.JingleiChatNotify = { push: pushNotify, enabled: notifyEnabled };
 
   // ---------- 录音录像记录（需求5：分页 + 播放 + 下载 + 批量下载）----------
   function fmtDuration(sec) {

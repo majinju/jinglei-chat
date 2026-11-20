@@ -106,7 +106,7 @@ async function waitForCdp(timeout = 20_000) {
   // 3) 启动桌面端
   const electron = spawn(process.execPath, [path.join(ROOT, 'scripts', 'desktop.js'), `--remote-debugging-port=${CDP_PORT}`], {
     cwd: ROOT,
-    env: { ...env, WEBTH_URL: baseUrl, WEBTH_NO_SPAWN: '1' },
+    env: { ...env, JINGLEI_CHAT_URL: baseUrl, JINGLEI_CHAT_NO_SPAWN: '1' },
     stdio: 'ignore',
   });
   let electronExit = null;

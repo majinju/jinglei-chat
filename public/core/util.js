@@ -4,7 +4,7 @@
  * 前端核心纯函数（P4 模块化第一层）
  * ------------------------------------------------------------------
  * 从 app.js 抽取的无依赖工具函数；app.js 保留本地定义作为回退，
- * 保证加载顺序/门面兼容不受影响。后续模块可统一 window.webthUtil 复用。
+ * 保证加载顺序/门面兼容不受影响。后续模块可统一 window.jingleiChatUtil 复用。
  */
 (function () {
   function escapeHtml(text) {
@@ -73,5 +73,5 @@
     }[state] || '';
   }
 
-  window.webthUtil = { escapeHtml, getClientKey, statusText, avatarUrl, avatarHtml, setAvatar };
+  window.jingleiChatUtil = { escapeHtml, getClientKey, statusText, avatarUrl, avatarHtml, setAvatar };
 })();

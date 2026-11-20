@@ -223,9 +223,9 @@ async function countFrames(page, selector, timeoutMs = 2500) {
     const label = await a.page.locator('[data-settings-pane="system"] .settings-row-title').first().textContent();
     check('设置项文案已改为浏览器消息通知', String(label).includes('浏览器消息通知'), String(label));
     // 先关闭
-    await a.page.evaluate(() => { if (window.WebthNotify?.enabled?.()) document.getElementById('notifyToggle').click(); });
+    await a.page.evaluate(() => { if (window.JingleiChatNotify?.enabled?.()) document.getElementById('notifyToggle').click(); });
     await sleep(200);
-    const offEnabled = await a.page.evaluate(() => window.WebthNotify.enabled());
+    const offEnabled = await a.page.evaluate(() => window.JingleiChatNotify.enabled());
     check('通知开关可关闭', !offEnabled);
     const beforeOff = await a.page.evaluate(() => window.__notifications.length);
     await b.page.evaluate((id) => window.__voiceClient.chat.openDm(id, 'P10A'), A.id);
@@ -241,7 +241,7 @@ async function countFrames(page, selector, timeoutMs = 2500) {
     // 再开启
     await a.page.locator('#notifyToggle').click();
     await sleep(300);
-    const onEnabled = await a.page.evaluate(() => window.WebthNotify.enabled());
+    const onEnabled = await a.page.evaluate(() => window.JingleiChatNotify.enabled());
     check('通知开关可开启', onEnabled);
     const beforeOn = await a.page.evaluate(() => window.__notifications.length);
     await b.page.locator('#chatInput').fill('通知去重测试');

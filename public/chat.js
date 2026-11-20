@@ -52,8 +52,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   /** 消息类提示统一入口：遵循设置里的「浏览器消息通知」开关，一条消息只弹一次 */
   function announceMessage(title, body, text) {
     if (typeof notifyMessage === 'function') return notifyMessage({ title, body, text });
-    if (!window.WebthNotify?.enabled?.()) return;
-    const shown = window.WebthNotify?.push?.(title, body);
+    if (!window.JingleiChatNotify?.enabled?.()) return;
+    const shown = window.JingleiChatNotify?.push?.(title, body);
     if (!shown) say(text);
   }
 
@@ -70,7 +70,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   /** P11：优先渲染图片头像，回退首字母；user 可为 publicUser 或姓名字符串 */
   function avatarOf(user, className, fallback) {
-    if (window.webthUtil?.avatarHtml) return window.webthUtil.avatarHtml(user, className, fallback);
+    if (window.jingleiChatUtil?.avatarHtml) return window.jingleiChatUtil.avatarHtml(user, className, fallback);
     const label = (user && typeof user === 'object') ? (user.name || fallback) : (user || fallback || '?');
     return `<span class="${className}">${esc(avatarChar(label))}</span>`;
   }
@@ -465,7 +465,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     }
     const avatar = el('cpAvatar');
     if (avatar) {
-      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(avatar, f || { name: shown }, shown);
+      if (window.jingleiChatUtil?.setAvatar) window.jingleiChatUtil.setAvatar(avatar, f || { name: shown }, shown);
       else avatar.textContent = avatarChar(shown);
     }
     // 备注输入：先用列表已有数据，再向服务端拉完整资料

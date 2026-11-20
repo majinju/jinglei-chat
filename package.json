@@ -1,5 +1,5 @@
 {
-  "name": "webth",
+  "name": "jinglei-chat",
   "version": "3.3.0",
   "private": true,
   "description": "WebRTC 网页通信：1:1 语音/视频呼叫 + 多人会议 + 聊天 + 白板 + 桌面共享 + Electron 悬浮窗",

@@ -86,12 +86,12 @@ test('db: createDb 支持 DATA_DIR 落盘与外键/ WAL 开启', (t) => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'webth-dbtest-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jinglei-chat-dbtest-'));
   const db = createDb({ dataDir: dir });
   // 先关库再删目录（Windows 下未关闭的 db 文件会被锁，导致 EBUSY）
   t.after(() => { closeDb(db); fs.rmSync(dir, { recursive: true, force: true }); });
   migrate(db);
   assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
   assert.equal(db.pragma('foreign_keys', { simple: true }), 1);
-  assert.ok(fs.existsSync(path.join(dir, 'webth.db')));
+  assert.ok(fs.existsSync(path.join(dir, 'jinglei-chat.db')));
 });

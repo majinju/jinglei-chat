@@ -1,4 +1,4 @@
-# webth 设计说明
+# jinglei-chat 设计说明
 
 本文描述当前实现的结构、数据模型、接口与安全边界。目标是让新维护者能在半小时内理解“哪个文件负责什么、数据落在哪、改动会影响谁”。
 
@@ -74,7 +74,7 @@ nginx（TLS 终结、反代、UDP 透传） ──► server.js
 ### 4.2 SQLite / MySQL 切换
 
 ```
-MYSQL_HOST 为空 ──► createDb(DATA_DIR/webth.db)       直接读写 SQLite
+MYSQL_HOST 为空 ──► createDb(DATA_DIR/jinglei-chat.db)       直接读写 SQLite
 MYSQL_HOST 有值 ──► createMySqlDb()
                       ├─ 建表/补列（MySQL 方言 DDL）
                       ├─ MySQL 为空？→ 从 SQLite 存量库一次性 backfill

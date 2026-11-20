@@ -10,7 +10,7 @@
   <!-- 首屏主题预应用：避免深色→浅色闪烁（默认商务蓝，不写 data-theme） -->
   <script>
     try {
-      var t = localStorage.getItem('webth-theme');
+      var t = localStorage.getItem('jinglei-chat-theme');
       if (t && t !== 'blue') document.documentElement.setAttribute('data-theme', t);
       if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#eef2f9');
     } catch (e) { /* 隐私模式忽略 */ }

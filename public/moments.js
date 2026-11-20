@@ -7,7 +7,7 @@
  * - 好友可见（自己 + 好友的动态）；
  * - 点赞（切换）、评论（可删自己的/作者的）、删除自己的动态；
  * - 图片点击放大（简单灯箱，左右切换）。
- * 数据经 /api/moments*，落 MySQL webth（经写穿门面）。
+ * 数据经 /api/moments*，落 MySQL jinglei-chat（经写穿门面）。
  */
 (function () {
   let meId = null;

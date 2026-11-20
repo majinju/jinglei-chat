@@ -202,5 +202,5 @@
     return { allowed: false, user: null, config };
   }
 
-  window.webthAuth = { bootstrap, logout, showAuthPage, hideAuthPage, getConfig: () => config };
+  window.jingleiChatAuth = { bootstrap, logout, showAuthPage, hideAuthPage, getConfig: () => config };
 })();

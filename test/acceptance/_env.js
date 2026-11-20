@@ -13,8 +13,8 @@
  *   DEPLOY_SSH_HOST       SSH 目标，如 root@192.0.2.10
  *   DEPLOY_MYSQL_PWD      MySQL 口令（服务器 .env 的 MYSQL_PASSWORD）
  *   DEPLOY_MYSQL_CONTAINER MySQL 容器名，默认 mysql
- *   DEPLOY_MYSQL_USER     默认 webth
- *   DEPLOY_MYSQL_DB       默认 webth
+ *   DEPLOY_MYSQL_USER     默认 jinglei
+ *   DEPLOY_MYSQL_DB       默认 jinglei
  *   CHROME_PATH           本机 Chrome/Chromium 路径（不填则自动探测）
  */
 
@@ -25,8 +25,8 @@ const BASE = process.env.DEPLOY_URL || 'http://127.0.0.1:3000';
 const SSH_HOST = process.env.DEPLOY_SSH_HOST || '';
 const MYSQL_PWD = process.env.DEPLOY_MYSQL_PWD || '';
 const MYSQL_CONTAINER = process.env.DEPLOY_MYSQL_CONTAINER || 'mysql';
-const MYSQL_USER = process.env.DEPLOY_MYSQL_USER || 'webth';
-const MYSQL_DB = process.env.DEPLOY_MYSQL_DB || 'webth';
+const MYSQL_USER = process.env.DEPLOY_MYSQL_USER || 'jinglei';
+const MYSQL_DB = process.env.DEPLOY_MYSQL_DB || 'jinglei-chat';
 
 if (!SSH_HOST || !MYSQL_PWD) {
   console.error('缺少 DEPLOY_SSH_HOST / DEPLOY_MYSQL_PWD：验收脚本需要读取服务器数据库中的验证码与会议状态。');

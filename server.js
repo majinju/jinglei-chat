@@ -351,7 +351,7 @@ if (require.main === module) {
     if (config.mysql.enabled) {
       const { createMySqlDb } = require('./lib/mysql-store');
       const path = require('node:path');
-      const backfillFile = path.join(config.data.dir, 'webth.db');
+      const backfillFile = path.join(config.data.dir, 'jinglei-chat.db');
       try {
         mysqlDb = await createMySqlDb(config.mysql, {
           codeIntervalMs: config.auth?.codeIntervalMs,

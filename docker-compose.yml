@@ -1,8 +1,8 @@
 services:
-  webth:
+  jinglei-chat:
     build: .
-    image: webth:local
-    container_name: webth
+    image: jinglei-chat:local
+    container_name: jinglei-chat
     restart: unless-stopped
     # 敏感配置全部来自 .env（.env 不入库，模板见 .env.example）
     env_file:
@@ -28,7 +28,7 @@ services:
       # SQLite 数据库目录（具名卷持久化，容器重建不丢数据）
       - DATA_DIR=/data
     volumes:
-      - webth-data:/data
+      - jinglei-chat-data:/data
     logging:
       driver: json-file
       options:
@@ -37,10 +37,10 @@ services:
 
   # coturn：TURN/STUN 兜底，跨网打洞失败时中继媒体。
   # 端口规划：40016 监听 / 40017-40030 中继；公网需同端口 UDP 映射（frp 或防火墙）。
-  # 不需要 TURN 时可用 `docker compose up -d webth` 只启动主服务。
+  # 不需要 TURN 时可用 `docker compose up -d jinglei-chat` 只启动主服务。
   coturn:
     image: coturn/coturn:4.6-alpine
-    container_name: webth-coturn
+    container_name: jinglei-chat-coturn
     restart: unless-stopped
     command: >
       -n
@@ -50,8 +50,8 @@ services:
       --no-tls --no-dtls
       --min-port=40017
       --max-port=40030
-      --realm=${TURN_REALM:-webth}
-      --user=${TURN_USERNAME:-webth}:${TURN_CREDENTIAL:-changeme}
+      --realm=${TURN_REALM:-jinglei-chat}
+      --user=${TURN_USERNAME:-jinglei-chat}:${TURN_CREDENTIAL:-changeme}
       --external-ip=${TURN_EXTERNAL_IP:-127.0.0.1}
       --no-multicast-peers
       --no-cli
@@ -66,22 +66,22 @@ services:
         max-file: "2"
 
   # 可选：本地/自建 MySQL。启用方式：
-  #   1) .env 里设 MYSQL_HOST=mysql MYSQL_USER=webth MYSQL_PASSWORD=... MYSQL_DATABASE=webth
+  #   1) .env 里设 MYSQL_HOST=mysql MYSQL_USER=jinglei MYSQL_PASSWORD=... MYSQL_DATABASE=jinglei_chat
   #   2) docker compose --profile mysql up -d
   mysql:
     image: mysql:8.0
-    container_name: webth-mysql
+    container_name: jinglei-chat-mysql
     profiles: ["mysql"]
     restart: unless-stopped
     environment:
       - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-root}
-      - MYSQL_DATABASE=${MYSQL_DATABASE:-webth}
-      - MYSQL_USER=${MYSQL_USER:-webth}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-webth}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-jinglei_chat}
+      - MYSQL_USER=${MYSQL_USER:-jinglei}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-jinglei-chat}
       - TZ=Asia/Shanghai
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     volumes:
-      - webth-mysql:/var/lib/mysql
+      - jinglei-chat-mysql:/var/lib/mysql
     logging:
       driver: json-file
       options:
@@ -89,5 +89,5 @@ services:
         max-file: "2"
 
 volumes:
-  webth-data:
-  webth-mysql:
+  jinglei-chat-data:
+  jinglei-chat-mysql:

@@ -1,4 +1,4 @@
-# webth · WebRTC 实时通信
+# jinglei-chat · WebRTC 实时通信
 
 基于 Node.js 与 WebRTC 的自托管实时通信项目：**1:1 语音/视频呼叫、多人会议、即时聊天、白板、桌面共享、文件传输、录音录像**，同时提供浏览器、手机网页与 Electron 桌面端三种形态。
 
@@ -28,8 +28,8 @@
 ## 快速开始（3 分钟）
 
 ```bash
-git clone <your-repo-url> webth
-cd webth
+git clone <your-repo-url> jinglei-chat
+cd jinglei-chat
 npm install
 
 cp .env.example .env      # 已给出一套可直接运行的默认值
@@ -61,7 +61,7 @@ npm run desktop
 ```
 
 - 默认加载 `http://127.0.0.1:3000`；服务未启动时会自动拉起。
-- 连接已部署的服务：`WEBTH_URL=https://your-host npm run desktop`，或 `WEBTH_NO_SPAWN=1` 禁止自动拉起。
+- 连接已部署的服务：`JINGLEI_CHAT_URL=https://your-host npm run desktop`，或 `JINGLEI_CHAT_NO_SPAWN=1` 禁止自动拉起。
 - 会议中点工具栏「悬浮窗」即可弹出置顶小窗，可拖动、可静音/关摄像头/离开。
 - 国内网络如果 `npm install` 卡在 Electron 下载：
 
@@ -93,7 +93,7 @@ npm run desktop
 
 ### 数据库：SQLite ↔ MySQL
 
-- **默认 SQLite**：`DATA_DIR/webth.db`，启动自动建表，零依赖。
+- **默认 SQLite**：`DATA_DIR/jinglei-chat.db`，启动自动建表，零依赖。
 - **切换 MySQL**：在 `.env` 里填 `MYSQL_HOST/MYSQL_PORT/MYSQL_USER/MYSQL_PASSWORD/MYSQL_DATABASE` 后重启即可。
   - 启动时自动建表、补列；
   - MySQL 为空且本地存在 SQLite 存量库时，会自动迁移一次；

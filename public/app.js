@@ -269,13 +269,13 @@ class VoiceClient {
       callPanel?.addEventListener(evt, () => this._showCallUi(), { passive: true });
     }
 
-    window.addEventListener('webth:user-updated', (e) => {
+    window.addEventListener('jinglei-chat:user-updated', (e) => {
       const u = e.detail;
       this.authUser = u;
       this.chat?.setMe?.(u);
       const info = document.getElementById('authUserInfo');
-      if (info && window.webthUtil?.setAvatar) {
-        window.webthUtil.setAvatar(info, u, (u?.name || u?.phone || u?.email || '用')[0]);
+      if (info && window.jingleiChatUtil?.setAvatar) {
+        window.jingleiChatUtil.setAvatar(info, u, (u?.name || u?.phone || u?.email || '用')[0]);
       }
     });
 
@@ -740,7 +740,7 @@ class VoiceClient {
   /** 后台系统通知：让用户在切到其他 App 时也知道通话还在 */
   _showBgNotification() {
     if (!('Notification' in window)) return;
-    if (!window.WebthNotify?.enabled?.()) return;
+    if (!window.JingleiChatNotify?.enabled?.()) return;
     try {
       if (Notification.permission === 'granted') {
         this.bgNotification?.close();
@@ -2858,7 +2858,7 @@ class VoiceClient {
    * 设置开启 → 优先系统通知，系统通知不可用时才回退为页面 toast，绝不双弹。
    */
   _notifyMessage({ title, body, text }) {
-    const notifier = window.WebthNotify;
+    const notifier = window.JingleiChatNotify;
     if (!notifier?.enabled?.()) return;
     const shown = notifier.push?.(title, body);
     if (!shown) this.showToast(text ?? `${title}：${body}`);
@@ -2879,7 +2879,7 @@ class VoiceClient {
 (async function bootstrapApp() {
   // 主题：首屏已由内联脚本预应用，这里统一 meta 与默认值
   window.Theme?.init?.();
-  const auth = window.webthAuth;
+  const auth = window.jingleiChatAuth;
   let allowed = true;
   let user = null;
   if (auth && typeof auth.bootstrap === 'function') {
@@ -2894,7 +2894,7 @@ class VoiceClient {
     const info = document.getElementById('authUserInfo');
     const logoutBtn = document.getElementById('logoutBtn');
     if (info) {
-      if (window.webthUtil?.setAvatar) window.webthUtil.setAvatar(info, user, (user.name || user.phone || user.email || '用户')[0]);
+      if (window.jingleiChatUtil?.setAvatar) window.jingleiChatUtil.setAvatar(info, user, (user.name || user.phone || user.email || '用户')[0]);
       else info.textContent = (user.name || user.phone || user.email || '用户')[0];
       info.title = `${user.name || ''}（${user.phone || user.email || ''}）`;
       info.classList.remove('hidden');
@@ -2911,7 +2911,7 @@ class VoiceClient {
       onLogout: () => auth.logout(),
     });
     // 资料更新后刷新好友列表，让通讯录显示新姓名
-    window.addEventListener('webth:profile', () => client.chat?.refresh?.());
+    window.addEventListener('jinglei-chat:profile', () => client.chat?.refresh?.());
     // 终端编号退居内部（隐藏节点），界面不再显示
     const myAccount = document.getElementById('myAccount');
     if (myAccount) {
