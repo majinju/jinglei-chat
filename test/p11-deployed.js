@@ -228,6 +228,10 @@ const AVATAR_PNG = Buffer.from(
     console.log('== 4/5. 通话控件自动隐藏与 PC 右侧通话面板 ==');
     await a.page.waitForFunction(() => window.__voiceClient.state === 'idle', null, { timeout: 10000 });
     await b.page.waitForFunction(() => window.__voiceClient.state === 'idle', null, { timeout: 10000 });
+    await a.page.evaluate((id) => window.__voiceClient.chat.openDm(id, 'P11B'), B.id);
+    await sleep(400);
+    const chatBefore = await a.page.locator('#chatWindow').boundingBox();
+    check('发起通话前聊天窗口可见', Boolean(chatBefore), JSON.stringify({ w: chatBefore?.width }));
     const appBefore = await a.page.locator('.app').boundingBox();
     await a.page.evaluate((id) => window.__voiceClient._callFriend(id, true), B.id);
     await sleep(1500);
@@ -246,6 +250,7 @@ const AVATAR_PNG = Buffer.from(
       const ctl = getComputedStyle(document.querySelector('#muteBtn'));
       return {
         panelX: Math.round(panel.x), panelW: Math.round(panel.width), panelH: Math.round(panel.height),
+        chatW: Math.round(document.getElementById('chatWindow').getBoundingClientRect().width),
         vw: window.innerWidth, vh: window.innerHeight,
         appRight: Math.round(app.right), bodyActive: document.body.classList.contains('call-active'),
         actionsBg: actions.backgroundColor, ctlBg: ctl.backgroundColor,
@@ -255,6 +260,7 @@ const AVATAR_PNG = Buffer.from(
     check('PC 通话面板固定在右侧', Math.abs(pcLayout.panelX - (pcLayout.vw - 390)) <= 3 && pcLayout.panelW === 390, JSON.stringify(pcLayout));
     check('PC 通话面板占满高度', Math.abs(pcLayout.panelH - pcLayout.vh) <= 3, `${pcLayout.panelH}/${pcLayout.vh}`);
     check('PC 聊天区随通话收窄', pcLayout.appRight <= pcLayout.panelX + 3 && appBefore.width > pcLayout.vw - 390, JSON.stringify({ before: appBefore.width, panelX: pcLayout.panelX }));
+    check('私聊窗口宽度明显缩小', chatBefore && pcLayout.chatW < chatBefore.width - 300, JSON.stringify({ before: chatBefore?.width, after: pcLayout.chatW }));
     check('通话按钮组与按钮无背景块', pcLayout.actionsBg === 'rgba(0, 0, 0, 0)' && pcLayout.ctlBg === 'rgba(0, 0, 0, 0)', `${pcLayout.actionsBg} / ${pcLayout.ctlBg}`);
     check('通话按钮带独立图标圈', pcLayout.hasIcons);
     await a.page.screenshot({ path: `${OUT}/04-desktop-call-panel.png` });

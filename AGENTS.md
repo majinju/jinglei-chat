@@ -53,6 +53,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
   - 历史：P7 真机 **77/77**（脚本 `test/p7-deployed.js` 面向 P7 界面，P8 起 UI 变更后部分选择器失效，仅作历史记录）。
   - **P9（v3.2，2026-11-20）**：用户 6 项真机反馈全部修复并部署验收——①一级菜单常驻（聊聊/设置页底留 rail 高度 + 切页关设置）②呼叫状态自愈（超时真挂断+发起前 reset-call+来电弹窗 z-index 200）③**被叫等 offer 无 pc 时健康检查不得误杀**（真机 getUserMedia 慢必现，P8 引入的 bug）④通话记录未接通也写（时间/时长）⑤系统账号禁登录（`isSystemAccount`+吊销存量会话，消除多人共享身份串消息）⑥会议录像真实画面（setInterval 15fps 出帧+flush+总是落库）+工具条显隐+共享主画面布局。真机 **36/36**（`test/p9-deployed.js` 17 + `p9-call-deployed.js` 12 + `p9-record-deployed.js` 7）；本地 104/104；P8 回归 58/58。提交 `dd47e2e`~`2828e8d`。
   - **P10（v3.3，2026-11-20）**：用户 8 项真机反馈全部修复并部署验收——①通知开关统一系统通知与页面 toast（只弹一次）②**同账号多终端同时振铃**（`callId/ringTargets/ringCount`，别处接听后其他终端 `answered-elsewhere`）③手机通话全屏 `100dvh`④桌面设置页不遮左侧 rail⑤录像上传去掉 `keepalive` + 服务端先写文件后落库（有效文件 136KB~223KB）⑥tile 固定 16:9 + `object-fit:contain` + 成员条⑦会议 video 复用 / `replaceTrack` 开关摄像头 / 远端混音 / 帧活性自愈⑧按钮矩阵与手机-桌面交叉验收。真机 **41/41**（`test/p10-deployed.js`）；回归 P8 58/58 + 16/16、P9 36/36；本地 105 项 81 pass / 24 skip / 0 fail。提交 `31ad1c8`、`5b779e8`、`fd1e0c0`、`3e9efe7`。
+  - **P11（v3.4，2026-11-20）**：用户 4 项新需求全部修复并部署验收——①真实头像上传/落库/全站刷新②手机设置二级菜单全宽（修复 PC `left:64px` 反盖）③PC 会议二级菜单默认收起、可展开/收起④通话控件微信式悬浮无背景、5 秒自动隐藏/轻触显示，PC 改右侧 390px 全高面板且聊天区收窄。真机 **30/30**（`test/p11-deployed.js`）；回归 P10 41/41、P9 36/36、P8 58/58 + 16/16；本地 105 项 81 pass / 24 skip / 0 fail。提交 `e9231b1`、`5f04e81`。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）、`DEPLOY_MYSQL_PWD`（P9/P10 真机脚本读验证码）
 
 ## 本地启动
@@ -112,3 +113,10 @@ npm run test:real-ui            # 真实 UI 回归
 - **会议视频**：tile 必须复用 DOM/video，禁止 `innerHTML` 全量重建；Mesh 连接保存固定 `videoSender`（`replaceTrack(null)` 后 `sender.track` 为 null，不能靠 `track.kind` 反查）；SFU 用 `producer.pause()/resume()`。tile 全部 `muted`，远端音频统一走 `#meetMixAudio`。帧停滞按 `play() → requestFrame() → refreshTrack()` 分级自愈。
 - **无摄像头环境的真机测试**：部署机没有物理摄像头时，允许在真实浏览器内注入 `canvas.captureStream(15)` 作为视频源，但必须在验收记录中注明；WebRTC/信令/文件落地仍走公网真实环境，不得用纯状态断言替代。
 - **部署兜底**：本地 git push 认证失败时，用 `git bundle create --all` → `scp` → 服务器 `git fetch/reset --hard` → `Dockerfile.p8` 重建；这是运行版本同步手段，**不替代远端 Git 仓库最终补推**。
+
+## P11 约定（必记）
+
+- **头像**：只存服务端 URL `users.avatar_url`，文件落 `<data>/avatars/` 并随 `webth-data:/data` 卷持久化；上传走二进制 `POST /api/me/avatar`（≤5MB、魔数校验），禁止 base64 走 JSON body。读取路由 `/api/avatar/:name` 必须校验 `数字_字母数字下划线.扩展名`（文件名有两段下划线，正则不能漏 `_`）。所有头像渲染统一用 `webthUtil.avatarHtml/setAvatar`，只接受本站 URL。
+- **响应式覆盖顺序**：`.settings-page` 基础规则写在前面，但 `max-width:920px` 的覆盖也在前面，`max-width:720px` 必须再次显式 `left:0;right:0`，否则后写的基础 `inset:0 0 0 64px` 会反盖，手机设置页左侧露出上一页。
+- **会议菜单**：PC 入会默认 `#viewMeet.menu-collapsed`，`#meetMenuToggle` 可反复切换；离会必须恢复。
+- **通话界面**：1:1 呼叫时 `body.call-active` 让 `.app` 收窄 390px，`#panelCall` 固定右侧手机宽度全高；移动端保持全屏。控件用 `.call-ctl` 圆形图标 + 文字，按钮组与按钮本身背景透明；`_showCallUi()` 重置 5 秒定时器，`controls-hidden` 只淡出控件不遮画面。
