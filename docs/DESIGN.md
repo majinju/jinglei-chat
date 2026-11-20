@@ -1,7 +1,7 @@
 # webth v3.0 完整设计文档
 
-> **文档状态**：P1-P5 已按计划实施并部署真机验收；P6-P8（客户端式 UI / 权限强制 / MySQL webth 权威持久化 / 十项需求 + 修复轮）已完成；**P9（6 项真机反馈修复）已完成并部署真机验收通过**（见第 13 节）。
-> **版本**：v3.2（P9：一级菜单常驻、呼叫状态自愈与通话记录、系统账号禁登录、会议录像与共享布局修复）
+> **文档状态**：P1-P5 已按计划实施并部署真机验收；P6-P8（客户端式 UI / 权限强制 / MySQL webth 权威持久化 / 十项需求 + 修复轮）已完成；P9（6 项真机反馈修复）已完成并部署真机验收通过（见第 13 节）；**P10（8 项真机反馈修复）已完成并部署真机验收通过**（见第 14 节）。
+> **版本**：v3.3（P10：多终端来电、通知去重、移动端全屏通话与桌面 rail 常驻、录像有效落库、会议画面稳定性与交叉验收）
 > **历史版本**：v3.1（落实 7 项确认决策，新增一对一私聊 + 通讯录 + 好友机制、演示模式开关、Mesh 调优方向）
 > **目标**：修复公网部署缺陷 → 复盘并模块化重构 → 新增权限系统与持久化聊天（群聊 + 私聊 + 通讯录 + 好友）。
 > **交付分支**：P0 已在 `feat/v3-modular-chat-auth` 完成并合并 `main`（提交 `7b1c941`）。
@@ -490,3 +490,26 @@ CODE_INTERVAL_MS=     # 验证码限频窗口（毫秒，默认 60000）
 **仍待用户决策/配合**：
 - **管理员密码**：用户反馈"管理账号密码我还不知道"。数据库管理员（id=1，`13800000000`/`admin@example.com`）当前密码与 `.env` 的 `SEED_PASSWORD` 不一致，且该邮箱非用户可收信邮箱，忘记密码流程对用户不可用。需用户决定：① 用可收信邮箱（如 `no-reply@example.com`）自助重置，或 ② 由部署侧直接重置为一个用户指定密码。**AI 未擅自改动密码**。
 - **安全**：邮箱/系统账号密码 `Example@2026` 曾在历史 commit 与工具输出出现，建议轮换。
+
+---
+
+## 14. P10 真机反馈修复（2026-11-20，v3.3）
+
+用户基于部署环境 `https://example.com:2006` 再次反馈 8 项问题，要求「严格按腾讯会议效果调整」，并以**部署后真实浏览器 + 手机/桌面视口交叉测试**为唯一验收依据。全部修复并验收通过。
+
+| # | 用户反馈 | 根因 | 修复 | 真机证据 |
+|---|---|---|---|---|
+| 1 | 设置里开启浏览器消息后，每条消息仍弹系统提示 | `chat.js` 先 `say()` 页面提示，又调 `WebthNotify.push()` 系统通知；开关只控制后者，页面 toast 不受控 | 新增统一入口 `notifyMessage()`：系统 `Notification` 与页面 toast 二选一，由「浏览器消息通知」设置项统一控制；好友申请/同意也走同一入口 | `test/p10-deployed.js`：关闭通知后消息 0 提示；开启后只计 1 次 |
+| 2 | 手机呼叫电脑无反应，挂断后电脑立刻出现消息 | 服务端 `findClientByUserId` 只找一个终端；同账号多端时来电可能落到后台/冻结标签页；`call-end` 却广播给所有终端 | 改 `findAllClientsByUserId` 多端同时振铃；引入 `callId/ringTargets/ringCount`，首个接听者获得会话，其他终端收到 `hangup { reason:'answered-elsewhere' }`；`_onResetCall()` 仅在服务端确有通话时影响对端 | 截图 `05-mobile-fullscreen-call.png`、`04-answered-elsewhere.png`；P10 手机呼叫同账号电脑双终端用例通过；P9 呼叫专项 12/12 |
+| 3 | 手机接通后仍是小窗口，应像微信通话全屏 | `.call-layer` 仍是居中卡片布局，来电弹窗层级/尺寸也非全屏 | 移动端 `.call-layer` / `.call-stage` / `.video-panel` 铺满 `100dvh`，`#incoming` z-index 220；桌面保持原卡片样式 | 截图 `05-mobile-fullscreen-call.png`：390×844 视口与通话层尺寸一致，层级 180 |
+| 4 | 电脑端进入设置仍隐藏一级菜单 | 设置页 `position:fixed; inset:0` 盖住左侧 rail | 桌面 `.settings-page { inset:0 0 0 64px }`，`.rail { z-index:111 }`；移动端仍保留底部 rail 高度 | P10：rail 位置 `{x:0,width:64}` 且可点击切走 |
+| 5 | 录音大量空文件、没有文件 | `fetch(...,{keepalive:true})` 请求体约 64KB 上限，稍大录像直接 `Failed to fetch`；服务端先写库后写文件，出现「有记录无文件」 | 去掉 `keepalive`；客户端 blob `<1024B` 不上传；服务端 `<1024B` 返回 `EMPTY_FILE` 且**先写文件再落库**；Node 上传上限与 nginx `client_max_body_size` 提升到 100MB；`<video>` 播放会议录像/`<audio>` 播放私聊录音 | P10 录像 136KB~223KB 有效文件落库并可下载（200 / video/webm）；P9 录像专项 7/7 |
+| 6 | 会议人员画面变形 | tile 无固定比例，`object-fit:cover` 把人压成横条；共享布局主次不清 | tile 固定 16:9 + `object-fit:contain`；新增 `.member-filmstrip`，共享/演讲者布局改为「主画面 + 成员条」；手机成员条改 160px 宽 16:9 缩略图 | P10：tile ratio=1.78；截图 `06-mobile-sharing-tiles.png` / `07-desktop-sharing.png` 无压扁 |
+| 7 | 手机会议视频常卡住，开关一下只刷新一帧又不动 | ① `innerHTML` 全量重建视频节点导致解码器反复重建；② `track.enabled=false` 制造冻结帧；③ 移动端带音轨 video 被自动播放策略拦截；④ `sender.track` 变 null 后无法反查 sender | tile 复用 + 只移动 DOM 节点；`srcObject` 仅轨变化时更新；Mesh 用固定 `videoSender` + `replaceTrack(null/track)`，SFU 用 `producer.pause()/resume()`；tile 全部 `muted`，远端音频走 `#meetMixAudio`；帧回调检测 + `requestFrame()` + `refreshTrack()` 分级自愈 | P10：手机关摄像头 `videoEnabled=false` → 再开 `videoEnabled=true` 且 sender 恢复带轨；桌面远端 `readyState=4 / videoWidth=640 / paused=false / frames=3` |
+| 8 | 会议按钮未逐一交叉测试，实用性不足 | 旧脚本只测少数按钮，缺手机/桌面互切矩阵 | 新增 `test/p10-deployed.js`：通知开关、多终端呼叫、全屏通话、桌面 rail、按钮矩阵（摄像头/布局/共享/成员/白板/聊天/工具条/悬浮窗/离会）、tile 比例、video 复用、录像落库、三端 JS 错误 | **41 pass / 0 fail**，截图 `test-artifacts/p10-deployed/01~08`；P8 58/58、P8 修复 16/16、P9 36/36 回归全绿 |
+
+**P10 验收汇总（全部部署真机）**：`test/p10-deployed.js` **41/41**；回归 P8 `p8-deployed.js` 58/58、`p8-fix-deployed.js` 16/16，P9 17/17 + 12/12 + 7/7 = 36/36；本地 `npm test` 105 项：81 pass / 24 skip / 0 fail。公网 `curl https://example.com:2006/` 200，服务器 HEAD `3e9efe7`（产品提交 `31ad1c8`、`5b779e8`、`fd1e0c0`、`3e9efe7`）。
+
+**测试环境说明**：部署机没有可用物理摄像头（浏览器报 `Requested device not found`）。P10 脚本在**真实浏览器内**用 `canvas.captureStream(15)` 注入持续变化的摄像头画面；麦克风、WebRTC 链路、信令、共享、录像文件落地均走公网真实环境。这是为了让「开关摄像头 / 远端出帧」可重复验证，不改变产品代码路径。
+
+**部署注记**：本地 `git push` 因远端认证失败未成功，采用 `git bundle create --all` + `scp` + 服务器 `git fetch/reset --hard` + `Dockerfile.p8` 重建容器同步；不影响运行版本，但远端 Git 仓库仍需用户恢复认证后补推。
