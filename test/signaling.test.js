@@ -344,6 +344,32 @@ test('客户端主动上报 reset-call 可清理残留通话状态', () => {
   assert.deepEqual(b.last('hangup'), { type: 'hangup', from: idA, reason: 'stale' });
 });
 
+test('会议只有最后一人离会才结束，中途离会不得回收房间', () => {
+  const { hub, sockets } = setup(2);
+  const [a, b] = sockets;
+  const starts = [];
+  const ends = [];
+  hub.onRoomStart = (roomId) => starts.push(roomId);
+  hub.onRoomEnd = (roomId) => ends.push(roomId);
+
+  hub.handle(a, JSON.stringify({ type: 'room-join', roomId: 'ROOM01', mode: 'mesh' }));
+  hub.handle(b, JSON.stringify({ type: 'room-join', roomId: 'ROOM01', mode: 'mesh' }));
+  assert.equal(hub.rooms.get('ROOM01').members.size, 2);
+
+  // 中间有人离会：房间仍在，会议不得结束，其余成员继续在会中
+  hub.handle(a, JSON.stringify({ type: 'room-leave' }));
+  assert.equal(ends.length, 0, '房间里还有人时不得触发会议结束');
+  assert.equal(hub.rooms.get('ROOM01')?.members.size, 1, '房间应保留剩余成员');
+  assert.equal(hub.rooms.get('ROOM01')?.id, 'ROOM01');
+
+  // 最后一人离会：此时才回收房间并写结束时间
+  hub.handle(b, JSON.stringify({ type: 'room-leave' }));
+  assert.deepEqual(ends, ['ROOM01']);
+  assert.equal(hub.rooms.has('ROOM01'), false);
+  // 每次入会都会调 onRoomStart（幂等），保证被误置 ended 的记录能自愈
+  assert.deepEqual(starts, ['ROOM01', 'ROOM01']);
+});
+
 test('非法信令返回错误而不影响在线状态', () => {
   const { hub, sockets } = setup(1);
   const a = sockets[0];

@@ -141,9 +141,10 @@ function createApp(options = {}) {
   const mailer = config.__mailer ?? createMailer(config);
   const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
   config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
-  const apiHandler = createApiHandler({ config, auth });
 
   // 最终 HTTP handler：/api/* 交给 API，其余走静态
+  // apiHandler 在 hub 创建后赋值（见下方），requestHandler 只在请求到来时才引用它。
+  let apiHandler;
   const requestHandler = (req, res) => {
     let pathname;
     try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { pathname = ''; }
@@ -170,6 +171,13 @@ function createApp(options = {}) {
     retireTimeout: options.retireTimeout ?? config.timeouts.retire,
     lostTimeout: options.lostTimeout ?? config.timeouts.lost,
     now: options.now,
+  });
+  // API 需要判断"内存房间里是否还有人"：数据库状态被误置 ended 时，
+  // 只要房间仍有成员就应允许加入（P13 会议误结束修复）。
+  apiHandler = createApiHandler({
+    config,
+    auth,
+    isRoomLive: (roomId) => Boolean(hub.rooms.get(roomId)?.members?.size),
   });
   // SFU 模式：mediasoup worker 是独立进程，默认不启动以免影响单元测试；
   // 设置 ENABLE_SFU=1 或传入 options.enableSfu 开启。
