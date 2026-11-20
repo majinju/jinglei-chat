@@ -134,8 +134,18 @@ docker compose build
 docker compose up -d
 ```
 
-> 如果构建卡在下载依赖（`registry.npmjs.org` 在部分网络不可达），换国内源：
-> `docker compose build --build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
+> 国内网络建议带三个构建参数（不传也能构建，只是会慢很多）：
+> ```bash
+> docker compose build \
+>   --build-arg APT_MIRROR=mirrors.aliyun.com \
+>   --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
+>   --build-arg BUILD_JOBS=2
+> ```
+> - `NPM_REGISTRY`：npm 源，直连 `registry.npmjs.org` 在部分网络下会卡死。
+> - `APT_MIRROR`：Debian 源，用于装编译工具链。
+> - `BUILD_JOBS`：C++ 编译并发（默认 2）。`mediasoup` 和 `better-sqlite3` 编译吃内存，2C/4G 机器给 1，否则可能被 OOM kill。
+>
+> 首次构建会编译 `mediasoup` worker：它会用 meson wrap 从 GitHub 拉 openssl / libsrtp / libwebrtc 等子项目（几十 MB）。这一步的下载速度取决于出网带宽，慢的话可能要二三十分钟，属于正常现象。
 
 - 容器内 `3000`，宿主机映射 `127.0.0.1:3006`；由 nginx 终结 TLS 并反代。
 - 需要跨网通话时启用 `coturn` 服务，并把 `40000-40030/udp` 映射到公网（参见 `docker-compose.yml` 注释）。
