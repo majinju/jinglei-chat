@@ -508,7 +508,7 @@ CODE_INTERVAL_MS=     # 验证码限频窗口（毫秒，默认 60000）
 | 7 | 手机会议视频常卡住，开关一下只刷新一帧又不动 | ① `innerHTML` 全量重建视频节点导致解码器反复重建；② `track.enabled=false` 制造冻结帧；③ 移动端带音轨 video 被自动播放策略拦截；④ `sender.track` 变 null 后无法反查 sender | tile 复用 + 只移动 DOM 节点；`srcObject` 仅轨变化时更新；Mesh 用固定 `videoSender` + `replaceTrack(null/track)`，SFU 用 `producer.pause()/resume()`；tile 全部 `muted`，远端音频走 `#meetMixAudio`；帧回调检测 + `requestFrame()` + `refreshTrack()` 分级自愈 | P10：手机关摄像头 `videoEnabled=false` → 再开 `videoEnabled=true` 且 sender 恢复带轨；桌面远端 `readyState=4 / videoWidth=640 / paused=false / frames=3` |
 | 8 | 会议按钮未逐一交叉测试，实用性不足 | 旧脚本只测少数按钮，缺手机/桌面互切矩阵 | 新增 `test/p10-deployed.js`：通知开关、多终端呼叫、全屏通话、桌面 rail、按钮矩阵（摄像头/布局/共享/成员/白板/聊天/工具条/悬浮窗/离会）、tile 比例、video 复用、录像落库、三端 JS 错误 | **41 pass / 0 fail**，截图 `test-artifacts/p10-deployed/01~08`；P8 58/58、P8 修复 16/16、P9 36/36 回归全绿 |
 
-**P10 验收汇总（全部部署真机）**：`test/p10-deployed.js` **41/41**；回归 P8 `p8-deployed.js` 58/58、`p8-fix-deployed.js` 16/16，P9 17/17 + 12/12 + 7/7 = 36/36；本地 `npm test` 105 项：81 pass / 24 skip / 0 fail。公网 `curl https://example.com:2006/` 200，服务器 HEAD `3e9efe7`（产品提交 `31ad1c8`、`5b779e8`、`fd1e0c0`、`3e9efe7`）。
+**P10 验收汇总（全部部署真机）**：`test/p10-deployed.js` **41/41**；回归 P8 `p8-deployed.js` 58/58、`p8-fix-deployed.js` 16/16，P9 17/17 + 12/12 + 7/7 = 36/36；本地 `npm test` 105 项：81 pass / 24 skip / 0 fail。公网 `curl https://example.com:2006/` 200；产品提交为 `31ad1c8`、`5b779e8`、`fd1e0c0`，后续测试/文档提交已同步到服务器。
 
 **测试环境说明**：部署机没有可用物理摄像头（浏览器报 `Requested device not found`）。P10 脚本在**真实浏览器内**用 `canvas.captureStream(15)` 注入持续变化的摄像头画面；麦克风、WebRTC 链路、信令、共享、录像文件落地均走公网真实环境。这是为了让「开关摄像头 / 远端出帧」可重复验证，不改变产品代码路径。
 
