@@ -682,20 +682,7 @@ body {
   background: var(--accent-dim); border: 1px solid var(--accent-line);
   color: var(--accent); font-size: 12px; line-height: 1.6;
 }
-.call-record { border-top: 1px solid var(--line); padding-top: 12px; }
-.recordings { display: flex; flex-direction: column; gap: 10px; }
-.record-item {
-  display: flex; align-items: center; gap: 12px;
-  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px;
-  background: var(--surface-2);
-}
-.record-info { flex: 1; min-width: 0; }
-.record-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.record-meta { margin-top: 2px; font-size: 11px; color: var(--faint); }
-.record-item .btn { flex-shrink: 0; text-decoration: none; }
-.record-item audio { width: 100%; margin-top: 6px; }
 .call-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; padding-top: 6px; }
-.btn.recording { background: var(--danger); color: #1c0505; }
 .rec-badge {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 10px; border-radius: 999px;
@@ -1136,12 +1123,9 @@ body {
     right: 10px; bottom: 10px; width: clamp(88px, 26vw, 140px);
     max-width: none; aspect-ratio: 4 / 3;
   }
-  .call-layer .call-actions {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px; flex-shrink: 0;
-  }
-  .call-layer .call-actions .tool-btn { min-height: 48px; padding: 10px 6px; }
-  .call-layer .call-record { flex-shrink: 0; max-height: 26vh; overflow-y: auto; }
+  /* P12：手机端入会后列表栏整体被舞台覆盖，菜单收展按钮无意义，直接隐藏 */
+  .meet-menu-toggle { display: none !important; }
+  /* P12：通话控件样式统一在文末定义（悬浮圆形图标 + 状态红圈），此处不再做网格排布 */
   /* 来电也铺满屏幕，底部大按钮 */
   #incoming .modal-box {
     width: 100%; height: 100dvh; max-width: none; border: 0; border-radius: 0;
@@ -1270,17 +1254,23 @@ body {
 }
 
 /* ============ P8：会议页四标签 ============ */
-/* P11：PC 入会后收起「发起/加入/预定/我的会议」二级菜单，按需展开 */
+/* P11：PC 入会后收起会议菜单；P12：收起 = 整个列表列一起收起，画面占满剩余宽度 */
 .meet-menu-toggle {
-  margin-left: auto; padding: 5px 10px; border: 1px solid var(--line);
-  border-radius: 999px; background: var(--surface-2); color: var(--muted);
+  display: inline-flex; align-items: center; gap: 4px;
+  margin-left: 4px; padding: 5px 10px 5px 8px;
+  border: 1px solid rgba(255,255,255,.22); border-radius: 999px;
+  background: rgba(255,255,255,.08); color: #dbe6f2;
   font-size: 12px; font-family: var(--font-ui); cursor: pointer; white-space: nowrap;
+  transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
 }
-.meet-menu-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.meet-menu-toggle:hover { border-color: var(--accent); color: #fff; background: rgba(255,255,255,.14); }
 .meet-menu-toggle.hidden { display: none; }
+.meet-menu-toggle svg { transition: transform var(--dur-fast); }
+.app.meet-focus .meet-menu-toggle svg { transform: rotate(180deg); }
 @media (min-width: 921px) {
-  #viewMeet.menu-collapsed .meet-tabs,
-  #viewMeet.menu-collapsed .meet-home { display: none; }
+  /* 收起后列表列整体移除，网格改为两列，会议舞台直接铺满 rail 以外的全部宽度 */
+  .app.meet-focus { grid-template-columns: 64px minmax(0, 1fr); }
+  .app.meet-focus .listpanel { display: none; }
 }
 .meet-tabs {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
@@ -1447,33 +1437,50 @@ body {
   width: clamp(88px, 26vw, 140px); max-width: none; aspect-ratio: 4 / 3;
   border-color: rgba(255,255,255,.72);
 }
-.call-layer .call-record {
-  position: absolute; left: 16px; right: 16px; bottom: calc(108px + env(safe-area-inset-bottom));
-  max-height: 22vh; overflow-y: auto; z-index: 2;
-  border: 1px solid rgba(255,255,255,.12); border-radius: 12px;
-  background: rgba(8,12,20,.86); color: #fff; transition: opacity .25s;
-}
 .call-layer .call-actions {
   position: absolute; left: 0; right: 0; bottom: calc(18px + env(safe-area-inset-bottom));
-  z-index: 3; display: flex; justify-content: center; gap: clamp(6px, 4vw, 18px);
+  z-index: 3; display: flex; justify-content: center; align-items: flex-start;
+  gap: clamp(8px, 4vw, 20px);
   padding: 0 8px; background: transparent; border: 0; box-shadow: none;
   transition: opacity .25s, transform .25s;
 }
 .call-layer .call-ctl {
-  flex-direction: column; gap: 4px; min-height: 0; padding: 2px 0;
-  background: transparent !important; border: 0 !important;
-  color: #fff; font-size: 11px; text-shadow: 0 1px 3px rgba(0,0,0,.8);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  min-height: 0; padding: 0; background: transparent; border: 0; cursor: pointer;
+  color: #fff; font-family: var(--font-ui); font-size: 11px; letter-spacing: .2px;
+  text-shadow: 0 1px 3px rgba(0,0,0,.75);
+  -webkit-tap-highlight-color: transparent;
 }
+/* 图标圈与会议工具栏同一套线性图标语言；关闭/录音用红色实心圈明确表达当前状态 */
 .call-layer .call-ctl .call-ico {
-  width: 46px; height: 46px; border-radius: 50%;
-  display: grid; place-items: center; font-size: 20px;
-  background: rgba(255,255,255,.14); backdrop-filter: blur(4px);
+  position: relative; width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 4px 14px rgba(0,0,0,.28);
+  backdrop-filter: blur(6px);
+  transition: background .18s ease, border-color .18s ease, transform .12s ease;
 }
-.call-layer .call-ctl.on .call-ico { background: rgba(255,255,255,.28); }
-.call-layer .call-hangup .call-ico { background: #e64340; }
+.call-layer .call-ctl .call-ico svg { display: block; }
+.call-layer .call-ctl .ico-b { display: none; }
+.call-layer .call-ctl:hover .call-ico { background: rgba(255,255,255,.24); }
+.call-layer .call-ctl:active .call-ico { transform: scale(.93); }
+.call-layer .call-ctl:focus-visible .call-ico { outline: 2px solid #fff; outline-offset: 2px; }
+.call-layer .call-ctl:disabled { opacity: .45; cursor: not-allowed; }
+.call-layer .call-ctl.is-off .ico-a,
+.call-layer .call-ctl.is-recording .ico-a { display: none; }
+.call-layer .call-ctl.is-off .ico-b,
+.call-layer .call-ctl.is-recording .ico-b { display: block; }
+.call-layer .call-ctl.is-off .call-ico,
+.call-layer .call-ctl.is-recording .call-ico {
+  background: #e64340; border-color: rgba(255,255,255,.28);
+}
+.call-layer .call-ctl.is-recording .call-ico { animation: call-rec 1.5s ease-in-out infinite; }
+@keyframes call-rec { 50% { box-shadow: 0 0 0 6px rgba(230,67,64,.22); } }
+.call-layer .call-hangup .call-ico { background: #e64340; border-color: rgba(255,255,255,.28); }
+.call-layer .call-subtle .call-ico { background: rgba(255,255,255,.1); color: rgba(255,255,255,.82); }
 .call-layer.controls-hidden .call-stage-top,
-.call-layer.controls-hidden .call-actions,
-.call-layer.controls-hidden .call-record {
+.call-layer.controls-hidden .call-actions {
   opacity: 0; pointer-events: none;
 }
 .call-layer.controls-hidden .call-actions { transform: translateY(12px); }

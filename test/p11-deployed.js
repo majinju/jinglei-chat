@@ -204,22 +204,30 @@ const AVATAR_PNG = Buffer.from(
     await a.page.locator('#meetStartBtn').click();
     await a.page.waitForFunction(() => window.__voiceClient.meetingActive === true, null, { timeout: 20000 });
     await sleep(1500);
-    const menuState = await a.page.evaluate(() => ({
-      collapsed: document.getElementById('viewMeet')?.classList.contains('menu-collapsed'),
-      toggleVisible: !document.getElementById('meetMenuToggle')?.classList.contains('hidden'),
-      tabsVisible: getComputedStyle(document.getElementById('meetTabs')).display !== 'none',
-    }));
-    check('PC 入会默认收起会议二级菜单', menuState.collapsed && !menuState.tabsVisible, JSON.stringify(menuState));
+    const menuState = await a.page.evaluate(() => {
+      const panel = document.querySelector('.listpanel');
+      return {
+        collapsed: document.getElementById('viewMeet')?.classList.contains('menu-collapsed'),
+        toggleVisible: !document.getElementById('meetMenuToggle')?.classList.contains('hidden'),
+        panelHidden: getComputedStyle(panel).display === 'none',
+        stageW: Math.round(document.getElementById('meetStage').getBoundingClientRect().width),
+        vw: window.innerWidth,
+      };
+    });
+    check('PC 入会默认收起会议菜单（整列隐藏）', menuState.collapsed && menuState.panelHidden && Math.abs(menuState.stageW - (menuState.vw - 64)) <= 3, JSON.stringify(menuState));
     check('收起后显示展开按钮', menuState.toggleVisible);
     await a.page.screenshot({ path: `${OUT}/03-desktop-meeting-menu-collapsed.png` });
     await a.page.locator('#meetMenuToggle').click();
     await sleep(300);
-    const expanded = await a.page.evaluate(() => getComputedStyle(document.getElementById('meetTabs')).display !== 'none');
-    check('点击可展开会议二级菜单', expanded);
+    const expanded = await a.page.evaluate(() => {
+      const panel = document.querySelector('.listpanel');
+      return { visible: getComputedStyle(panel).display !== 'none', w: Math.round(panel.getBoundingClientRect().width) };
+    });
+    check('点击可展开会议菜单', expanded.visible && expanded.w >= 290, JSON.stringify(expanded));
     await a.page.locator('#meetMenuToggle').click();
     await sleep(300);
-    const collapsedAgain = await a.page.evaluate(() => getComputedStyle(document.getElementById('meetTabs')).display === 'none');
-    check('再次点击可收起会议二级菜单', collapsedAgain);
+    const collapsedAgain = await a.page.evaluate(() => getComputedStyle(document.querySelector('.listpanel')).display === 'none');
+    check('再次点击可收起会议菜单', collapsedAgain);
     await a.page.locator('#meetLeaveBtn2').click();
     await sleep(2000);
     const afterLeave = await a.page.evaluate(() => document.getElementById('viewMeet')?.classList.contains('menu-collapsed'));
