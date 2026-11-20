@@ -498,10 +498,21 @@ body {
   border: 1px solid var(--line-strong);
 }
 .meet-tile.tile-local video { transform: scaleX(-1); }
+/* P9：共享为主——共享画面占主区，人员视频/头像在右侧竖排 */
+.meet-stage.sharing .meet-grid {
+  grid-template-columns: 1fr 176px; grid-auto-flow: column;
+  grid-template-rows: 1fr; grid-auto-rows: minmax(0, 1fr); overflow: hidden;
+}
 .meet-stage.sharing .tile-share {
-  grid-column: 1 / -1; grid-row: 1; aspect-ratio: auto; min-height: 0; height: 100%;
+  grid-column: 1; grid-row: 1 / span 30; aspect-ratio: auto; min-height: 0; height: 100%;
   max-height: 100%; border: 1px solid var(--accent);
 }
+.meet-stage.sharing .meet-tile:not(.tile-share) {
+  grid-column: 2; min-height: 0; height: auto;
+}
+/* 成员默认隐藏：点"成员"按钮切换；隐藏时共享画面占满全宽 */
+.meet-stage.sharing.members-hidden .meet-grid { grid-template-columns: 1fr; }
+.meet-stage.sharing.members-hidden .meet-tile:not(.tile-share) { display: none; }
 .meet-tile.tile-share video { object-fit: contain; background: #000; }
 .meet-tile.tile-sharing-src { background: var(--surface-2); }
 .tile-sharing-hint { color: var(--faint); font-size: 13px; text-align: center; padding: 0 12px; }
@@ -510,6 +521,17 @@ body {
   display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
   padding: 6px 0 2px; flex-shrink: 0;
 }
+/* P9：工具栏显隐——收起后仅保留一个浮动小按钮，共享时可全屏看画面 */
+.meet-stage.tools-hidden .meet-tools { display: none; }
+.meet-tools-show {
+  position: absolute; right: 14px; bottom: 14px; z-index: 12;
+  width: 38px; height: 38px; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: var(--surface-2);
+  color: var(--text); cursor: pointer; display: grid; place-items: center;
+  opacity: .72; transition: opacity var(--dur-fast), transform var(--dur-fast);
+}
+.meet-tools-show:hover { opacity: 1; transform: translateY(-2px); }
+.meet-stage { position: relative; }
 .tool-btn {
   display: inline-flex; flex-direction: row; align-items: center; gap: 7px;
   padding: 9px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md);
@@ -669,6 +691,8 @@ body {
   background: rgba(5, 8, 11, .7); backdrop-filter: blur(6px);
   display: grid; place-items: center;
 }
+/* P9：来电必须置于设置页(110)/弹窗层(120)/聊聊页之上，否则在设置页时来电"没反应" */
+#incoming { z-index: 200; }
 .modal-box {
   width: min(360px, calc(100vw - 40px));
   background: var(--surface); border: 1px solid var(--line-strong);
@@ -1036,6 +1060,12 @@ body {
   /* 移动端演讲者视图：主画面 + 横向缩略条 */
   .meet-grid.layout-speaker { grid-template-columns: 1fr; grid-auto-flow: row; grid-auto-rows: 160px; }
   .meet-grid.layout-speaker .meet-tile.spotlight { grid-row: auto; height: 160px; }
+  /* P9：移动端共享为主——共享占满，成员小块横向排列（默认可隐藏全屏看共享） */
+  .meet-stage.sharing .meet-grid { grid-template-columns: 1fr; grid-auto-flow: row; grid-auto-rows: auto; }
+  .meet-stage.sharing .tile-share { grid-column: 1; grid-row: auto; height: 56vh; min-height: 260px; }
+  .meet-stage.sharing .meet-tile:not(.tile-share) { grid-column: 1; min-height: 92px; height: 92px; }
+  .meet-stage.sharing.members-hidden .meet-grid { grid-template-columns: 1fr; }
+  .meet-stage.sharing.members-hidden .meet-tile:not(.tile-share) { display: none; }
   .record-row audio { width: 96px; }
   .record-row { flex-wrap: wrap; }
   .call-stage { padding: 18px 14px 14px; }
@@ -1268,7 +1298,12 @@ body {
 .mp-cmt-input:focus { outline: none; border-color: var(--accent); }
 @media (max-width: 920px) {
   .app.moments-mode .listpanel { display: flex; }
-  .moments-view { position: fixed; inset: 0; z-index: 60; background: var(--bg); }
+  /* P9：一级菜单（rail）常驻——聊聊页全屏但底部留出 rail 高度，不遮挡一级菜单 */
+  .moments-view {
+    position: fixed; top: 0; left: 0; right: 0;
+    bottom: calc(58px + env(safe-area-inset-bottom)); height: auto;
+    z-index: 60; background: var(--bg);
+  }
   .moments-body { padding: 12px; }
   .moments-back { display: inline-flex; }
 }
@@ -1276,6 +1311,8 @@ body {
 
 
 @media (max-width: 720px) {
+  /* P9：一级菜单常驻——设置页全屏但底部留出 rail 高度，不遮挡底部一级菜单 */
+  .settings-page { bottom: calc(58px + env(safe-area-inset-bottom)); }
   /* 移动端设置：头像 → 二级菜单页（#settingsMenu 覆盖层）→ 分区（侧栏返回 + 横向标签） */
   .settings-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-side { padding: 10px 8px; border-right: 0; border-bottom: 1px solid var(--line); }

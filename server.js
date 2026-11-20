@@ -11,7 +11,7 @@ const { SfuService } = require('./lib/sfu');
 const { loadConfig } = require('./lib/config');
 const {
   createDb, migrate, seedAdmin, seedSystemAccount, linkSystemFriendsAll,
-  getCallRecord, startMeeting, endMeeting,
+  getCallRecord, startMeeting, endMeeting, getSystemAccount, deleteUserSessions,
 } = require('./lib/db');
 const { createMailer } = require('./lib/services/mail');
 const { createAuthService } = require('./lib/services/auth');
@@ -132,6 +132,12 @@ function createApp(options = {}) {
   // P7：初始化系统消息账号 + 给所有存量用户补默认好友关系（幂等）
   seedSystemAccount(db);
   linkSystemFriendsAll(db);
+  // P9：吊销系统账号历史会话——此前它可能被人登录，残留 session 仍可访问共享身份。
+  // 禁止登录 + 吊销存量会话，双保险消除"串消息/看到所有聊天"根源。
+  const sysAccount = getSystemAccount(db);
+  if (sysAccount) {
+    try { deleteUserSessions(db, sysAccount.id); } catch { /* 老库无会话时忽略 */ }
+  }
   const mailer = config.__mailer ?? createMailer(config);
   const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
   config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
