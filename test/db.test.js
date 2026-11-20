@@ -6,12 +6,12 @@ const { createDb, migrate, seedAdmin, closeDb, generateStrongPassword } = requir
 
 function freshDb(t) {
   const db = createDb({ dataDir: ':memory:' });
-  t.after(() => closeDb(db));
+  t.after(async () => closeDb(db));
   migrate(db);
   return db;
 }
 
-test('db: 迁移幂等，7 张表与关键索引齐全', (t) => {
+test('db: 迁移幂等，7 张表与关键索引齐全', async (t) => {
   const db = freshDb(t);
   // 再跑一次不报错
   assert.doesNotThrow(() => migrate(db));
@@ -25,7 +25,7 @@ test('db: 迁移幂等，7 张表与关键索引齐全', (t) => {
   }
 });
 
-test('db: users 表字段与唯一约束正确', (t) => {
+test('db: users 表字段与唯一约束正确', async (t) => {
   const db = freshDb(t);
   const cols = db.prepare('PRAGMA table_info(users)').all().map((r) => r.name);
   for (const c of ['id', 'phone', 'email', 'name', 'password_hash', 'verified', 'created_at']) {
@@ -37,9 +37,9 @@ test('db: users 表字段与唯一约束正确', (t) => {
     .run('111', 'b@b', 'B', 'h', new Date().toISOString()), /UNIQUE/);
 });
 
-test('db: 种子管理员可建，bcrypt 可校验，幂等不重复', (t) => {
+test('db: 种子管理员可建，bcrypt 可校验，幂等不重复', async (t) => {
   const db = freshDb(t);
-  const result = seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'MyP@ssw0rd123' });
+  const result = await seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'MyP@ssw0rd123' });
   assert.equal(result.created, true);
   assert.equal(result.plainPassword, undefined, '提供密码时不应返回明文');
   const row = db.prepare('SELECT * FROM users WHERE phone=?').get('13900001111');
@@ -50,14 +50,14 @@ test('db: 种子管理员可建，bcrypt 可校验，幂等不重复', (t) => {
   const bcrypt = require('bcryptjs');
   assert.equal(bcrypt.compareSync('MyP@ssw0rd123', row.password_hash), true);
   // 再次调用幂等
-  const again = seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'other' });
+  const again = await seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'other' });
   assert.equal(again.created, false);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
 });
 
-test('db: 未提供密码时生成强密码，仅返回一次明文', (t) => {
+test('db: 未提供密码时生成强密码，仅返回一次明文', async (t) => {
   const db = freshDb(t);
-  const result = seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: '' });
+  const result = await seedAdmin(db, { phone: '13900001111', email: 'user@example.com', name: '管理员', password: '' });
   assert.equal(result.created, true);
   assert.ok(result.plainPassword, '应返回生成的强密码明文一次');
   assert.ok(result.plainPassword.length >= 16, '强密码至少 16 位');
@@ -71,7 +71,7 @@ test('db: 未提供密码时生成强密码，仅返回一次明文', (t) => {
   assert.match(result.plainPassword, /[^A-Za-z0-9]/);
 });
 
-test('db: generateStrongPassword 每次不同且满足复杂度', () => {
+test('db: generateStrongPassword 每次不同且满足复杂度', async () => {
   const a = generateStrongPassword();
   const b = generateStrongPassword();
   assert.notEqual(a, b);
@@ -82,14 +82,14 @@ test('db: generateStrongPassword 每次不同且满足复杂度', () => {
   assert.match(a, /[^A-Za-z0-9]/);
 });
 
-test('db: createDb 支持 DATA_DIR 落盘与外键/ WAL 开启', (t) => {
+test('db: createDb 支持 DATA_DIR 落盘与外键/ WAL 开启', async (t) => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jinglei-chat-dbtest-'));
   const db = createDb({ dataDir: dir });
   // 先关库再删目录（Windows 下未关闭的 db 文件会被锁，导致 EBUSY）
-  t.after(() => { closeDb(db); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await closeDb(db); fs.rmSync(dir, { recursive: true, force: true }); });
   migrate(db);
   assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
   assert.equal(db.pragma('foreign_keys', { simple: true }), 1);

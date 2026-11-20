@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadConfig } = require('../lib/config');
 
-test('config: 默认值与历史 server.js 逐字一致', () => {
+test('config: 默认值与历史 server.js 逐字一致', async () => {
   const c = loadConfig({});
   assert.equal(c.server.port, 3000);
   assert.equal(c.server.nodeEnv, '');
@@ -22,7 +22,7 @@ test('config: 默认值与历史 server.js 逐字一致', () => {
   assert.equal(c.demo.showCode, false);
 });
 
-test('config: 环境变量覆盖与逗号拆分', () => {
+test('config: 环境变量覆盖与逗号拆分', async () => {
   const c = loadConfig({
     PORT: '4567',
     NODE_ENV: 'production',
@@ -57,21 +57,21 @@ test('config: 环境变量覆盖与逗号拆分', () => {
   assert.equal(c.data.dir, '/data');
 });
 
-test('config: 非法数字回退到默认值', () => {
+test('config: 非法数字回退到默认值', async () => {
   const c = loadConfig({ PORT: 'abc', SLEEP_TIMEOUT: 'NaN', SFU_RTC_MIN_PORT: 'xx' });
   assert.equal(c.server.port, 3000);
   assert.equal(c.timeouts.sleep, 90_000);
   assert.equal(c.sfu.rtcMinPort, undefined);
 });
 
-test('config: 演示模式开发环境可开、生产环境强制关闭', () => {
+test('config: 演示模式开发环境可开、生产环境强制关闭', async () => {
   const dev = loadConfig({ NODE_ENV: 'development', DEMO_SHOW_CODE: 'true' });
   assert.equal(dev.demo.showCode, true);
   const prod = loadConfig({ NODE_ENV: 'production', DEMO_SHOW_CODE: 'true' });
   assert.equal(prod.demo.showCode, false);
 });
 
-test('config: P2/P3 预留键（auth/mail/seed）结构齐全', () => {
+test('config: P2/P3 预留键（auth/mail/seed）结构齐全', async () => {
   const c = loadConfig({
     SESSION_SECRET: 's', SEED_PHONE: '13900001111', SEED_EMAIL: 'user@example.com',
     SEED_NAME: '管理员', SEED_PASSWORD: 'pw',
@@ -90,7 +90,7 @@ test('config: P2/P3 预留键（auth/mail/seed）结构齐全', () => {
   assert.equal(c.mail.from, 'a@b.c');
 });
 
-test('config: 种子账号默认值（姓名管理员，密码空由脚本生成）', () => {
+test('config: 种子账号默认值（姓名管理员，密码空由脚本生成）', async () => {
   const c = loadConfig({});
   assert.equal(c.auth.seed.phone, '13800000000');
   assert.equal(c.auth.seed.email, 'admin@example.com');
@@ -103,7 +103,7 @@ test('config: 种子账号默认值（姓名管理员，密码空由脚本生成
   assert.equal(c.app.name, '静雷聊天');
 });
 
-test('config: .env 文件加载，真实环境变量优先', () => {
+test('config: .env 文件加载，真实环境变量优先', async () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');

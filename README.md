@@ -150,8 +150,9 @@ docker compose up -d
 server.js              HTTP/HTTPS + WebSocket 入口，装配各服务
 lib/
   config.js            环境变量解析（.env + process.env）
-  db.js                SQLite 数据层与全部表结构/迁移/种子
-  mysql-store.js       MySQL 权威存储 + 内存镜像写穿
+  db.js                数据层：建表/迁移/种子 + 全部 SQL 读写函数
+  driver.js            驱动层：本地 SQLite 与线上 MySQL 二选一（统一 await 语义）
+  schema-mysql.js      MySQL 建表 DDL（与 SQLite 侧一一对应）
   signaling.js         信令中心：在线状态、1:1 呼叫、房间成员
   sfu.js               mediasoup worker/router 管理
   services/            鉴权、邮件、HTTP API、聊天服务

@@ -31,7 +31,7 @@ function setup(count = 3, options = {}) {
   return { hub, sockets, ids };
 }
 
-test('接入时自动分配唯一 6 位编号，并携带在线列表', () => {
+test('接入时自动分配唯一 6 位编号，并携带在线列表', async () => {
   const { sockets, ids } = setup();
   assert.equal(ids.length, 3);
   for (const id of ids) {
@@ -45,7 +45,7 @@ test('接入时自动分配唯一 6 位编号，并携带在线列表', () => {
   assert.ok(welcome.peers.every((p) => p.awake === true && p.busy === false));
 });
 
-test('上线与离线广播：上线通知在线，掉线先进入休眠而非直接离线', () => {
+test('上线与离线广播：上线通知在线，掉线先进入休眠而非直接离线', async () => {
   const hub = new SignalingHub();
   const a = new FakeSocket();
   const b = new FakeSocket();
@@ -64,7 +64,7 @@ test('上线与离线广播：上线通知在线，掉线先进入休眠而非�
   assert.equal(hub.byId.has(cId), true); // 编号保留，宽限期内可复用
 });
 
-test('休眠终端重新接入会复用原编号并广播恢复', () => {
+test('休眠终端重新接入会复用原编号并广播恢复', async () => {
   const hub = new SignalingHub();
   const a = new FakeSocket();
   const b = new FakeSocket();
@@ -82,7 +82,7 @@ test('休眠终端重新接入会复用原编号并广播恢复', () => {
   assert.equal(b.last('peer-resumed').id, idA);
 });
 
-test('心跳超时转休眠，超过宽限期才判定离线', () => {
+test('心跳超时转休眠，超过宽限期才判定离线', async () => {
   let now = 1_000_000;
   const hub = new SignalingHub({
     now: () => now,
@@ -108,7 +108,7 @@ test('心跳超时转休眠，超过宽限期才判定离线', () => {
   assert.equal(hub.byId.has(idA), false);
 });
 
-test('同一终端标识重连必定复用原编号', () => {
+test('同一终端标识重连必定复用原编号', async () => {
   const hub = new SignalingHub();
   const a = new FakeSocket();
   hub.attach(a, { clientKey: 'phone-1' });
@@ -126,7 +126,7 @@ test('同一终端标识重连必定复用原编号', () => {
   assert.equal(a2.last('welcome').resumed, true);
 });
 
-test('客户端主动上报前后台状态：休眠与唤醒', () => {
+test('客户端主动上报前后台状态：休眠与唤醒', async () => {
   const { hub, sockets, ids } = setup(2);
   const [a, b] = sockets;
   const [idA] = ids;
@@ -140,7 +140,7 @@ test('客户端主动上报前后台状态：休眠与唤醒', () => {
   assert.equal(hub.byId.get(idA).awake, true);
 });
 
-test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () => {
+test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', async () => {
   const { hub, sockets, ids } = setup();
   const [caller, callee] = sockets;
   const [callerId, calleeId] = ids;
@@ -186,7 +186,7 @@ test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () 
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.IDLE);
 });
 
-test('拒绝通话后双方回到空闲并可重新呼叫', () => {
+test('拒绝通话后双方回到空闲并可重新呼叫', async () => {
   const { hub, sockets, ids } = setup(2);
   const [a, b] = sockets;
   const [aId, bId] = ids;
@@ -204,7 +204,7 @@ test('拒绝通话后双方回到空闲并可重新呼叫', () => {
   assert.equal(hub.clients.get(b).state, CLIENT_STATE.RINGING);
 });
 
-test('忙线、自呼、空编号与不在线编号均被正确处理', () => {
+test('忙线、自呼、空编号与不在线编号均被正确处理', async () => {
   const { hub, sockets, ids } = setup();
   const [a, b, c] = sockets;
   const [aId, bId] = ids;
@@ -228,7 +228,7 @@ test('忙线、自呼、空编号与不在线编号均被正确处理', () => {
   assert.ok(c.last('calling'));
 });
 
-test('呼叫处于休眠状态的终端时给出提示但仍可发起', () => {
+test('呼叫处于休眠状态的终端时给出提示但仍可发起', async () => {
   const { hub, sockets, ids } = setup(2);
   const [a, b] = sockets;
   const [aId, bId] = ids;
@@ -244,7 +244,7 @@ test('呼叫处于休眠状态的终端时给出提示但仍可发起', () => {
   assert.equal(b.last('incoming').from, aId);
 });
 
-test('通话中一方断开时先通知失联，宽限期后才真正挂断', () => {
+test('通话中一方断开时先通知失联，宽限期后才真正挂断', async () => {
   const { hub, sockets, ids } = setup(2);
   const [a, b] = sockets;
   const [aId, bId] = ids;
@@ -258,7 +258,7 @@ test('通话中一方断开时先通知失联，宽限期后才真正挂断', ()
   assert.equal(hub.byId.has(aId), true); // 编号仍在宽限期内保留
 });
 
-test('通话中信令失联超过宽限期后正式挂断', () => {
+test('通话中信令失联超过宽限期后正式挂断', async () => {
   let now = 5_000_000;
   const hub = new SignalingHub({ now: () => now, lostTimeout: 30_000 });
   const a = new FakeSocket();
@@ -279,7 +279,7 @@ test('通话中信令失联超过宽限期后正式挂断', () => {
   assert.equal(hub.byId.get(idB).state, CLIENT_STATE.IDLE);
 });
 
-test('通话中掉线后重连可恢复通话', () => {
+test('通话中掉线后重连可恢复通话', async () => {
   const hub = new SignalingHub();
   const a = new FakeSocket();
   const b = new FakeSocket();
@@ -301,7 +301,7 @@ test('通话中掉线后重连可恢复通话', () => {
   assert.equal(hub.byId.get(idA).state, CLIENT_STATE.IN_CALL);
 });
 
-test('对端已断开时，复用编号不会继承残留的"通话中"状态', () => {
+test('对端已断开时，复用编号不会继承残留的"通话中"状态', async () => {
   const hub = new SignalingHub();
   const a = new FakeSocket();
   const b = new FakeSocket();
@@ -326,7 +326,7 @@ test('对端已断开时，复用编号不会继承残留的"通话中"状态', 
   assert.equal(hub.byId.get(idA).peerId, null);
 });
 
-test('客户端主动上报 reset-call 可清理残留通话状态', () => {
+test('客户端主动上报 reset-call 可清理残留通话状态', async () => {
   const hub = new SignalingHub();
   const a = new FakeSocket();
   const b = new FakeSocket();
@@ -344,7 +344,7 @@ test('客户端主动上报 reset-call 可清理残留通话状态', () => {
   assert.deepEqual(b.last('hangup'), { type: 'hangup', from: idA, reason: 'stale' });
 });
 
-test('会议只有最后一人离会才结束，中途离会不得回收房间', () => {
+test('会议只有最后一人离会才结束，中途离会不得回收房间', async () => {
   const { hub, sockets } = setup(2);
   const [a, b] = sockets;
   const starts = [];
@@ -370,7 +370,7 @@ test('会议只有最后一人离会才结束，中途离会不得回收房间',
   assert.deepEqual(starts, ['ROOM01', 'ROOM01']);
 });
 
-test('非法信令返回错误而不影响在线状态', () => {
+test('非法信令返回错误而不影响在线状态', async () => {
   const { hub, sockets } = setup(1);
   const a = sockets[0];
   hub.handle(a, 'this is not json');
@@ -384,7 +384,7 @@ test('非法信令返回错误而不影响在线状态', () => {
   assert.ok(a.last('pong'));
 });
 
-test('麦克风暂停/恢复状态会转发给通话对端', () => {
+test('麦克风暂停/恢复状态会转发给通话对端', async () => {
   const { hub, sockets, ids } = setup(2);
   const [a, b] = sockets;
   const [idA, idB] = ids;
@@ -405,7 +405,7 @@ test('麦克风暂停/恢复状态会转发给通话对端', () => {
   assert.equal(b.messages.length, before, '挂断后不应再转发麦克风状态');
 });
 
-test('视频通话标志随呼叫信令转发给被叫方', () => {
+test('视频通话标志随呼叫信令转发给被叫方', async () => {
   const { hub, sockets, ids } = setup(2);
   const [a, b] = sockets;
   const [idA, idB] = ids;
@@ -422,7 +422,7 @@ test('视频通话标志随呼叫信令转发给被叫方', () => {
   assert.equal(b.last('incoming').video, false);
 });
 
-test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程', () => {
+test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程', async () => {
   const hub = new SignalingHub();
   const caller = new FakeSocket();
   const callee = new FakeSocket();
@@ -457,7 +457,7 @@ test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程
   assert.equal(caller.last('error')?.message, '不能呼叫自己或空编号');
 });
 
-test('多终端振铃：同账号所有在线终端收到来电，首个接听者获得会话', () => {
+test('多终端振铃：同账号所有在线终端收到来电，首个接听者获得会话', async () => {
   const hub = new SignalingHub();
   const caller = new FakeSocket();
   const pc = new FakeSocket();
@@ -490,7 +490,7 @@ test('多终端振铃：同账号所有在线终端收到来电，首个接听�
 
 // ---------------- 多人会议房间 ----------------
 
-test('房间加入：分配模式、同步已有成员、广播新人加入', () => {
+test('房间加入：分配模式、同步已有成员、广播新人加入', async () => {
   const { hub, sockets, ids } = setup(3);
   hub.handle(sockets[0], JSON.stringify({ type: 'room-join', roomId: 'test-room', mode: 'mesh', name: '甲', video: true }));
   const joined = sockets[0].last('room-joined');
@@ -508,7 +508,7 @@ test('房间加入：分配模式、同步已有成员、广播新人加入', ()
   assert.equal(sockets[0].last('room-peer-joined').id, ids[1]);
 });
 
-test('房间内 offer/ice 按 to 定向转发，且不发给房间外成员', () => {
+test('房间内 offer/ice 按 to 定向转发，且不发给房间外成员', async () => {
   const { hub, sockets, ids } = setup(3);
   for (const s of sockets) hub.handle(s, JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
   hub.handle(sockets[0], JSON.stringify({ type: 'offer', to: ids[1], sdp: { type: 'offer', sdp: 'v=0' } }));
@@ -519,7 +519,7 @@ test('房间内 offer/ice 按 to 定向转发，且不发给房间外成员', ()
   assert.equal(sockets[2].last('ice'), undefined);
 });
 
-test('room-signal 定向与广播两种路由', () => {
+test('room-signal 定向与广播两种路由', async () => {
   const { hub, sockets, ids } = setup(3);
   for (const s of sockets) hub.handle(s, JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
   hub.handle(sockets[0], JSON.stringify({ type: 'room-signal', to: ids[1], data: { kind: 'stroke', x: 1 } }));
@@ -530,7 +530,7 @@ test('room-signal 定向与广播两种路由', () => {
   assert.deepEqual(sockets[2].last('room-signal').data, { kind: 'clear' });
 });
 
-test('房间模式切换广播给全体成员，离场广播且空房间回收', () => {
+test('房间模式切换广播给全体成员，离场广播且空房间回收', async () => {
   const { hub, sockets, ids } = setup(2);
   for (const s of sockets) hub.handle(s, JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
   hub.handle(sockets[1], JSON.stringify({ type: 'room-mode', mode: 'sfu' }));
@@ -542,7 +542,7 @@ test('房间模式切换广播给全体成员，离场广播且空房间回收',
   assert.equal(hub.rooms.size, 0);
 });
 
-test('会议与 1:1 呼叫互斥', () => {
+test('会议与 1:1 呼叫互斥', async () => {
   const { hub, sockets, ids } = setup(2);
   hub.handle(sockets[0], JSON.stringify({ type: 'room-join', roomId: 'ROOM-1' }));
   hub.handle(sockets[0], JSON.stringify({ type: 'call', to: ids[1] }));

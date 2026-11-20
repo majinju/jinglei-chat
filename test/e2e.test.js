@@ -46,7 +46,7 @@ before(async () => {
 beforeEach(async () => {
   if (!chromePath) return;
   stamp = Date.now();
-  const created = createAuthedApp();
+  const created = await createAuthedApp();
   app = created.app;
   db = created.db;
   auth = app.auth;
@@ -60,7 +60,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (app) await app.close();
   app = null;
-  if (db) closeDb(db);
+  if (db) await closeDb(db);
   db = null;
 });
 
@@ -79,21 +79,24 @@ function createAuthedApp() {
 }
 
 /** 在指定库中重建同一批用户与好友关系（独立服务用） */
-function recreateUsers(targetDb, users) {
-  const cloned = users.map((u) => createUser(targetDb, {
-    phone: u.phone, email: u.email, name: u.name, passwordHash: 'H',
-  }));
+async function recreateUsers(targetDb, users) {
+  const cloned = [];
+  for (const u of users) {
+    cloned.push(await createUser(targetDb, {
+      phone: u.phone, email: u.email, name: u.name, passwordHash: 'H',
+    }));
+  }
   for (let i = 0; i < cloned.length; i += 1) {
-    for (let j = i + 1; j < cloned.length; j += 1) makeFriends(cloned[i], cloned[j], targetDb);
+    for (let j = i + 1; j < cloned.length; j += 1) await makeFriends(cloned[i], cloned[j], targetDb);
   }
   return cloned;
 }
 
 let userSeq = 0;
 
-function makeUser(name) {
+async function makeUser(name) {
   userSeq += 1;
-  return createUser(db, {
+  return await createUser(db, {
     phone: `139${String(stamp).slice(-8)}${String(userSeq).padStart(2, '0')}`,
     email: `${name}${stamp}@x.cn`,
     name,
@@ -102,15 +105,15 @@ function makeUser(name) {
 }
 
 /** 建立双向好友关系（测试前置数据，业务动作仍走 UI）；targetDb 缺省为主库 */
-function makeFriends(userA, userB, targetDb = db) {
-  sendFriendRequest(targetDb, userA.id, userB.id);
-  acceptFriendRequest(targetDb, userB.id, userA.id);
+async function makeFriends(userA, userB, targetDb = db) {
+  await sendFriendRequest(targetDb, userA.id, userB.id);
+  await acceptFriendRequest(targetDb, userB.id, userA.id);
 }
 
 /** 预定一个有效会议（P7 起加入会议必须先有对应会议记录） */
-function ensureMeeting(roomId, hostId = 1) {
+async function ensureMeeting(roomId, hostId = 1) {
   try {
-    createMeeting(db, {
+    await createMeeting(db, {
       roomId, topic: `测试会议 ${roomId}`, hostId,
       scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000,
     });
@@ -120,7 +123,7 @@ function ensureMeeting(roomId, hostId = 1) {
 async function newPage(user) {
   const context = await browser.newContext({ permissions: ['microphone'] });
   if (user) {
-    const token = auth.issueSession(user.id);
+    const token = await auth.issueSession(user.id);
     await context.addCookies([{ name: 'session', value: token, url: baseUrl }]);
   }
   const page = await context.newPage();
@@ -193,9 +196,9 @@ async function audioStats(page) {
 const browserTest = chromePath ? test : test.skip;
 
 browserTest('双浏览器页面：呼叫 → 接听 → 真实语音连接 → 静音 → 挂断', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -235,9 +238,9 @@ browserTest('双浏览器页面：呼叫 → 接听 → 真实语音连接 → �
 });
 
 browserTest('双浏览器页面：通话中确实有音频数据流动且能播放', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -271,9 +274,9 @@ browserTest('双浏览器页面：通话中确实有音频数据流动且能播�
 });
 
 browserTest('双浏览器页面：窗口隐藏只标记为后台，不会判定离线', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -298,9 +301,9 @@ browserTest('双浏览器页面：窗口隐藏只标记为后台，不会判定�
 });
 
 browserTest('双浏览器页面：网络断开重连后编号保持不变', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -325,9 +328,9 @@ browserTest('双浏览器页面：网络断开重连后编号保持不变', asyn
 });
 
 browserTest('浏览器页面：呼叫中可以随时取消，对方来电弹窗同步关闭', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -355,7 +358,7 @@ browserTest('浏览器页面：呼叫中可以随时取消，对方来电弹窗�
 });
 
 browserTest('浏览器页面：连接超时会自动回滚，不会一直卡在连接中', async () => {
-  const userA = makeUser('甲');
+  const userA = await makeUser('甲');
   const a = await newPage(userA);
   try {
     await a.page.evaluate(() => {
@@ -373,9 +376,9 @@ browserTest('浏览器页面：连接超时会自动回滚，不会一直卡在�
 });
 
 browserTest('浏览器页面：通话协商异常时自动回滚并提示', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -397,9 +400,9 @@ browserTest('浏览器页面：通话协商异常时自动回滚并提示', asyn
 });
 
 browserTest('浏览器页面：通话中信令断开不会掐断通话，重连后自动恢复', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -426,9 +429,9 @@ browserTest('浏览器页面：通话中信令断开不会掐断通话，重连�
 });
 
 browserTest('双浏览器页面：拒绝呼叫后双方回到空闲', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -446,9 +449,9 @@ browserTest('双浏览器页面：拒绝呼叫后双方回到空闲', async () =
 });
 
 browserTest('浏览器页面：呼叫离线好友时提示对方不在线并保持空闲', async () => {
-  const userA = makeUser('甲');
-  const userC = makeUser('丙'); // 注册但从不打开页面（离线）
-  makeFriends(userA, userC);
+  const userA = await makeUser('甲');
+  const userC = await makeUser('丙'); // 注册但从不打开页面（离线）
+  await makeFriends(userA, userC);
   const a = await newPage(userA);
   try {
     await dialFriend(a.page, userC.id);
@@ -477,11 +480,11 @@ browserTest('非安全上下文（http + 局域网 IP）：页面不崩溃、明
   const lanIp = lanIPv4();
   if (!lanIp) return; // 没有局域网地址时跳过
 
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
 
   // 单独起一个监听 0.0.0.0 的服务，用局域网 IP 访问 = 浏览器判定为非安全上下文
-  const created = createAuthedApp();
+  const created = await createAuthedApp();
   const lanApp = created.app;
   recreateUsers(created.db, [userA, userB]);
   // 按 email 精确取（seedAdmin 会占用 id 1，不能用 ORDER BY id 截取）
@@ -533,7 +536,7 @@ browserTest('非安全上下文（http + 局域网 IP）：页面不崩溃、明
     await ctx.close();
     await peerCtx.close();
     await lanApp.close();
-    closeDb(created.db);
+    await closeDb(created.db);
   }
 });
 
@@ -541,10 +544,10 @@ browserTest('对方麦克风不可用：接听方明确拒接，发起方看到�
   const lanIp = lanIPv4();
   if (!lanIp) return;
 
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
 
-  const created = createAuthedApp();
+  const created = await createAuthedApp();
   const lanApp = created.app;
   recreateUsers(created.db, [userA, userB]);
   const lanUserA = created.db.prepare('SELECT * FROM users WHERE email=?').get(userA.email);
@@ -586,14 +589,14 @@ browserTest('对方麦克风不可用：接听方明确拒接，发起方看到�
     await noMicCtx.close();
     await peerCtx.close();
     await lanApp.close();
-    closeDb(created.db);
+    await closeDb(created.db);
   }
 });
 
 browserTest('后台通话：页面隐藏时 WebRTC 通话不中断，音频仍在传输', async () => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -640,9 +643,9 @@ browserTest('后台通话：页面隐藏时 WebRTC 通话不中断，音频仍�
 });
 
 browserTest('真实切标签页（窗口在后台）：通话保持不断，双方仍是通话中', async (t) => {
-  const userA = makeUser('甲');
-  const userB = makeUser('乙');
-  makeFriends(userA, userB);
+  const userA = await makeUser('甲');
+  const userB = await makeUser('乙');
+  await makeFriends(userA, userB);
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -696,7 +699,7 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
   if (!chromePath) return t.skip('未找到 Chrome');
   const context = await browser.newContext({ permissions: ['microphone', 'camera'] });
   // 会议页也需要登录态（服务端 WS 握手校验会话）
-  const meetUser = makeUser('会');
+  const meetUser = await makeUser('会');
   await context.addCookies([{ name: 'session', value: auth.issueSession(meetUser.id), url: baseUrl }]);
   try {
     const pages = [];
@@ -710,7 +713,7 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
     }
 
     for (const [index, page] of pages.entries()) {
-      ensureMeeting('E2EROOM');
+      await ensureMeeting('E2EROOM');
       await page.locator('#meetRoomInput').fill('E2EROOM');
       await page.locator('#meetName').fill(`成员${index + 1}`);
       await page.locator('#meetJoinBtn').click();
@@ -763,7 +766,7 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
 test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 }, async (t) => {
   if (!chromePath) return t.skip('未找到 Chrome');
   const context = await browser.newContext({ permissions: ['microphone', 'camera'] });
-  const boardUser = makeUser('白');
+  const boardUser = await makeUser('白');
   await context.addCookies([{ name: 'session', value: auth.issueSession(boardUser.id), url: baseUrl }]);
   try {
     const a = await context.newPage();
@@ -773,7 +776,7 @@ test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
       await page.locator('[data-mtab="join"]').click();
-      ensureMeeting('WBOARD');
+      await ensureMeeting('WBOARD');
       await page.locator('#meetRoomInput').fill('WBOARD');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
@@ -803,7 +806,7 @@ test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 
 test('会议文件传输：一端发送，另一端接收并落地文件', { timeout: 60000 }, async (t) => {
   if (!chromePath) return t.skip('未找到 Chrome');
   const context = await browser.newContext({ permissions: ['microphone', 'camera'], acceptDownloads: true });
-  const fileUser = makeUser('件');
+  const fileUser = await makeUser('件');
   await context.addCookies([{ name: 'session', value: auth.issueSession(fileUser.id), url: baseUrl }]);
   try {
     const a = await context.newPage();
@@ -813,7 +816,7 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await page.locator('#navMeet').click();
       await page.locator('[data-mtab="join"]').click();
-      ensureMeeting('FTROOM');
+      await ensureMeeting('FTROOM');
       await page.locator('#meetRoomInput').fill('FTROOM');
       await page.locator('#meetJoinBtn').click();
       await page.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
@@ -847,8 +850,8 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
 
 browserTest('好友申请：双方视图方向正确，同意后即时生效', { timeout: 60000 }, async (t) => {
   if (!chromePath) return t.skip('未找到 Chrome');
-  const userA = makeUser('申请甲');
-  const userB = makeUser('接收乙');
+  const userA = await makeUser('申请甲');
+  const userB = await makeUser('接收乙');
   const a = await newPage(userA);
   const b = await newPage(userB);
   try {
@@ -901,8 +904,8 @@ browserTest('好友申请：双方视图方向正确，同意后即时生效', {
 
 browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 }, async (t) => {
   if (!chromePath) return t.skip('未找到 Chrome');
-  const u1 = makeUser('移动甲');
-  const u2 = makeUser('移动乙');
+  const u1 = await makeUser('移动甲');
+  const u2 = await makeUser('移动乙');
   const ctx1 = await browser.newContext({ viewport: { width: 375, height: 667 }, permissions: ['microphone'] });
   const ctx2 = await browser.newContext({ viewport: { width: 375, height: 667 }, permissions: ['microphone'] });
   await ctx1.addCookies([{ name: 'session', value: auth.issueSession(u1.id), url: baseUrl }]);
@@ -915,7 +918,7 @@ browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 },
       await p.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await p.locator('#navMeet').click();
       await p.locator('[data-mtab="join"]').click();
-      ensureMeeting('MOBILEMEET');
+      await ensureMeeting('MOBILEMEET');
       await p.locator('#meetRoomInput').fill('MOBILEMEET');
       await p.locator('#meetJoinBtn').click();
       await p.waitForFunction(() => window.__voiceClient?.meeting?.joined === true, null, { timeout: 15000 });
@@ -951,7 +954,7 @@ browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 },
 
 browserTest('设置面板：资料默认只读，点修改才可编辑', { timeout: 40000 }, async (t) => {
   if (!chromePath) return t.skip('未找到 Chrome');
-  const u = makeUser('设置丙');
+  const u = await makeUser('设置丙');
   const { context, page } = await newPage(u);
   try {
     await page.locator('#authUserInfo').click();
@@ -986,7 +989,7 @@ browserTest('设置面板：资料默认只读，点修改才可编辑', { timeo
 
 browserTest('提示条在浅色与蓝色主题下均可读', { timeout: 40000 }, async (t) => {
   if (!chromePath) return t.skip('未找到 Chrome');
-  const u = makeUser('提示丁');
+  const u = await makeUser('提示丁');
   const { context, page } = await newPage(u);
   try {
     const contrast = () => page.evaluate(() => {

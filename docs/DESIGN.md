@@ -30,8 +30,9 @@ nginx（TLS 终结、反代、UDP 透传） ──► server.js
 | --- | --- |
 | `server.js` | 创建 HTTP(S)/WS 服务，装配 db、auth、api、chat、sfu、hub；静态资源与版本号注入 |
 | `lib/config.js` | `.env` + 环境变量解析，全部默认值集中在此 |
-| `lib/db.js` | SQLite 建表/迁移/种子，以及所有 SQL 读写函数（约 60 个导出） |
-| `lib/mysql-store.js` | MySQL 权威存储 + 内存镜像；`run()` 写穿队列 |
+| `lib/db.js` | 建表/迁移/种子，以及所有 SQL 读写函数（约 60 个导出，全部 async） |
+| `lib/driver.js` | 驱动层：SQLite（同步）与 MySQL（Promise）二选一，接口在 await 语义下一致 |
+| `lib/schema-mysql.js` | MySQL 方言 DDL |
 | `lib/signaling.js` | 终端注册、休眠/离线判定、呼叫会话、房间成员与信号转发 |
 | `lib/sfu.js` | mediasoup worker/router/transport 生命周期 |
 | `lib/services/auth.js` | 注册、登录、会话、找回密码、登录防爆破 |
@@ -71,23 +72,27 @@ nginx（TLS 终结、反代、UDP 透传） ──► server.js
 | `call_records` | 通话/录音记录 | 每参与者一条，`scope=dm/meeting`，`file_path` |
 | `moments_posts` / `moments_likes` / `moments_comments` | 动态 | 可见性由好友关系推导 |
 
-### 4.2 SQLite / MySQL 切换
+### 4.2 SQLite / MySQL：二选一（P16）
 
 ```
-MYSQL_HOST 为空 ──► createDb(DATA_DIR/jinglei-chat.db)       直接读写 SQLite
-MYSQL_HOST 有值 ──► createMySqlDb()
-                      ├─ 建表/补列（MySQL 方言 DDL）
-                      ├─ MySQL 为空？→ 从 SQLite 存量库一次性 backfill
-                      ├─ 全量加载到 :memory: 镜像（SELECT 全部走内存）
-                      └─ 包装 prepare().run()：先写内存，再入队异步写穿 MySQL
+MYSQL_HOST 为空 ──► SQLite 文件库（DATA_DIR/jinglei-chat.db）  唯一数据源
+MYSQL_HOST 有值 ──► MySQL 直连                                唯一数据源
 ```
 
-**为什么是内存镜像**：`db.js` 全部是同步 API，被信令回调、WS 消息处理直接调用；改成全异步会波及二十多个文件。镜像方案用单进程内存换来了接口不变。
+**只有一套数据**。早期版本用过「MySQL 权威 + SQLite 内存镜像 + 异步写穿」，带来三个
+实际问题：直接改库不生效（必须重启进程）、镜像 id 与 MySQL 自增 id 分叉、双写失败只
+记日志导致数据不一致。P16 把镜像整个去掉。
 
-**代价与边界**：
-- 内存占用 = 数据量，适合中小规模（万级消息）；大数据量应改为真正异步或引入 ORM。
-- 写穿失败只计数并打日志，不抛给业务层；进程退出前必须 `flush()`（`server.js` 已处理 SIGINT/SIGTERM）。
-- 多实例部署不适用（各实例内存镜像会不一致）。
+**代价与实现**：
+- `lib/db.js` 的 60 个导出全部改为 `async`；业务层 121 处调用加 `await`。
+- SQLite 驱动（`better-sqlite3`）保持**同步返回**，`await` 对非 Promise 透明，所以本地
+  测试可以直接 `db.prepare(...).get(...)` 断言；MySQL 驱动（`mysql2`）返回 Promise，
+  同一份 SQL 经 `toMysqlSql` 转方言后执行。
+- 写操作在 `db.js` 内用一把全局队列串行化：多处是「先读后写」（取 seq 再插入、查验证码
+  再累加次数），并发交错会破坏 seq 单调性与未读数。
+- WS 聊天消息同样串行：`chatService.handle()` 保持同步返回 `boolean`，实际处理进队列，
+  因此 `server.js` 的 `ws.on('message')` 不需要变成 async。
+- 不再需要 `syncAutoIncrement` 之类的补偿逻辑，也没有 `flush()`。
 
 ### 4.3 种子数据
 

@@ -8,7 +8,7 @@ const { createAuthService, AuthError } = require('../lib/services/auth');
 
 function setup(t, opts = {}) {
   const db = createDb({ dataDir: ':memory:' });
-  t.after(() => closeDb(db));
+  t.after(async () => closeDb(db));
   migrate(db);
   const sent = [];
   const mailer = {
@@ -32,14 +32,14 @@ test('auth: register 验证码正确→建号；错误验证码被拒', async (t
   await auth.sendCode('a@example.com');
   const code = sent[0].code;
   await assert.rejects(
-    () => auth.register({ phone: '13800000001', email: 'a@example.com', name: '张三', password: 'pass1234', code: '000000' }),
+    async () => auth.register({ phone: '13800000001', email: 'a@example.com', name: '张三', password: 'pass1234', code: '000000' }),
     (e) => e.code === 'BAD_CODE',
   );
   const user = await auth.register({ phone: '13800000001', email: 'a@example.com', name: '张三', password: 'pass1234', code });
   assert.equal(user.phone, '13800000001');
   assert.equal(user.name, '张三');
   assert.equal(user.password_hash, undefined);
-  assert.match(getPasswordHash(db, '13800000001'), /^\$2/);
+  assert.match(await getPasswordHash(db, '13800000001'), /^\$2/);
 });
 
 test('auth: register 重复账号被拒', async (t) => {
@@ -50,7 +50,7 @@ test('auth: register 重复账号被拒', async (t) => {
   clock += 120_000; // 前进 2 分钟，绕过 60s 发送间隔
   await auth.sendCode('a@example.com');
   await assert.rejects(
-    () => auth.register({ phone: '13800000009', email: 'a@example.com', name: 'B', password: 'pass1234', code: sent[1].code }),
+    async () => auth.register({ phone: '13800000009', email: 'a@example.com', name: 'B', password: 'pass1234', code: sent[1].code }),
     (e) => e.code === 'DUP',
   );
 });
@@ -72,13 +72,13 @@ test('auth: 会话签发/解析/撤销，过期失效', async (t) => {
   const token = await auth.issueSession(42);
   assert.equal(typeof token, 'string');
   assert.ok(token.length >= 32);
-  assert.equal(auth.resolveSession(token), 42);
+  assert.equal(await auth.resolveSession(token), 42);
   clock += 24 * 3600_000 + 1;
-  assert.equal(auth.resolveSession(token), undefined);
+  assert.equal(await auth.resolveSession(token), undefined);
   const t2 = await auth.issueSession(43);
-  assert.equal(auth.resolveSession(t2), 43);
-  auth.revokeSession(t2);
-  assert.equal(auth.resolveSession(t2), undefined);
+  assert.equal(await auth.resolveSession(t2), 43);
+  await auth.revokeSession(t2);
+  assert.equal(await auth.resolveSession(t2), undefined);
 });
 
 test('auth: 演示模式 sendCode 返回 devCode 供页面显示', async (t) => {
@@ -89,7 +89,7 @@ test('auth: 演示模式 sendCode 返回 devCode 供页面显示', async (t) => 
   const r = await auth.sendCode('dev@example.com');
   assert.equal(r.ok, true);
   assert.match(r.devCode, /^\d{6}$/);
-  closeDb(db);
+  await closeDb(db);
 });
 
 test('auth: 忘记密码——未注册邮箱被拒，注册邮箱可收重置码', async (t) => {
@@ -117,8 +117,8 @@ test('auth: 重置密码——新密码生效、旧密码失效、会话全部�
   await auth.sendCode('c@example.com');
   const user = await auth.register({ phone: '13800000003', email: 'c@example.com', name: 'C', password: 'oldpass1', code: sent[0].code });
 
-  const oldToken = auth.issueSession(user.id);
-  assert.equal(auth.resolveSession(oldToken), user.id);
+  const oldToken = await auth.issueSession(user.id);
+  assert.equal(await auth.resolveSession(oldToken), user.id);
 
   clock += 120_000; // 绕过 60s 限频
   const r = await auth.requestPasswordReset('c@example.com');
@@ -127,12 +127,12 @@ test('auth: 重置密码——新密码生效、旧密码失效、会话全部�
 
   // 错误验证码被拒
   await assert.rejects(
-    () => auth.resetPassword({ email: 'c@example.com', code: '000000', password: 'newpass99' }),
+    async () => auth.resetPassword({ email: 'c@example.com', code: '000000', password: 'newpass99' }),
     (e) => e.code === 'BAD_CODE',
   );
   // 弱密码被拒
   await assert.rejects(
-    () => auth.resetPassword({ email: 'c@example.com', code: resetCode, password: '123' }),
+    async () => auth.resetPassword({ email: 'c@example.com', code: resetCode, password: '123' }),
     (e) => e.code === 'WEAK_PASSWORD',
   );
   // 正确重置
@@ -144,5 +144,5 @@ test('auth: 重置密码——新密码生效、旧密码失效、会话全部�
   assert.equal(relogin.id, user.id);
   await assert.rejects(() => auth.login({ account: 'c@example.com', password: 'oldpass1' }), (e) => e.code === 'BAD_CREDENTIALS');
   // 全部会话已吊销
-  assert.equal(auth.resolveSession(oldToken), undefined);
+  assert.equal(await auth.resolveSession(oldToken), undefined);
 });

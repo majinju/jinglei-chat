@@ -10,8 +10,8 @@ const { createApp } = require('../server');
 const { createMeeting } = require('../lib/db');
 
 /** P7：加入会议必须先有对应会议记录 */
-function ensureMeeting(roomId) {
-  try { createMeeting(app.db, { roomId, topic: `测试 ${roomId}`, hostId: 1, scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000 }); } catch { /* 复用 */ }
+async function ensureMeeting(roomId) {
+  try { await createMeeting(app.db, { roomId, topic: `测试 ${roomId}`, hostId: 1, scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000 }); } catch { /* 复用 */ }
 }
 
 function findChrome() {

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createMailer, formatCodeEmail } = require('../lib/services/mail');
 
-test('mail: formatCodeEmail 含验证码与有效期', () => {
+test('mail: formatCodeEmail 含验证码与有效期', async () => {
   const html = formatCodeEmail('123456', 5);
   assert.match(html, /123456/);
   assert.match(html, /5\s*分钟/);

@@ -45,19 +45,19 @@ before(async () => {
 after(async () => {
   if (browser) await browser.close();
   if (app) await app.close();
-  if (db) closeDb(db);
+  if (db) await closeDb(db);
 });
 
 async function registerUser(phone, email, name) {
   const r = await auth.sendCode(email);
   await auth.register({ phone, email, name, password: 'pass1234', code: r.devCode });
-  return auth.login({ account: email, password: 'pass1234' });
+  return await auth.login({ account: email, password: 'pass1234' });
 }
 
 async function makeLoggedInPage(user) {
   const ctx = await browser.newContext();
   // 直接签发会话 cookie（模拟已登录态；业务动作仍走 UI）
-  const token = auth.issueSession(user.id);
+  const token = await auth.issueSession(user.id);
   await ctx.addCookies([{ name: 'session', value: token, url: baseUrl }]);
   const page = await ctx.newPage();
   await page.goto(baseUrl);
@@ -67,7 +67,7 @@ async function makeLoggedInPage(user) {
 
 async function joinMeeting(page, room, name) {
   // P7：加入会议必须先有对应会议记录
-  try { createMeeting(db, { roomId: room, topic: `测试 ${room}`, hostId: 1, scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000 }); } catch { /* 复用 */ }
+  try { await createMeeting(db, { roomId: room, topic: `测试 ${room}`, hostId: 1, scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000 }); } catch { /* 复用 */ }
   // P6 重构后默认视图是聊天列表，先切到「会议」入口
   await page.locator('#navMeet').click();
       await page.locator('[data-mtab="join"]').click();

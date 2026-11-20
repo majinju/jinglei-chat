@@ -10,9 +10,9 @@ const { SignalingHub } = require('./lib/signaling');
 const { SfuService } = require('./lib/sfu');
 const { loadConfig } = require('./lib/config');
 const {
-  createDb, migrate, seedAdmin, seedSystemAccount, linkSystemFriendsAll,
-  getCallRecord, startMeeting, endMeeting, getSystemAccount, deleteUserSessions,
+  createDb, initDatabase, startMeeting, endMeeting, getCallRecord,
 } = require('./lib/db');
+const { createSqliteDriver } = require('./lib/driver');
 const { createMailer } = require('./lib/services/mail');
 const { createAuthService } = require('./lib/services/auth');
 const { createApiHandler, parseCookies } = require('./lib/services/api');
@@ -152,6 +152,17 @@ function buildIceServers(config) {
   return servers;
 }
 
+/** 同步创建本地 SQLite 连接（不涉及异步初始化，建表在 ready 里做） */
+function createLocalDb(config) {
+  const dataDir = config.data?.dir || './data';
+  let file = ':memory:';
+  if (dataDir !== ':memory:') {
+    fs.mkdirSync(dataDir, { recursive: true });
+    file = path.join(dataDir, config.data?.filename || 'jinglei-chat.db');
+  }
+  return createSqliteDriver({ file, codeIntervalMs: config.auth?.codeIntervalMs });
+}
+
 /** 创建可测试的 HTTP(S) + WebSocket 服务 */
 function createApp(options = {}) {
   const config = options.config ?? loadConfig();
@@ -160,19 +171,14 @@ function createApp(options = {}) {
   let server;
 
   // ---- P2 权限：组装数据层与鉴权服务 ----
-  const db = config.__db ?? createDb({ dataDir: config.data.dir, codeIntervalMs: config.auth?.codeIntervalMs });
-  migrate(db);
-  // 首次启动自动创建种子管理员（幂等；SEED_PASSWORD 来自 .env）
-  seedAdmin(db, config.auth.seed);
-  // P7：初始化系统消息账号 + 给所有存量用户补默认好友关系（幂等）
-  seedSystemAccount(db, config.auth.system);
-  linkSystemFriendsAll(db);
-  // P9：吊销系统账号历史会话——此前它可能被人登录，残留 session 仍可访问共享身份。
-  // 禁止登录 + 吊销存量会话，双保险消除"串消息/看到所有聊天"根源。
-  const sysAccount = getSystemAccount(db);
-  if (sysAccount) {
-    try { deleteUserSessions(db, sysAccount.id); } catch { /* 老库无会话时忽略 */ }
-  }
+  // P16：数据层二选一——本地 SQLite / 线上 MySQL。
+  // MySQL 的连接由启动段异步建好后注入 config.__db；未注入时这里同步建 SQLite
+  // （better-sqlite3 本身是同步的），因此 createApp 仍可保持同步返回。
+  const db = config.__db ?? createLocalDb(config);
+  // 建表与种子数据是异步的（MySQL 下必须等），统一挂在 ready 上：
+  // HTTP 请求与 WS 握手都会先等 ready，避免「表还没建好就查库」。
+  const ready = initDatabase(db, config);
+  ready.catch((err) => console.error('[数据层] 初始化失败：', err?.message || err));
   const mailer = config.__mailer ?? createMailer(config);
   const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
   config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
@@ -183,7 +189,7 @@ function createApp(options = {}) {
   const requestHandler = (req, res) => {
     let pathname;
     try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { pathname = ''; }
-    apiHandler(req, res, pathname).then((handled) => {
+    ready.then(() => apiHandler(req, res, pathname)).then((handled) => {
       if (!handled) staticHandler(req, res);
     }).catch((err) => {
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('API error: ' + err.message);
@@ -235,7 +241,7 @@ function createApp(options = {}) {
   // 避免超大帧把内存打满（ws 默认 100MB）
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
-  server.on('upgrade', (req, socket, head) => {
+  server.on('upgrade', async (req, socket, head) => {
     let pathname;
     let clientKey = '';
     try {
@@ -253,10 +259,13 @@ function createApp(options = {}) {
     // P2：生产开启鉴权时，WS 握手必须带有效 session cookie（URL 查询 ?k= 仅作终端 key，不替代鉴权）
     // P6：鉴权关闭（本地开发）时也尽力解析 cookie——登录用户照样拿到 userId 走聊天服务，
     //     未登录的匿名连接保持原信令行为（userId 为空）
+    // 数据层可能还在建表（MySQL 首次启动 / 本地首次建库），先等就绪再查会话
+    await ready;
+    if (socket.destroyed) return;
     let userId = null;
     if (config.auth.enabled) {
       const token = parseCookies(req.headers.cookie).session;
-      userId = auth.resolveSession(token);
+      userId = await auth.resolveSession(token);
       if (!userId) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
@@ -265,7 +274,7 @@ function createApp(options = {}) {
     } else {
       try {
         const token = parseCookies(req.headers.cookie).session;
-        userId = auth.resolveSession(token) || null;
+        userId = (await auth.resolveSession(token)) || null;
       } catch { userId = null; }
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
@@ -279,14 +288,14 @@ function createApp(options = {}) {
   const chatService = createChatService({ db, hub });
   // P6：用户上线补推——离线期间的好友申请与私聊未读立即送达
   hub.onUserOnline = (userId) => {
-    try { chatService.notifyOnline(userId); } catch (err) { console.error('[聊天] 上线补推失败', err); }
+    chatService.notifyOnline(userId).catch((err) => console.error('[聊天] 上线补推失败', err));
   };
   // P7：会议实际起止时间写库（首人入会 / 最后一人离会）
   hub.onRoomStart = (roomId) => {
-    try { startMeeting(db, roomId); } catch (err) { console.error('[会议] 开始写库失败', err); }
+    startMeeting(db, roomId).catch((err) => console.error('[会议] 开始写库失败', err));
   };
   hub.onRoomEnd = (roomId) => {
-    try { endMeeting(db, roomId); } catch (err) { console.error('[会议] 结束写库失败', err); }
+    endMeeting(db, roomId).catch((err) => console.error('[会议] 结束写库失败', err));
   };
 
   wss.on('connection', (ws) => {
@@ -317,10 +326,11 @@ function createApp(options = {}) {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     if (sfu) await sfu.close();
-    if (!config.__db && db.open) db.close();
+    // 只关闭自己创建的连接；注入的（MySQL）由启动段负责
+    if (!config.__db) { try { await db.close(); } catch { /* 已关闭时忽略 */ } }
   }
 
-  return { server, wss, hub, close, auth, apiHandler, chatService, db };
+  return { server, wss, hub, close, auth, apiHandler, chatService, db, ready };
 }
 
 function printAddresses(port, config) {
@@ -346,36 +356,32 @@ if (require.main === module) {
     const config = loadConfig();
     const port = config.server.port;
 
-    // P8：启用 MySQL 时，先异步建连/迁移/加载，再注入 __db 保持 createApp 同步语义
-    let mysqlDb = null;
-    if (config.mysql.enabled) {
-      const { createMySqlDb } = require('./lib/mysql-store');
-      const path = require('node:path');
-      const backfillFile = path.join(config.data.dir, 'jinglei-chat.db');
-      try {
-        mysqlDb = await createMySqlDb(config.mysql, {
-          codeIntervalMs: config.auth?.codeIntervalMs,
-          backfillFile,
-          onLog: (m) => console.log(m),
-          onWarn: (m) => console.error(m),
-        });
-        config.__db = mysqlDb;
-        console.log(`[MySQL] 已连接 ${config.mysql.host}:${config.mysql.port}/${config.mysql.database}，内存镜像就绪。`);
-      } catch (err) {
-        console.error(`[MySQL] 连接失败，回退 SQLite：${err.message}`);
-        mysqlDb = null;
-        config.__db = undefined;
+    // P16：数据层二选一。MySQL 模式先把连接建好再注入（连接是异步的）；
+    // 连不上就回退 SQLite，保证服务不会因为数据库抖动直接起不来。
+    try {
+      config.__db = await createDb({
+        dataDir: config.data.dir,
+        filename: config.data.filename,
+        codeIntervalMs: config.auth?.codeIntervalMs,
+        mysql: config.mysql.enabled ? config.mysql : null,
+      });
+      if (config.mysql.enabled) {
+        console.log(`[MySQL] 已连接 ${config.mysql.host}:${config.mysql.port}/${config.mysql.database}（直连，无 SQLite 镜像）`);
+      } else {
+        console.log(`[SQLite] 数据文件：${path.join(config.data.dir, config.data.filename || 'jinglei-chat.db')}`);
       }
+    } catch (err) {
+      console.error(`[MySQL] 连接失败，回退 SQLite：${err.message}`);
+      config.__db = undefined;
     }
 
     const app = createApp({ config, onLog: (msg) => console.log(msg) });
+    // 建表与种子完成后再开始监听，避免首个请求撞上「表不存在」
+    await app.ready;
     app.server.listen(port, '0.0.0.0', () => printAddresses(port, config));
     const shutdown = async () => {
       await app.close();
-      if (mysqlDb?.__mysql) {
-        try { await mysqlDb.__mysql.flush(); await mysqlDb.__mysql.close(); }
-        catch (err) { console.error('[MySQL] 关闭失败', err); }
-      }
+      try { if (config.__db) await config.__db.close(); } catch { /* ignore */ }
       process.exit(0);
     };
     process.on('SIGINT', shutdown);

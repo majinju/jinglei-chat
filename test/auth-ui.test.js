@@ -51,7 +51,7 @@ before(async () => {
 after(async () => {
   if (browser) await browser.close();
   if (app) await app.close();
-  if (db) closeDb(db);
+  if (db) await closeDb(db);
 });
 
 browserTest('auth-ui: 未登录拦截 → 注册 → 主界面 → 刷新 → 登出 → 登录', async () => {
