@@ -30,7 +30,7 @@
   /** P11：头像工具。只接受本站 /api/avatar/... URL，避免任意地址注入。 */
   function avatarUrl(user) {
     const url = user && typeof user === 'object' ? user.avatar_url : '';
-    return typeof url === 'string' && /^\/api\/avatar\/[A-Za-z0-9_.]+$/.test(url) ? url : '';
+    return typeof url === 'string' && /^\/api\/avatar\/[A-Za-z0-9_.]+\.(jpg|png|gif|webp)$/.test(url) ? url : '';
   }
 
   function avatarLabel(user, fallback) {
