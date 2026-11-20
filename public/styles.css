@@ -1462,15 +1462,16 @@ body {
   transition: background .18s ease, border-color .18s ease, transform .12s ease;
 }
 .call-layer .call-ctl .call-ico svg { display: block; }
-.call-layer .call-ctl .ico-b { display: none; }
+/* 两套图标互斥显示：这里必须比 .call-ico svg 权重高，否则会叠在一起 */
+.call-layer .call-ctl .call-ico .ico-b { display: none; }
 .call-layer .call-ctl:hover .call-ico { background: rgba(255,255,255,.24); }
 .call-layer .call-ctl:active .call-ico { transform: scale(.93); }
 .call-layer .call-ctl:focus-visible .call-ico { outline: 2px solid #fff; outline-offset: 2px; }
 .call-layer .call-ctl:disabled { opacity: .45; cursor: not-allowed; }
-.call-layer .call-ctl.is-off .ico-a,
-.call-layer .call-ctl.is-recording .ico-a { display: none; }
-.call-layer .call-ctl.is-off .ico-b,
-.call-layer .call-ctl.is-recording .ico-b { display: block; }
+.call-layer .call-ctl.is-off .call-ico .ico-a,
+.call-layer .call-ctl.is-recording .call-ico .ico-a { display: none; }
+.call-layer .call-ctl.is-off .call-ico .ico-b,
+.call-layer .call-ctl.is-recording .call-ico .ico-b { display: block; }
 .call-layer .call-ctl.is-off .call-ico,
 .call-layer .call-ctl.is-recording .call-ico {
   background: #e64340; border-color: rgba(255,255,255,.28);
