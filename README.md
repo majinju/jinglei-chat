@@ -27,6 +27,8 @@
 
 ## 快速开始（3 分钟）
 
+环境要求：**Node.js 20+（推荐 22）**。`mediasoup` 的传递依赖声明了 Node ≥ 22，用 20 时 `npm install` 会有 engine 告警，功能正常。
+
 ```bash
 git clone <your-repo-url> jinglei-chat
 cd jinglei-chat

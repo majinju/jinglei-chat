@@ -30,7 +30,7 @@
     "acceptance:13": "node test/acceptance/13-meeting-lifecycle.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
