@@ -2091,9 +2091,11 @@ class VoiceClient {
         ctx.fillStyle = '#e9eef3'; ctx.font = '22px sans-serif';
         const sec = Math.floor((Date.now() - (this._meetRecStartedAt || Date.now())) / 1000);
         ctx.fillText(`会议 ${this.meeting?.roomId || ''} · 录制中 ${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`, 54, 34);
-        this._meetDrawRaf = requestAnimationFrame(draw);
       };
-      draw();
+      // P9：用 setInterval 而非仅 rAF——rAF 在后台标签页/无头环境会被节流甚至暂停，
+      // 导致 canvas.captureStream 无帧、录像为空。定时器保证 ~15fps 持续出帧。
+      draw(); // 先画一帧，确保 captureStream 立即有画面
+      this._meetDrawTimer = setInterval(draw, 66);
       const canvasStream = canvas.captureStream(15);
       // 混合本地 + 所有远端音频轨，确保回放能听到多方声音
       const audioTracks = [
@@ -2108,6 +2110,7 @@ class VoiceClient {
       const recRoomId = this.meeting?.roomId || ''; // 离会后 this.meeting 可能被清空，先固定
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       rec.onstop = () => {
+        clearInterval(this._meetDrawTimer);
         cancelAnimationFrame(this._meetDrawRaf);
         this._meetRecorder = null;
         this.dom.meetRecordBtn.classList.remove('on', 'recording');
