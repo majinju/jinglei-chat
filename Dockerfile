@@ -1,7 +1,7 @@
 # 语音呼叫演示服务（信令 + 静态资源 + SFU 媒体，HTTPS 由上层 nginx 终结）
 # 多阶段构建：builder 用 glibc + 编译工具链编译 mediasoup worker，
 # runtime 只拷贝构建好的 node_modules，镜像小且不残留编译工具。
-FROM node:20-bookworm-slim AS builder
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 # mediasoup worker 需源码编译（预编译二进制对 glibc/ CPU 有兼容要求）
@@ -15,10 +15,10 @@ COPY package.json package-lock.json ./
 #   docker build --build-arg NPM_REGISTRY=https://registry.npmmirror.com -t jinglei-chat:local .
 ARG NPM_REGISTRY=
 RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
- && npm install --omit=dev --no-audit --no-fund
+ && npm install --omit=dev --no-audit --no-fund --fetch-retries=5 --fetch-timeout=120000
 
 # ---------- runtime ----------
-FROM node:20-bookworm-slim AS runtime
+FROM node:22-bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000 \
