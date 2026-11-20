@@ -49,6 +49,10 @@ npm run dev               # 开发模式：页面直接显示邮箱验证码
 
 > `npm run dev` 会设置 `DEMO_SHOW_CODE=1`，注册/找回密码的验证码直接显示在页面上，无需配置邮箱。
 > 想用接近生产的方式启动：`npm start`（启用 SFU，多人会议走服务端转发）。
+>
+> 两种模式取验证码的方式不同：
+> - `npm run dev`：验证码回传前端并显示在页面上，**不会发信，也不会写收件箱文件**。
+> - `npm start`：不显示验证码，改写入 `data/mail-outbox.log` 并打印到控制台，`tail -f data/mail-outbox.log` 即可取到。
 
 ### 桌面端
 
