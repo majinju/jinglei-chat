@@ -171,10 +171,16 @@ test('chat: 撤回自己发出的申请', async (t) => {
   assert.equal(aPend.length, 0);
 });
 
-test('chat: 未知非聊天类型不处理（交回 signaling）', async (t) => {  const { db, hub } = setup(t);
+test('chat: 未知非聊天类型不处理（交回 signaling）', async (t) => {
+  const { db, hub } = setup(t);
   const chat = createChatService({ db, hub });
   assert.equal(chat.handle(1, { type: 'room-join', roomId: 'X' }), false);
   assert.equal(chat.handle(1, { type: 'call', to: 'p2' }), false);
+  // 回归：这些都以 call- / meeting- 等前缀命名，但属于 signaling.js。
+  // 一旦被聊天层「前缀放行」吞掉，真实表现是「呼叫方毫无反应、被叫方收不到来电」。
+  for (const type of ['call-friend', 'accept', 'reject', 'hangup', 'offer', 'answer', 'ice', 'meeting-join']) {
+    assert.equal(chat.handle(1, { type }), false, `${type} 必须交回 signaling`);
+  }
 });
 
 test('chat: 私聊历史分页——每页 20 条、hasMore、beforeSeq 向前翻页', async (t) => {
