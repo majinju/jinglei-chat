@@ -150,6 +150,9 @@ const probeMeeting = (page) => page.evaluate(() => {
 
 /** 走真实入会流程：填会议号 → 点加入（内部会先做 meeting-check） */
 async function joinViaUi(page, roomId, { mobile = false } = {}) {
+  // 已在会中时 _joinMeeting 会直接 return，避免把"本来就在会"误判成"加入成功"
+  const before = await probeMeeting(page);
+  if (before.active) return { ok: false, reason: 'already-in-meeting', ...before };
   await page.evaluate((id) => {
     const input = document.getElementById('meetRoomInput');
     if (input) input.value = id;
@@ -231,6 +234,10 @@ async function joinViaUi(page, roomId, { mobile = false } = {}) {
     await a.page.screenshot({ path: `${OUT}/03-a-rejoined.png` });
 
     console.log('== 4. 库状态被误置 ended 但房间仍有人：入会校验要放行（自愈） ==');
+    // 先让 A 真正离会（B 仍在场），再把库状态人为改成 ended
+    await a.page.evaluate(() => window.__voiceClient._leaveMeeting());
+    await sleep(2000);
+    check('A 再次离会后会议仍 live（B 在场）', meetingStatus(roomId) === 'live', meetingStatus(roomId));
     mysql(`UPDATE meetings SET status='ended', ended_at=${Date.now()} WHERE room_id='${roomId}';`);
     check('已人为把会议置为 ended', meetingStatus(roomId) === 'ended', meetingStatus(roomId));
     const checkResp = await a.page.evaluate(async (id) => {
@@ -238,8 +245,10 @@ async function joinViaUi(page, roomId, { mobile = false } = {}) {
       return r.json();
     }, roomId);
     check('房间仍有人时 /api/meetings/check 判定可加入', checkResp.active === true, JSON.stringify(checkResp));
-    const selfHeal = await joinViaUi(b.page, roomId, { mobile: true });
-    check('自愈：B 重新入会成功并把会议恢复为 live', selfHeal.ok && meetingStatus(roomId) === 'live', JSON.stringify({ ok: selfHeal.ok, status: meetingStatus(roomId) }));
+    const selfHeal = await joinViaUi(a.page, roomId);
+    await sleep(1200);
+    check('自愈：A 重新入会成功并把会议恢复为 live', selfHeal.ok && meetingStatus(roomId) === 'live', JSON.stringify({ ok: selfHeal.ok, status: meetingStatus(roomId) }));
+    await a.page.screenshot({ path: `${OUT}/04-self-healed.png` });
 
     console.log('== 5. 最后一人离会才结束会议 ==');
     await b.page.evaluate(() => window.__voiceClient._leaveMeeting());

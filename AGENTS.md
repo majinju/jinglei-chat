@@ -55,6 +55,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
   - **P10（v3.3，2026-11-20）**：用户 8 项真机反馈全部修复并部署验收——①通知开关统一系统通知与页面 toast（只弹一次）②**同账号多终端同时振铃**（`callId/ringTargets/ringCount`，别处接听后其他终端 `answered-elsewhere`）③手机通话全屏 `100dvh`④桌面设置页不遮左侧 rail⑤录像上传去掉 `keepalive` + 服务端先写文件后落库（有效文件 136KB~223KB）⑥tile 固定 16:9 + `object-fit:contain` + 成员条⑦会议 video 复用 / `replaceTrack` 开关摄像头 / 远端混音 / 帧活性自愈⑧按钮矩阵与手机-桌面交叉验收。真机 **41/41**（`test/p10-deployed.js`）；回归 P8 58/58 + 16/16、P9 36/36；本地 105 项 81 pass / 24 skip / 0 fail。提交 `31ad1c8`、`5b779e8`、`fd1e0c0`、`3e9efe7`。
   - **P11（v3.4，2026-11-20）**：用户 4 项新需求全部修复并部署验收——①真实头像上传/落库/全站刷新②手机设置二级菜单全宽（修复 PC `left:64px` 反盖）③PC 会议二级菜单默认收起、可展开/收起④通话控件微信式悬浮无背景、5 秒自动隐藏/轻触显示，PC 改右侧 390px 全高面板且聊天区收窄。真机 **30/30**（`test/p11-deployed.js`）；回归 P10 41/41、P9 36/36、P8 58/58 + 16/16；本地 105 项 81 pass / 24 skip / 0 fail。提交 `e9231b1`、`5f04e81`。
   - **P12（v3.5，2026-11-20）**：用户 3 项反馈全部修复并部署验收——①**通话页移除录音文件列表**（录音仍上传落库，只保留在设置-录音录像记录）②通话按钮改为会议同风格线性 SVG 图标，`_renderCallControls()` 由真实状态统一渲染（静音/关摄像头/录音中→红色圆底+斜杠/停止图标+反向文案），两端结构一致，手机远端画面 `cover` 真正铺满全屏③**会议「收起菜单」改为整列收起**：隐藏 `.listpanel` 且网格改 `64px minmax(0,1fr)`，舞台 1216/1280，切聊聊自动还原、离会复位。真机 **29/29**（`test/p12-deployed.js`）；回归 P11 30/30、P10 41/41、P9 36/36、P8 58/58 + 16/16；本地 105 项 81 pass / 24 skip / 0 fail。提交 `a133807`、`285b51f`、`7f76525`、`2ee24ff`。
+  - **P13（v3.6，2026-11-20）**：用户反馈「会议退出就不能再进了，其他人还都在里面」——根因是 `_leaveMeeting()` 无条件发 `meeting-end`，而 `chat.js` 收到就 `endMeeting()`，绕过了 signaling「房间空才结束」的判断，任何人离会都会把整场会议置为 `ended`。修复三层：①`meeting-end` 仅在房间无成员时才写库②`meeting-check` 与 `/api/meetings/check` 加「房间仍有人即放行」③`_onRoomJoin` 每次入会都调幂等的 `onRoomStart`，把误置 `ended` 的记录自愈回 `live`。真机 **22/22**（`test/p13-deployed.js`：A 离会后库仍 live、B 继续在会、A 可用同号重进、最后一人离会才 ended）；回归 P12 29/29、P11 30/30、P10 41/41、P9 36/36、P8 58/58 + 16/16；本地 106 项 82 pass / 24 skip / 0 fail。提交 `703efc2`。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）、`DEPLOY_MYSQL_PWD`（P9/P10 真机脚本读验证码）
 
 ## 本地启动
@@ -113,7 +114,7 @@ npm run test:real-ui            # 真实 UI 回归
 - **录像上传**：`fetch` 上传录像**不得加 `keepalive:true`**（请求体约 64KB 上限，稍大 blob 直接 `Failed to fetch`）；客户端 blob `<1024B` 不上传，服务端 `<1024B` 返回 `EMPTY_FILE`；必须**先写文件成功再落库**，避免「有记录无文件」。Node body 上限与 nginx `client_max_body_size` 均为 100MB。
 - **会议视频**：tile 必须复用 DOM/video，禁止 `innerHTML` 全量重建；Mesh 连接保存固定 `videoSender`（`replaceTrack(null)` 后 `sender.track` 为 null，不能靠 `track.kind` 反查）；SFU 用 `producer.pause()/resume()`。tile 全部 `muted`，远端音频统一走 `#meetMixAudio`。帧停滞按 `play() → requestFrame() → refreshTrack()` 分级自愈。
 - **无摄像头环境的真机测试**：部署机没有物理摄像头时，允许在真实浏览器内注入 `canvas.captureStream(15)` 作为视频源，但必须在验收记录中注明；WebRTC/信令/文件落地仍走公网真实环境，不得用纯状态断言替代。
-- **部署兜底**：本地 git push 认证失败时，用 `git bundle create --all` → `scp` → 服务器 `git fetch/reset --hard` → `Dockerfile.p8` 重建；这是运行版本同步手段，**不替代远端 Git 仓库最终补推**。
+- **部署兜底**：优先走标准流程 `git push` → 服务器 `git fetch origin main && git reset --hard origin/main` → `Dockerfile.p8` 重建 → `docker compose up -d --force-recreate webth`。只有 push 认证真的失败时，才用 `git bundle create --all` → `scp` → 服务器 `git fetch/reset --hard` 应急；认证恢复后必须回到标准流程并补推远端。**不要因为一次认证失败就长期改用 bundle**（P12 那轮的 `Failed to authenticate user` 属临时凭据失效，P13 已恢复并成功推送）。
 
 ## P11 约定（必记）
 
@@ -130,3 +131,11 @@ npm run test:real-ui            # 真实 UI 回归
 - **通话控件对比度**：圆底用深色半透明 `rgba(8,14,22,.44)` + 白色描边 + 文字阴影；不要用 `rgba(255,255,255,.16)`，亮色视频上会糊成一片。
 - **通话页信息瘦身**：录音文件不在通话页展示，只在设置-录音录像记录里查看；`_saveRecording()` 只负责上传，不要往通话层插 DOM。
 - **手机视频全屏**：竖屏下 `object-fit:contain` 会把 16:9 画面缩成一条，手机媒体查询内必须 `cover` 且 `.video-panel` 绝对定位铺满整屏，顶部状态栏加渐变压暗。
+
+## P13 约定（必记）
+
+- **会议生命周期只由「房间里是否还有人」决定**：`endMeeting()` 唯一的合法触发点是 `signaling._leaveRoom()` 在 `room.members.size === 0` 时回调 `onRoomEnd`。任何客户端消息（含 `meeting-end`）都不得直接结束会议，必须先用 `hasRoomMembers(roomId)` 判断；否则单人离会就会把整场会议置为 `ended`，其他人虽还在流上，但刷新/重连/新成员加入一律被拒。
+- **入会校验看「内存 + 数据库」两个来源**：`isRoomActive(db, roomId) || hasRoomMembers(roomId)`。只信 `meetings.status` 会把「有人在场但状态被误置」的会议判死；WS 的 `meeting-check` 与 HTTP 的 `/api/meetings/check` 必须同口径（后者通过 `createApiHandler({ isRoomLive })` 注入）。
+- **`onRoomStart` 每次入会都调用**：`startMeeting` 幂等且 `started_at = COALESCE(started_at, ?)` 保留首次值，因此可安全地在每次 `room-join` 触发，用于把误置 `ended` 的记录自愈回 `live`；不要退回「仅首人入会」的写法。
+- **`apiHandler` 必须在 `hub` 之后赋值**：它需要 `hub.rooms` 判断内存房间，`server.js` 里用 `let apiHandler` 声明、hub 创建后再 `createApiHandler(...)`，`requestHandler` 只在请求到来时引用。
+- **验收基线**：`test/p13-deployed.js` 必须覆盖「A 离会 → 库仍 live → B 仍在会 → A 同号重进 → 最后一人离会才 ended」完整链路；只断言「能加入/能离开」不算通过。

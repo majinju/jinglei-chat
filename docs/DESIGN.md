@@ -1,7 +1,7 @@
 # webth v3.0 完整设计文档
 
-> **文档状态**：P1-P5 已按计划实施并部署真机验收；P6-P8（客户端式 UI / 权限强制 / MySQL webth 权威持久化 / 十项需求 + 修复轮）已完成；P9（6 项真机反馈修复）已完成并部署真机验收通过（见第 13 节）；P10（8 项真机反馈修复）已完成并部署真机验收通过（见第 14 节）；P11（头像设置、手机设置页全宽、会议菜单收展与通话界面重做）已完成并部署真机验收通过（见第 15 节）；**P12（通话页去录音列表、通话按钮状态化图标、会议菜单整列收起）已完成并部署真机验收通过**（见第 16 节）。
-> **版本**：v3.5（P12：通话页信息瘦身、会议同风格通话控件与真实状态反馈、会议收起即让出整列宽度）
+> **文档状态**：P1-P5 已按计划实施并部署真机验收；P6-P8（客户端式 UI / 权限强制 / MySQL webth 权威持久化 / 十项需求 + 修复轮）已完成；P9（6 项真机反馈修复）已完成并部署真机验收通过（见第 13 节）；P10（8 项真机反馈修复）已完成并部署真机验收通过（见第 14 节）；P11（头像设置、手机设置页全宽、会议菜单收展与通话界面重做）已完成并部署真机验收通过（见第 15 节）；P12（通话页去录音列表、通话按钮状态化图标、会议菜单整列收起）已完成并部署真机验收通过（见第 16 节）；**P13（会议误结束修复）已完成并部署真机验收通过**（见第 17 节）。
+> **版本**：v3.6（P13：会议只由「最后一人离会」结束，房间有人时入会校验一律放行并自愈状态）
 > **历史版本**：v3.1（落实 7 项确认决策，新增一对一私聊 + 通讯录 + 好友机制、演示模式开关、Mesh 调优方向）
 > **目标**：修复公网部署缺陷 → 复盘并模块化重构 → 新增权限系统与持久化聊天（群聊 + 私聊 + 通讯录 + 好友）。
 > **交付分支**：P0 已在 `feat/v3-modular-chat-auth` 完成并合并 `main`（提交 `7b1c941`）。
@@ -553,3 +553,56 @@ CODE_INTERVAL_MS=     # 验证码限频窗口（毫秒，默认 60000）
 - **手机端真正全屏**：`object-fit:contain` 会让 16:9 远端画面在竖屏上只剩一条，实际观感仍是小窗；手机媒体查询内改为 `cover` 并把 `.video-panel` 绝对定位铺满整屏，顶部状态栏加渐变压暗，控件悬浮其上。
 - **收起状态要与导航联动**：会议进行中切到聊聊必须恢复列表列，否则会把聊天列表一起吞掉；`_switchNav()` 末尾统一调用 `_syncMeetFocus()` 收敛。
 
+
+---
+
+## 17. P13 会议误结束修复（2026-11-20，v3.6）
+
+用户反馈：**「会议退出就不能再进了，其他人还都在里面，会议怎么就结束了」**。排查确认是会议生命周期判定缺陷，并非网络或浏览器问题。
+
+### 17.1 根因
+
+服务端原本有正确的收尾机制：`signaling._leaveRoom()` 只在 `room.members.size === 0` 时触发 `onRoomEnd` → `endMeeting()`。但链路上还有一条**覆盖它的旁路**：
+
+1. 前端 `_leaveMeeting()` 在 `meeting.leave()`（发 `room-leave`）之后，**无条件**再发一条 `{ type: 'meeting-end' }`，注释写着「服务端幂等判定」；
+2. `lib/services/chat.js` 的 `meeting-end` 分支直接 `endMeeting(db, roomId)`，`endMeeting` 只做 `UPDATE ... SET status='ended' WHERE status='live'`，**完全不看房间里是否还有人**；
+3. `isRoomActive()` 只认 `status IN ('scheduled','live')`，于是 `meeting-check` 对所有人回「该会议号不存在或已结束」。
+
+结果：**任何一个人点「离开会议」，整场会议就被判结束**，其他成员虽然还连着媒体流，但一旦刷新、断线重连或新成员要加入，都会被拒绝。
+
+### 17.2 修复（三层一致性）
+
+| 层 | 文件 | 修改 |
+|---|---|---|
+| 结束条件 | `lib/services/chat.js` | `meeting-end` 分支增加 `hasRoomMembers(roomId)` 判断：内存房间仍有成员时**忽略**该消息，不写库；只有房间空无一人时才兜底调用 `endMeeting` |
+| 入会校验 | `lib/services/chat.js` `meeting-check` | 判定改为 `isRoomActive(db, roomId) || hasRoomMembers(roomId)`，房间有人即放行，可自愈被误置 `ended` 的历史记录 |
+| HTTP 校验 | `lib/services/api.js` | `/api/meetings/check` 通过新增的 `isRoomLive(roomId)` 回调读取内存房间成员数，与 WS 校验口径一致 |
+| 状态自愈 | `lib/signaling.js` `_onRoomJoin` | `onRoomStart` 从「仅首人入会」改为**每次入会都调用**（`startMeeting` 幂等，`started_at` 用 `COALESCE` 保留首次值），有人在场即把 `ended` 拉回 `live` |
+| 装配 | `server.js` | `apiHandler` 移到 `hub` 创建之后赋值，注入 `isRoomLive: (roomId) => Boolean(hub.rooms.get(roomId)?.members?.size)` |
+
+**语义边界**（明确的会议生命周期）：
+
+- 会议进行中，任何人离会 → 会议**不结束**，剩余成员继续，会议号仍可再加入；
+- 最后一人离会 → 房间回收 + `status='ended'` + `ended_at` 落库；
+- 会议确实结束后，再用该会议号加入 → 拒绝（「该会议号不存在或已结束」），这是预期行为；
+- 断线/关浏览器由 `detach()` → `_leaveRoom()` 同样按「房间是否还有成员」处理，不会误杀其他人的会议。
+
+### 17.3 真机验收
+
+`test/p13-deployed.js`（**22 pass / 0 fail**，截图 `test-artifacts/p13-deployed/01~04`）：
+
+| 场景 | 断言结果 |
+|---|---|
+| A 发起会议、B 手机加入 | 两端 `active=true`，互相可见 `peers=1/1`，库 `status=live` |
+| **A 中途离会** | A 回到 idle；库 `status` 仍为 `live`；B 仍 `active=true` 且舞台可见、会议号未清空、`peers=0`（只看到自己） |
+| A 用同一会议号重新加入 | 加入成功，库仍 `live`，两端重新互见 `1/1` |
+| 库被强行置 `ended` 但房间有人 | `/api/meetings/check` 返回 `active=true`；A 重新入会成功并把状态自愈回 `live` |
+| B 离会（A 仍在） | 库仍 `live` |
+| A 最后一人离会 | 库变 `ended`；`check` 返回 `active=false`；再加入被拒 |
+| 运行时错误 | 两端 0 错误 |
+
+回归：P12 29/29、P11 30/30、P10 41/41、P9 17/17 + 12/12 + 7/7、P8 58/58 + 16/16；本地 `npm test` 106 项 82 pass / 24 skip / 0 fail；公网 200。
+
+### 17.4 部署方式恢复
+
+此前一轮 `git push` 报 `Failed to authenticate user`，改用 `git bundle + scp + fetch` 兜底。本轮验证**远端仓库认证已恢复正常**（`be19062..3b3988f`、`3b3988f..703efc2` 均推送成功），部署已回到标准流程：`git push` → 服务器 `git fetch origin main && git reset --hard origin/main` → `Dockerfile.p8` 重建 → `docker compose up -d --force-recreate webth`。bundle 兜底仅作为认证再次异常时的应急手段，不再是常态路径。
