@@ -134,10 +134,40 @@ class MeetingSession {
         return null;
       }
     }
-    const next = !track.enabled;
-    for (const t of this.localStream.getVideoTracks()) t.enabled = next;
+    // P10：不再用 track.enabled=false 产生静止帧（手机端会冻在最后一帧）。
+    // 关摄像头改用 replaceTrack(null)，开摄像头再用 replaceTrack(track) 恢复出帧。
+    const next = !this.videoEnabled;
+    for (const t of this.localStream.getVideoTracks()) t.enabled = true;
+    for (const connection of this.connections.values()) {
+      const sender = connection.videoTransceiver?.sender
+        || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) {
+        try { await sender.replaceTrack(next ? track : null); } catch { /* 忽略瞬时失败 */ }
+      }
+    }
     this.videoEnabled = next;
     return next;
+  }
+
+  /** 帧停滞时同轨刷新发送端；接收端冻结则重启 ICE 重新拉流 */
+  async refreshTrack(track) {
+    let touched = false;
+    for (const connection of this.connections.values()) {
+      for (const sender of connection.pc.getSenders()) {
+        if (sender.track?.id !== track.id) continue;
+        try {
+          await sender.replaceTrack(track);
+          touched = true;
+        } catch { /* 忽略 */ }
+      }
+    }
+    if (!touched) {
+      for (const connection of this.connections.values()) {
+        try {
+          if (connection.pc.connectionState === 'connected') connection.pc.restartIce();
+        } catch { /* 忽略 */ }
+      }
+    }
   }
 
   /** 本地麦克风开关；无音轨/失败返回 null，成功返回切换后的 enabled 状态 */
@@ -202,7 +232,8 @@ class MeetingSession {
       const sender = connection.videoTransceiver?.sender
         || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
       if (sender) {
-        if (cameraTrack) await sender.replaceTrack(cameraTrack);
+        // 摄像头处于关闭状态时不能把旧轨塞回去，否则对方会收到静止帧
+        if (cameraTrack && this.videoEnabled) await sender.replaceTrack(cameraTrack);
         else await sender.replaceTrack(null); // 保留 transceiver，仅清空轨，避免下次共享又要重协商
       }
     }

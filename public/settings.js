@@ -229,13 +229,23 @@
     renderNotify(); setHint('已开启桌面通知', 'ok');
     pushNotify('静雷聊天', '桌面通知已开启');
   }
-  function pushNotify(title, body) {
-    if (!notifyEnabled()) return;
-    if (typeof window.Notification === 'undefined' || Notification.permission !== 'granted') return;
+  /**
+   * P10：返回是否真的弹出了系统通知，调用方据此决定是否回退到页面提示，
+   * 避免「同一条消息同时弹系统通知 + 系统提示」。
+   */
+  function pushNotify(title, body, options = {}) {
+    if (!notifyEnabled()) return false;
+    if (typeof window.Notification === 'undefined' || Notification.permission !== 'granted') return false;
     try {
-      const n = new Notification(title, { body, tag: 'webth-dm', icon: '/logo.svg' });
+      const n = new Notification(title, {
+        body,
+        tag: options.tag || 'webth-dm',
+        icon: '/logo.svg',
+      });
       n.onclick = () => { window.focus(); n.close(); };
-    } catch { /* 部分环境禁止直接构造 */ }
+      setTimeout(() => { try { n.close(); } catch { /* ignore */ } }, 6000);
+      return true;
+    } catch { return false; }
   }
   window.WebthNotify = { push: pushNotify, enabled: notifyEnabled };
 
@@ -251,6 +261,7 @@
     const q = String($('recordSearch')?.value || '').trim();
     try {
       const res = await fetch(`/api/records?q=${encodeURIComponent(q)}&page=${page}&pageSize=${RECORD_PAGE_SIZE}`);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const records = data.records || [];
       recordPage = data.page || 1;
@@ -272,7 +283,9 @@
               <b>${kindName} · ${escapeHtml(who)}</b>
               <small>${escapeHtml(time)} · 时长 ${fmtDuration(r.durationSec)}${r.hasFile ? '' : ' · 无文件'}</small>
             </span>
-            ${r.hasFile ? `<audio controls preload="none" src="/api/records/${r.id}/media"></audio>
+            ${r.hasFile ? `${isMeeting
+              ? `<video controls preload="none" src="/api/records/${r.id}/media"></video>`
+              : `<audio controls preload="none" src="/api/records/${r.id}/media"></audio>`}
               <a class="btn btn-ghost btn-xs" href="/api/records/${r.id}/download" download>下载</a>` : ''}
             <button class="btn btn-ghost btn-xs record-del" data-del="${r.id}" type="button">删除</button>
           </div>`;

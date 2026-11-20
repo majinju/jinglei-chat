@@ -479,6 +479,8 @@
 
   <div id="toast" class="toast hidden" role="status"></div>
   <audio id="remoteAudio" autoplay playsinline"></audio>
+  <!-- P10：会议远端音频统一混流播放，会议 tile 的 video 全部静音以避开移动端自动播放拦截 -->
+  <audio id="meetMixAudio" autoplay playsinline></audio>
 
   <!-- P8：个人设置二级菜单页（替代原弹窗，覆盖三栏） -->
   <div id="settingsPage" class="settings-page hidden" role="region" aria-label="个人设置">
@@ -566,8 +568,8 @@
           <h3>消息通知</h3>
           <div class="settings-row">
             <div>
-              <div class="settings-row-title">桌面通知</div>
-              <div class="settings-note">开启后，收到新私聊消息时在系统通知中提醒（需浏览器授权）。</div>
+              <div class="settings-row-title">浏览器消息通知</div>
+              <div class="settings-note">开启后，每条新消息只弹一次系统通知；关闭后不弹消息提示，未读数仍保留。</div>
             </div>
             <button id="notifyToggle" class="btn btn-ghost btn-sm" type="button">开启</button>
           </div>

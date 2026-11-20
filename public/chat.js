@@ -7,11 +7,11 @@
  * - 私聊窗口：气泡 / 图片 / 表情 / 已读上报，头部语音视频呼叫
  * - 通讯录：搜索加好友、待处理申请（徽标）、好友在线状态
  * - 会议群聊：会议舞台右侧抽屉（meetChatLog）
- * 依赖注入：{ send, getRoomId, escapeHtml, notify, onCallFriend, onViewChanged }
+ * 依赖注入：{ send, getRoomId, escapeHtml, notify, notifyMessage, onCallFriend, onViewChanged }
  * 门面：window.__voiceClient 不变；本模块挂在 client.chat。
  */
 
-function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFriend, onViewChanged }) {
+function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMessage, onCallFriend, onViewChanged }) {
   const PAGE_SIZE = 20; // P8：聊天记录分页大小
 
   const state = {
@@ -46,6 +46,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
     if (notify) return notify(msg);
     const t = el('chatToast');
     if (t) { t.textContent = msg; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 2600); }
+  }
+
+  /** 消息类提示统一入口：遵循设置里的「浏览器消息通知」开关，一条消息只弹一次 */
+  function announceMessage(title, body, text) {
+    if (typeof notifyMessage === 'function') return notifyMessage({ title, body, text });
+    if (!window.WebthNotify?.enabled?.()) return;
+    const shown = window.WebthNotify?.push?.(title, body);
+    if (!shown) say(text);
   }
 
   function friendName(peerId) {
@@ -278,12 +286,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       const conv = state.dmList.find((c) => Number(c.peerId) === id);
       if (conv) conv.unread = (conv.unread || 0) + 1;
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
-      say(`${friendName(id)}：${msg.kind === 'image' ? '[图片]' : (msg.content || '').slice(0, 24)}`);
-      // 桌面通知：会话未打开时推送（页面在后台时才真正弹出，浏览器策略决定）
-      window.WebthNotify?.push?.(
-        friendName(id),
-        msg.kind === 'image' ? '[图片]' : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60),
-      );
+      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60);
+      // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
+      announceMessage(friendName(id), body, `${friendName(id)}：${body}`);
       renderConvList();
       updateBadges();
     }
@@ -613,15 +618,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, onCallFr
       case 'friend-requested':
         // 收到好友申请（在线即时推送 / 上线补推）：拉全量 + 提示 + 桌面通知
         send({ type: 'friend-pending' });
-        say(`${msg.from?.name || '有人'} 请求添加你为好友`);
-        window.WebthNotify?.push?.('好友申请', `${msg.from?.name || '有人'} 请求添加你为好友`);
+        announceMessage('好友申请', `${msg.from?.name || '有人'} 请求添加你为好友`, `${msg.from?.name || '有人'} 请求添加你为好友`);
         return true;
       case 'friend-accepted':
         send({ type: 'friend-list' });
         send({ type: 'dm-list' });
         send({ type: 'friend-pending' });
-        say(`${msg.from?.name || '对方'} 已同意你的好友申请`);
-        window.WebthNotify?.push?.('好友申请已通过', `${msg.from?.name || '对方'} 已同意你的好友申请，现在可以聊天了`);
+        announceMessage('好友申请已通过', `${msg.from?.name || '对方'} 已同意你的好友申请，现在可以聊天了`, `${msg.from?.name || '对方'} 已同意你的好友申请`);
         return true;
       case 'friend-declined':
         send({ type: 'friend-pending' });

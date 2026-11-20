@@ -215,10 +215,31 @@ class SfuClientSession {
         return null;
       }
     }
-    const next = !track.enabled;
-    for (const t of this.localStream.getVideoTracks()) t.enabled = next;
+    // P10：用 producer.pause/resume 代替 track.enabled=false，避免手机端停在冻结帧
+    const next = !this.videoEnabled;
+    for (const t of this.localStream.getVideoTracks()) t.enabled = true;
+    const producer = this.producers.get('camera');
+    if (producer && !producer.closed) {
+      if (next) producer.resume();
+      else producer.pause();
+    }
     this.videoEnabled = next;
     return next;
+  }
+
+  /** 帧停滞时恢复 producer；接收端冻结则 resume consumer */
+  async refreshTrack(track) {
+    for (const producer of this.producers.values()) {
+      if (producer.track?.id === track.id) {
+        try { await producer.replaceTrack(track); producer.resume(); } catch { /* 忽略 */ }
+        return;
+      }
+    }
+    for (const entry of this.consumers.values()) {
+      if (entry.consumer.track?.id === track.id) {
+        try { entry.consumer.resume(); } catch { /* 忽略 */ }
+      }
+    }
   }
 
   toggleMic() {

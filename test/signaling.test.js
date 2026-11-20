@@ -146,13 +146,26 @@ test('完整呼叫流程：呼叫 → 接听 → SDP/ICE 转发 → 挂断', () 
   const [callerId, calleeId] = ids;
 
   hub.handle(caller, JSON.stringify({ type: 'call', to: calleeId }));
-  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, toUserId: null, targetAwake: true });
-  assert.deepEqual(callee.last('incoming'), { type: 'incoming', from: callerId, fromUserId: null, video: false });
+  const calling = caller.last('calling');
+  assert.equal(calling.type, 'calling');
+  assert.equal(calling.to, calleeId);
+  assert.equal(calling.toUserId, null);
+  assert.equal(calling.targetAwake, true);
+  assert.ok(calling.callId, 'calling 应携带 callId 供多终端关联');
+  const incoming = callee.last('incoming');
+  assert.equal(incoming.type, 'incoming');
+  assert.equal(incoming.from, callerId);
+  assert.equal(incoming.fromUserId, null);
+  assert.equal(incoming.video, false);
+  assert.equal(incoming.callId, calling.callId);
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
 
   hub.handle(callee, JSON.stringify({ type: 'accept', to: callerId }));
-  assert.deepEqual(caller.last('accepted'), { type: 'accepted', from: calleeId, fromUserId: null });
+  const accepted = caller.last('accepted');
+  assert.equal(accepted.type, 'accepted');
+  assert.equal(accepted.from, calleeId);
+  assert.equal(accepted.fromUserId, null);
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.IN_CALL);
 
   const offer = { type: 'session-description', sdp: 'v=0 offer' };
@@ -180,7 +193,10 @@ test('拒绝通话后双方回到空闲并可重新呼叫', () => {
 
   hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
   hub.handle(b, JSON.stringify({ type: 'reject', to: aId }));
-  assert.deepEqual(a.last('rejected'), { type: 'rejected', from: bId, reason: 'rejected' });
+  const rejected = a.last('rejected');
+  assert.equal(rejected.type, 'rejected');
+  assert.equal(rejected.from, bId);
+  assert.equal(rejected.reason, 'rejected');
   assert.equal(hub.clients.get(a).state, CLIENT_STATE.IDLE);
 
   hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
@@ -219,7 +235,12 @@ test('呼叫处于休眠状态的终端时给出提示但仍可发起', () => {
 
   hub.handle(b, JSON.stringify({ type: 'sleep' }));
   hub.handle(a, JSON.stringify({ type: 'call', to: bId }));
-  assert.deepEqual(a.last('calling'), { type: 'calling', to: bId, toUserId: null, targetAwake: false });
+  const sleepingCall = a.last('calling');
+  assert.equal(sleepingCall.type, 'calling');
+  assert.equal(sleepingCall.to, bId);
+  assert.equal(sleepingCall.toUserId, null);
+  assert.equal(sleepingCall.targetAwake, false);
+  assert.ok(sleepingCall.callId);
   assert.equal(b.last('incoming').from, aId);
 });
 
@@ -364,12 +385,15 @@ test('视频通话标志随呼叫信令转发给被叫方', () => {
   const [idA, idB] = ids;
 
   hub.handle(a, JSON.stringify({ type: 'call', to: idB, video: true }));
-  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, fromUserId: null, video: true });
+  assert.equal(b.last('incoming').type, 'incoming');
+  assert.equal(b.last('incoming').from, idA);
+  assert.equal(b.last('incoming').fromUserId, null);
+  assert.equal(b.last('incoming').video, true);
 
   // 挂断后再次发起纯语音呼叫，video 必须为 false 而不是残留 true
   hub.handle(b, JSON.stringify({ type: 'reject', to: idA }));
   hub.handle(a, JSON.stringify({ type: 'call', to: idB }));
-  assert.deepEqual(b.last('incoming'), { type: 'incoming', from: idA, fromUserId: null, video: false });
+  assert.equal(b.last('incoming').video, false);
 });
 
 test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程', () => {
@@ -386,10 +410,18 @@ test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程
 
   // 按账号呼叫 → 与 call 相同的状态机与 incoming（带 fromUserId 供前端显示姓名）
   hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
-  assert.deepEqual(caller.last('calling'), { type: 'calling', to: calleeId, toUserId: 22, targetAwake: true });
-  assert.deepEqual(callee.last('incoming'), {
-    type: 'incoming', from: caller.last('welcome').id, fromUserId: 11, video: false,
-  });
+  const friendCall = caller.last('calling');
+  assert.equal(friendCall.type, 'calling');
+  assert.equal(friendCall.to, calleeId);
+  assert.equal(friendCall.toUserId, 22);
+  assert.equal(friendCall.targetAwake, true);
+  assert.ok(friendCall.callId);
+  const friendIncoming = callee.last('incoming');
+  assert.equal(friendIncoming.type, 'incoming');
+  assert.equal(friendIncoming.from, caller.last('welcome').id);
+  assert.equal(friendIncoming.fromUserId, 11);
+  assert.equal(friendIncoming.video, false);
+  assert.equal(friendIncoming.callId, friendCall.callId);
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
   assert.equal(hub.clients.get(callee).state, CLIENT_STATE.RINGING);
 
@@ -397,6 +429,37 @@ test('call-friend：按账号呼叫好友在线终端，复用标准呼叫流程
   hub.handle(callee, JSON.stringify({ type: 'reject', to: caller.last('welcome').id }));
   hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 11 }));
   assert.equal(caller.last('error')?.message, '不能呼叫自己或空编号');
+});
+
+test('多终端振铃：同账号所有在线终端收到来电，首个接听者获得会话', () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const pc = new FakeSocket();
+  const phone = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(pc, { clientKey: 'pc', userId: 22 });
+  hub.attach(phone, { clientKey: 'phone', userId: 22 });
+  const callerId = caller.last('welcome').id;
+  const pcId = pc.last('welcome').id;
+  const phoneId = phone.last('welcome').id;
+
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  assert.ok(pc.last('incoming'), '电脑端必须收到来电');
+  assert.ok(phone.last('incoming'), '手机端也必须收到来电');
+  assert.equal(pc.last('incoming').callId, phone.last('incoming').callId);
+  assert.equal(caller.last('calling').ringCount, 2);
+
+  // 手机接听：电脑收到"已在别处接听"，主叫只与手机协商
+  hub.handle(phone, JSON.stringify({ type: 'accept', to: callerId, callId: phone.last('incoming').callId }));
+  assert.equal(pc.last('hangup')?.reason, 'answered-elsewhere');
+  assert.equal(caller.last('accepted')?.from, phoneId);
+  assert.equal(hub.clients.get(caller).peerId, phoneId);
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IN_CALL);
+
+  const sdp = { type: 'offer', sdp: 'v=0' };
+  hub.handle(caller, JSON.stringify({ type: 'offer', to: phoneId, sdp }));
+  assert.equal(phone.last('offer')?.from, callerId);
+  assert.equal(pc.last('offer'), undefined);
 });
 
 // ---------------- 多人会议房间 ----------------
