@@ -25,7 +25,20 @@ const check = (name, cond, extra = '') => {
 };
 
 function findChrome() {
-  return ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'].find((p) => fs.existsSync(p));
+  const pwRoot = 'C:\\Users\\Hi\\AppData\\Local\\ms-playwright';
+  const candidates = [process.env.CHROME_PATH];
+  if (fs.existsSync(pwRoot)) {
+    for (const dir of fs.readdirSync(pwRoot).filter((d) => d.startsWith('chromium-'))) {
+      for (const bin of ['chrome-win64/chrome.exe', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']) {
+        candidates.push(`${pwRoot}/${dir}/${bin}`);
+      }
+    }
+  }
+  candidates.push('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/google-chrome',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+  return candidates.find((p) => p && fs.existsSync(p));
 }
 function mysqlScalar(sql) {
   return execSync(
