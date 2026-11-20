@@ -30,12 +30,18 @@ function check(name, cond, extra = '') {
 }
 
 function findChrome() {
+  const pwRoot = 'C:\\Users\\Hi\\AppData\\Local\\ms-playwright';
+  const pwChromes = fs.existsSync(pwRoot)
+    ? fs.readdirSync(pwRoot).filter((d) => d.startsWith('chromium-')).map((d) => `${pwRoot}\\${d}\\chrome-win64\\chrome.exe`)
+    : [];
   return [
+    process.env.CHROME_PATH,
+    ...pwChromes,
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
     '/usr/bin/google-chrome',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].find((p) => fs.existsSync(p));
+  ].find((p) => p && fs.existsSync(p));
 }
 
 /** 从服务器 MySQL webth 读单值（stdin 传 SQL；MYSQL_PWD 环境变量避免引号转义） */

@@ -73,14 +73,23 @@ async function newLoggedPage(browser, user, viewport) {
   const A = await register('a');
   const B = await register('b');
   const a = Math.min(A.id, B.id), b = Math.max(A.id, B.id);
-  const now = Date.now();
-  mysql(`INSERT INTO friendships(user_a,user_b,status,requester,created_at,updated_at) VALUES(${a},${b},'accepted',${a},${now},${now}) ON DUPLICATE KEY UPDATE status='accepted';`);
-  check('两账号建立好友关系', true, `A=${A.id} B=${B.id}`);
+  check('测试账号就绪', true, `A=${A.id} B=${B.id}`);
 
   const browser = await chromium.launch({ executablePath: findChrome(), args: ['--ignore-certificate-errors', '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
     const pa = await newLoggedPage(browser, A);
     const pb = await newLoggedPage(browser, B);
+    // 通过产品 WS 建立好友关系（保证服务端内存镜像与 MySQL 同步，直接插 MySQL 不会被运行中进程感知）
+    await pa.page.evaluate((peerId) => window.__voiceClient.send({ type: 'friend-request', toUserId: peerId }), B.id);
+    await sleep(800);
+    await pb.page.evaluate((peerId) => window.__voiceClient.send({ type: 'friend-accept', fromUserId: peerId }), A.id);
+    await sleep(800);
+    const friendOk = await pa.page.evaluate((peerId) => {
+      const fs = window.__voiceClient.chat?.getState?.()?.friends || [];
+      return fs.some((f) => Number(f.id) === peerId);
+    }, B.id);
+    check('两账号通过产品流程成为好友', friendOk, `A好友列表含B=${friendOk}`);
+
     const errorsA = [], errorsB = [], logsA = [], logsB = [];
     pa.page.on('pageerror', (e) => errorsA.push(String(e)));
     pb.page.on('pageerror', (e) => errorsB.push(String(e)));

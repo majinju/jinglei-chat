@@ -51,6 +51,7 @@ WebRTC 实时通信演示：1:1 语音/视频/录音 + 多人会议（Mesh/SFU�
   - **P8 修复轮（2026-11-20，提交 700274d）**：用户真机反馈 10 项已修——①聊天/会议聊天工具栏独立一行、发送按钮叠输入框右下角（`.chat-form-v2` 样式曾缺失，本轮补齐）②资料页底部按钮防溢出 ③通讯录搜索框并入标题行 ④我的会议分页（`/api/meetings?page&pageSize` + `countMeetings`）⑤**过期预定会议展示为已结束**（`listMeetings` 输出有效状态，与 `isRoomActive` 的「结束 1h 后失效」一致——G4UVZL 案例根因：列表显示预定中但加入报不存在）⑥会议聊天按钮 toggle（原先恒 `_toggleChat(true)`）⑦**离会自动停录并上传**（`_leaveMeeting` 停 `_meetRecorder`；录制开始即固定 roomId）⑧会议舞台/人数/room 文字强制亮色（浅色主题不再看不清）⑨**聊聊带图发布改服务端上传**：`POST /api/moments/upload` 二进制→`/api/moments/img/<file>`；原 data URL 方案撞 64KB JSON body 上限 + `createMomentPost` 只收 `data:` 前缀两处 bug ⑩移动端点头像先出设置二级菜单页（`#settingsMenu` 覆盖层，窄屏 JS 判定）。
   - 修复轮验收：本地全量 **104/104**、P8 本地 **60/60**、修复专项本地 **10/10 + 视觉 9/9**（`test:p8fix:local`）、公网 **58/58 + 修复专项 16/16**（`npm run test:p8fix`）；带图动态 URL 与图片文件均经服务器 MySQL/磁盘确认。
   - 历史：P7 真机 **77/77**（脚本 `test/p7-deployed.js` 面向 P7 界面，P8 起 UI 变更后部分选择器失效，仅作历史记录）。
+  - **P9（v3.2，2026-11-20）**：用户 6 项真机反馈全部修复并部署验收——①一级菜单常驻（聊聊/设置页底留 rail 高度 + 切页关设置）②呼叫状态自愈（超时真挂断+发起前 reset-call+来电弹窗 z-index 200）③**被叫等 offer 无 pc 时健康检查不得误杀**（真机 getUserMedia 慢必现，P8 引入的 bug）④通话记录未接通也写（时间/时长）⑤系统账号禁登录（`isSystemAccount`+吊销存量会话，消除多人共享身份串消息）⑥会议录像真实画面（setInterval 15fps 出帧+flush+总是落库）+工具条显隐+共享主画面布局。真机 **36/36**（`test/p9-deployed.js` 17 + `p9-call-deployed.js` 12 + `p9-record-deployed.js` 7）；本地 104/104；P8 回归 58/58。提交 `dd47e2e`~`2828e8d`。
 - 环境变量：`CHROME_PATH`（Chrome 路径）、`DEPLOY_URL`（测试目标地址）
 
 ## 本地启动
