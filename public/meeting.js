@@ -89,6 +89,14 @@ class MeetingSession {
     this.mode = mode;
   }
 
+  /** 固定取连接的视频 sender：replaceTrack(null) 后 sender.track 会变成 null，不能靠 track.kind 反查 */
+  _videoSender(connection) {
+    return connection.videoSender
+      || connection.videoTransceiver?.sender
+      || connection.pc.getSenders().find((s) => s.track?.kind === 'video')
+      || null;
+  }
+
   /**
    * 本地摄像头开关。
    * P7：默认入会不带视频轨，首次点击「开启摄像头」时按需采集视频，
@@ -107,9 +115,9 @@ class MeetingSession {
         this.localStream.addTrack(track);
         this.videoEnabled = true;
         for (const connection of this.connections.values()) {
-          const sender = connection.videoTransceiver?.sender
-            || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
+          const sender = this._videoSender(connection);
           if (sender) {
+            connection.videoSender = sender;
             await sender.replaceTrack(track);
             // transceiver 尚未进入 SDP 时必须补一次 offer，否则对端收不到新轨
             if (connection.pc.signalingState === 'stable') {
@@ -124,7 +132,7 @@ class MeetingSession {
               }
             }
           } else {
-            connection.pc.addTrack(track, this.localStream);
+            connection.videoSender = connection.pc.addTrack(track, this.localStream);
           }
         }
         this.onChange();
@@ -139,11 +147,10 @@ class MeetingSession {
     const next = !this.videoEnabled;
     for (const t of this.localStream.getVideoTracks()) t.enabled = true;
     for (const connection of this.connections.values()) {
-      const sender = connection.videoTransceiver?.sender
-        || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
-      if (sender) {
-        try { await sender.replaceTrack(next ? track : null); } catch { /* 忽略瞬时失败 */ }
-      }
+      const sender = this._videoSender(connection);
+      if (!sender) continue;
+      connection.videoSender = sender;
+      try { await sender.replaceTrack(next ? track : null); } catch { /* 忽略瞬时失败 */ }
     }
     this.videoEnabled = next;
     return next;
@@ -152,9 +159,12 @@ class MeetingSession {
   /** 帧停滞时同轨刷新发送端；接收端冻结则重启 ICE 重新拉流 */
   async refreshTrack(track) {
     let touched = false;
-    for (const connection of this.connections.values()) {
-      for (const sender of connection.pc.getSenders()) {
-        if (sender.track?.id !== track.id) continue;
+    const isCameraTrack = Boolean(this.localStream?.getVideoTracks().some((t) => t.id === track.id));
+    // 正在共享时不要把摄像头轨塞回 sender，否则会顶掉共享画面
+    if (!(isCameraTrack && this.screenStream)) {
+      for (const connection of this.connections.values()) {
+        const sender = this._videoSender(connection);
+        if (!sender || (sender.track && sender.track.id !== track.id)) continue;
         try {
           await sender.replaceTrack(track);
           touched = true;
@@ -191,11 +201,14 @@ class MeetingSession {
       const track = stream.getVideoTracks()[0];
       this.screenStream = stream;
       for (const connection of this.connections.values()) {
-        // 优先用已有 video sender（含预建的空轨 transceiver），replaceTrack 不触发重协商
-        const sender = connection.videoTransceiver?.sender
-          || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (sender) await sender.replaceTrack(track);
-        else connection.pc.addTrack(track, stream);
+        // 优先用固定 video sender（含关摄像头后 track=null 的 sender），replaceTrack 不触发重协商
+        const sender = this._videoSender(connection);
+        if (sender) {
+          connection.videoSender = sender;
+          await sender.replaceTrack(track);
+        } else {
+          connection.videoSender = connection.pc.addTrack(track, stream);
+        }
         // P4 修复补充：预建的 transceiver 若从未进入 SDP（mid=null），replaceTrack 后
         // 媒体仍无处可发。此时由共享方主动发一次 offer 把 video m-line 谈进 SDP。
         // 对端此刻处于 stable，不会触发 glare 忽略。
@@ -229,9 +242,9 @@ class MeetingSession {
     if (!this.screenStream) return;
     const cameraTrack = this.localStream?.getVideoTracks()[0] ?? null;
     for (const connection of this.connections.values()) {
-      const sender = connection.videoTransceiver?.sender
-        || connection.pc.getSenders().find((s) => s.track?.kind === 'video');
+      const sender = this._videoSender(connection);
       if (sender) {
+        connection.videoSender = sender;
         // 摄像头处于关闭状态时不能把旧轨塞回去，否则对方会收到静止帧
         if (cameraTrack && this.videoEnabled) await sender.replaceTrack(cameraTrack);
         else await sender.replaceTrack(null); // 保留 transceiver，仅清空轨，避免下次共享又要重协商
@@ -326,6 +339,7 @@ class MeetingSession {
       settingRemoteAnswer: false,
       stream: new MediaStream(),
       queuedIce: [],
+      videoSender: null,
     };
     this.connections.set(remoteId, connection);
 
@@ -333,8 +347,11 @@ class MeetingSession {
     let hasVideoSender = false;
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) {
-        pc.addTrack(track, this.localStream);
-        if (track.kind === 'video') hasVideoSender = true;
+        const sender = pc.addTrack(track, this.localStream);
+        if (track.kind === 'video') {
+          hasVideoSender = true;
+          connection.videoSender = sender;
+        }
       }
     }
     // P4 修复：即使入会未开视频，也预建一个 video transceiver（轨为空）。
@@ -344,6 +361,7 @@ class MeetingSession {
     // answer 会被协商成 recvonly，共享方 replaceTrack 后仍发不出媒体（对端黑屏）。
     if (!hasVideoSender) {
       connection.videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
+      connection.videoSender = connection.videoTransceiver.sender;
     }
 
     pc.onnegotiationneeded = async () => {
