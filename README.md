@@ -62,8 +62,9 @@ npm run dev               # 开发模式：页面直接显示邮箱验证码
 npm run desktop
 ```
 
-- 默认加载 `http://127.0.0.1:3000`；服务未启动时会自动拉起。
-- 连接已部署的服务：`JINGLEI_CHAT_URL=https://your-host npm run desktop`，或 `JINGLEI_CHAT_NO_SPAWN=1` 禁止自动拉起。
+- **默认加载公开体验环境 `https://trimdata.cn:2006`**（与移动端默认地址一致，无需本地起服务）。
+- **服务器地址可设置**：登录页底部「服务器设置」可展开，填地址后点「切换」（有「线上体验环境 / 本机服务」快捷按钮）；地址保存在本机 `%APPDATA%/Electron/jinglei-server.json`，下次启动自动使用。连接不上时会自动弹出本地设置页，不会出现"连不上又改不了"的死锁。
+- 本地开发：在登录页切到 `http://127.0.0.1:3000`，服务未启动时会自动拉起；或用环境变量 `JINGLEI_CHAT_URL=http://127.0.0.1:3000 npm run desktop` 临时指定（优先级最高，不写入配置）。`JINGLEI_CHAT_NO_SPAWN=1` 禁止自动拉起。
 - 会议中点工具栏「悬浮窗」即可弹出置顶小窗，可拖动、可静音/关摄像头/离开。
 - 国内网络如果 `npm install` 卡在 Electron 下载：
 
@@ -111,6 +112,7 @@ npm run desktop
 ```bash
 npm test              # 标准回归：信令/配置/数据层/鉴权/邮件/聊天/集成/端到端/SFU
 npm run test:desktop  # Electron 桌面端冒烟：登录 → 入会 → 悬浮窗
+npm run test:desktop:server  # 桌面端服务器地址可设置：桥接/预设/IPC 切换/配置持久化
 npm run test:unit     # 只跑纯单元测试
 npm run test:e2e      # 浏览器端到端（本地起服务 + 真实 Chrome）
 ```

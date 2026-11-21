@@ -9,20 +9,48 @@
  *    的通话状态与视频流快照（用 dataURL 传输首帧，避免复杂的流代理）
  *  - 悬浮窗上的静音 / 关摄像头 / 离开按钮通过 IPC 回传主窗口执行
  *
- * 环境变量：
- *  - JINGLEI_CHAT_URL        指定要加载的地址（默认 http://127.0.0.1:3000）
- *  - JINGLEI_CHAT_NO_SPAWN=1 不自动拉起本地服务（连接已有部署时使用）
+ * 服务器地址（与移动端一致，可运行时设置）：
+ *  - 默认 https://trimdata.cn:2006（公开体验环境，开源代码不含私有地址）
+ *  - 用户在登录页「服务器设置」里改地址 → 写入 userData/jinglei-server.json → 重新加载
+ *  - JINGLEI_CHAT_URL 环境变量优先级最高（供测试与临时切换使用）
+ *  - JINGLEI_CHAT_NO_SPAWN=1 不自动拉起本地服务
  *
- * 使用：npm run desktop（本地服务未启动时会自动拉起）
+ * 使用：npm run desktop（默认连线上；本地开发可在登录页改成 127.0.0.1:3000）
  */
 
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, shell } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const BASE_URL = (process.env.JINGLEI_CHAT_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const DEFAULT_URL = 'https://trimdata.cn:2006';
+const CONFIG_PATH = path.join(app.getPath('userData'), 'jinglei-server.json');
 const AUTO_SPAWN = process.env.JINGLEI_CHAT_NO_SPAWN !== '1';
 const SERVER_START_TIMEOUT = 30_000;
+
+function normalizeUrl(input) {
+  return String(input || '').trim().replace(/\/+$/, '');
+}
+
+function readSavedUrl() {
+  try {
+    return normalizeUrl(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')).url);
+  } catch {
+    return '';
+  }
+}
+
+function saveServerUrl(url) {
+  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify({ url }), 'utf8');
+}
+
+/** 只有本地地址才值得自动拉起本地服务；远程地址拉起本机 server.js 没有意义 */
+function isLocalUrl(url) {
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/i.test(url);
+}
+
+let BASE_URL = normalizeUrl(process.env.JINGLEI_CHAT_URL) || readSavedUrl() || DEFAULT_URL;
 
 let mainWindow = null;
 let floatWindow = null;
@@ -33,11 +61,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 
-async function waitForServer(timeout = SERVER_START_TIMEOUT) {
+async function waitForUrl(url, timeout = SERVER_START_TIMEOUT) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(BASE_URL, { signal: AbortSignal.timeout(1500) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
       if (res.ok) return true;
     } catch { /* 继续等待 */ }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -45,10 +73,14 @@ async function waitForServer(timeout = SERVER_START_TIMEOUT) {
   return false;
 }
 
-/** 若 web 服务未启动则自动拉起（直接跑 node server.js，避开 Windows 下 spawn npm.cmd 的坑） */
+function waitForServer(timeout = SERVER_START_TIMEOUT) {
+  return waitForUrl(BASE_URL, timeout);
+}
+
+/** 若目标地址是本地且未启动则自动拉起；远程地址（默认线上）只做连通性检查 */
 async function ensureServer() {
   if (await waitForServer(1200)) return true;
-  if (!AUTO_SPAWN) return false;
+  if (!AUTO_SPAWN || !isLocalUrl(BASE_URL)) return false;
 
   console.log(`[desktop] ${BASE_URL} 未响应，正在启动本地服务…`);
   try {
@@ -114,6 +146,23 @@ function createFloatWindow(frame, state) {
   floatWindow.on('closed', () => { floatWindow = null; });
 }
 
+// ---------- 服务器地址设置（与移动端一致） ----------
+ipcMain.handle('server-get-url', () => BASE_URL);
+
+ipcMain.handle('server-set-url', async (_event, input) => {
+  const url = normalizeUrl(input);
+  if (!/^https?:\/\/\S+$/i.test(url)) throw new Error('地址必须以 http:// 或 https:// 开头');
+  // 先探活，避免用户填错地址后主窗口白屏
+  const alive = await waitForUrl(url, 4000);
+  if (!alive) throw new Error(`无法连接 ${url}，请检查地址与服务是否已启动`);
+  saveServerUrl(url);
+  BASE_URL = url;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    await mainWindow.loadURL(BASE_URL);
+  }
+  return BASE_URL;
+});
+
 // 主窗口请求打开/更新悬浮窗
 ipcMain.on('float-open', (_event, payload) => createFloatWindow(payload?.frame, payload?.state));
 ipcMain.on('float-close', () => {
@@ -155,16 +204,13 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   setupPermissions();
+  createMainWindow();
   const ok = await ensureServer();
   if (!ok) {
-    dialog.showErrorBox(
-      '无法连接本地服务',
-      `请先在项目目录执行 npm start 启动服务，或设置 JINGLEI_CHAT_URL 指向已部署地址。\n\n当前地址：${BASE_URL}`,
-    );
-    app.quit();
-    return;
+    // 不退出：加载本地设置页，用户可直接改地址重连，避免连不上就没法设置的死锁
+    console.error(`[desktop] 无法连接服务器 ${BASE_URL}，显示服务器设置页`);
+    mainWindow.loadFile(path.join(__dirname, 'server-setup.html'));
   }
-  createMainWindow();
 });
 
 app.on('window-all-closed', () => app.quit());

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>服务器设置</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; }
+    body {
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(160deg, #0d1220, #151d33); color: #e6e9f2;
+    }
+    .card {
+      width: 460px; max-width: calc(100vw - 48px); padding: 30px 32px;
+      background: #1a2030; border: 1px solid #2b3448; border-radius: 14px;
+      box-shadow: 0 12px 40px rgba(0,0,0,.4);
+    }
+    .logo { font-size: 22px; font-weight: 700; letter-spacing: .5px; }
+    .logo span { color: #5b9dff; }
+    h1 { font-size: 17px; margin: 18px 0 6px; }
+    .tip { font-size: 12px; line-height: 1.7; color: #98a2bb; margin: 0 0 20px; }
+    label { display: block; font-size: 12px; color: #aab3c9; margin-bottom: 7px; }
+    input {
+      width: 100%; padding: 11px 13px; font-size: 14px; color: #e6e9f2;
+      background: #111727; border: 1px solid #34405a; border-radius: 8px; outline: none;
+    }
+    input:focus { border-color: #5b9dff; }
+    .presets { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .presets button {
+      padding: 5px 10px; font-size: 11px; color: #aab3c9; cursor: pointer;
+      background: #232c40; border: 1px solid #34405a; border-radius: 14px;
+    }
+    .presets button:hover { color: #fff; border-color: #5b9dff; }
+    .msg { min-height: 18px; margin: 14px 0 4px; font-size: 12px; color: #ff8f8f; }
+    .actions { display: flex; gap: 10px; margin-top: 10px; }
+    button.primary {
+      flex: 1; padding: 11px; font-size: 14px; font-weight: 600; color: #fff;
+      background: #4d8ff5; border: 0; border-radius: 8px; cursor: pointer;
+    }
+    button.primary:hover { background: #3d7de5; }
+    button.primary:disabled { background: #3a4660; cursor: not-allowed; }
+    button.ghost {
+      padding: 11px 16px; font-size: 13px; color: #aab3c9;
+      background: transparent; border: 1px solid #34405a; border-radius: 8px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">静雷<span>聊天</span> · 桌面端</div>
+    <h1>连接服务器</h1>
+    <p class="tip">
+      默认连接公开体验环境。若你在本机开发或自建了服务，请在下方填写服务器地址后连接。
+      地址会保存在本机，下次启动自动使用。
+    </p>
+    <label for="url">服务器地址</label>
+    <input id="url" type="text" value="https://trimdata.cn:2006" placeholder="https://example.com:2006" autocomplete="off">
+    <div class="presets">
+      <button type="button" data-url="https://trimdata.cn:2006">线上体验环境</button>
+      <button type="button" data-url="http://127.0.0.1:3000">本机服务</button>
+    </div>
+    <div id="msg" class="msg"></div>
+    <div class="actions">
+      <button id="retry" class="ghost" type="button">重试默认</button>
+      <button id="connect" class="primary" type="button">连接</button>
+    </div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const msg = $('msg');
+    const setMsg = (text) => { msg.textContent = text || ''; };
+
+    $('url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('connect').click(); });
+    document.querySelectorAll('.presets button').forEach((btn) => {
+      btn.addEventListener('click', () => { $('url').value = btn.dataset.url; setMsg(''); });
+    });
+
+    $('retry').addEventListener('click', async () => {
+      setMsg('正在连接…');
+      try {
+        await window.serverConfig.set($('url').value.trim());
+      } catch (e) { setMsg(e.message || '连接失败'); }
+    });
+
+    $('connect').addEventListener('click', async () => {
+      const btn = $('connect');
+      btn.disabled = true;
+      setMsg('正在连接…');
+      try {
+        await window.serverConfig.set($('url').value.trim());
+      } catch (e) {
+        setMsg(e.message || '连接失败');
+        btn.disabled = false;
+      }
+    });
+
+    // 回填已保存的地址
+    if (window.serverConfig?.get) {
+      window.serverConfig.get().then((url) => {
+        if (url) $('url').value = url;
+      }).catch(() => {});
+    }
+  </script>
+</body>
+</html>

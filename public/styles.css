@@ -924,6 +924,23 @@ body {
 .auth-back a, .auth-back button { color: var(--accent); background: none; border: 0; cursor: pointer; font-size: 13px; padding: 0; }
 .auth-submit { width: 100%; padding: 12px; font-size: 15px; }
 
+/* 桌面端专属：登录页服务器设置（浏览器端不渲染该区块） */
+.auth-server { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; }
+.auth-server-toggle {
+  background: none; border: 0; cursor: pointer; color: var(--text-dim);
+  font-size: 12px; padding: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.auth-server-toggle:hover { color: var(--accent); }
+.auth-server-box { margin-top: 10px; text-align: left; }
+.auth-server-box input {
+  width: 100%; padding: 9px 10px; font-size: 12px; font-family: var(--font-mono);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  color: var(--text); outline: none;
+}
+.auth-server-box input:focus { border-color: var(--accent); }
+.auth-server-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.auth-server-tip { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-dim); }
+
 /* ============ 指引页（cert.html 复用） ============ */
 .code {
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);

@@ -21,6 +21,7 @@
     "test:integration": "node --test test/integration.test.js",
     "test:e2e": "node --test test/e2e.test.js",
     "test:desktop": "node test/desktop-smoke.js",
+    "test:desktop:server": "node test/desktop-server-config.js",
     "test:deployed": "node --test --test-concurrency=1 test/deployed.test.js",
     "test:real-ui": "node --test --test-concurrency=1 test/real-ui.test.js",
     "test:acceptance": "node test/acceptance/13-meeting-lifecycle.js",

@@ -16,6 +16,10 @@
   // 应用显示名由服务端注入（APP_NAME 环境变量），前端只读 meta，避免多处硬编码
   const APP_NAME = qs('meta[name="app-name"]')?.content || '静雷聊天';
 
+  // 桌面端由 preload 注入 serverConfig；浏览器里为 undefined，登录页不显示服务器设置
+  const serverConfig = window.serverConfig?.isDesktop ? window.serverConfig : null;
+  let currentServerUrl = '';
+
   let config = { authEnabled: false, allowSignup: true, demoShowCode: false };
   let devCode = '';
 
@@ -78,6 +82,19 @@
         <button id="authSubmit" type="submit" class="btn btn-primary auth-submit">${signup ? '注册并登录' : forgot ? '重置密码' : '登录'}</button>
         ${forgot ? '<button type="button" id="backLoginBtn" class="btn btn-ghost auth-back">返回登录</button>' : ''}
         ${!signup && !forgot ? '<button type="button" id="forgotBtn" class="btn btn-ghost auth-back">忘记密码？</button>' : ''}
+        ${serverConfig ? `
+        <div class="auth-server">
+          <button type="button" id="serverToggle" class="auth-server-toggle">服务器设置 ${currentServerUrl ? `· ${escapeHtml(currentServerUrl)}` : ''} <span id="serverArrow">▼</span></button>
+          <div id="serverBox" class="auth-server-box hidden">
+            <input id="serverUrl" type="text" value="${escapeHtml(currentServerUrl)}" placeholder="https://example.com:2006" autocomplete="off" spellcheck="false">
+            <div class="auth-server-actions">
+              <button type="button" id="serverOnline" class="btn btn-ghost btn-xs">线上体验环境</button>
+              <button type="button" id="serverLocal" class="btn btn-ghost btn-xs">本机服务</button>
+              <button type="button" id="serverApply" class="btn btn-primary btn-xs">切换</button>
+            </div>
+            <p class="auth-server-tip">默认连接公开体验环境；本机开发可选「本机服务」（需先 npm start）。切换后自动重新加载。</p>
+          </div>
+        </div>` : ''}
       </form>
     `;
     box.querySelectorAll('[data-auth-tab]').forEach((btn) => {
@@ -88,6 +105,38 @@
     if (sendBtn) sendBtn.addEventListener('click', onSendCode);
     qs('#forgotBtn')?.addEventListener('click', () => renderForm('forgot'));
     qs('#backLoginBtn')?.addEventListener('click', () => renderForm('login'));
+    if (serverConfig) bindServerSettings();
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function bindServerSettings() {
+    const toggle = qs('#serverToggle');
+    const box = qs('#serverBox');
+    const input = qs('#serverUrl');
+    toggle?.addEventListener('click', () => {
+      box.classList.toggle('hidden');
+      const arrow = qs('#serverArrow');
+      if (arrow) arrow.textContent = box.classList.contains('hidden') ? '▼' : '▲';
+    });
+    qs('#serverOnline')?.addEventListener('click', () => { input.value = 'https://trimdata.cn:2006'; });
+    qs('#serverLocal')?.addEventListener('click', () => { input.value = 'http://127.0.0.1:3000'; });
+    qs('#serverApply')?.addEventListener('click', async () => {
+      const btn = qs('#serverApply');
+      const url = input.value.trim();
+      btn.disabled = true;
+      btn.textContent = '连接中…';
+      try {
+        currentServerUrl = await serverConfig.set(url);
+        // 主进程已触发 loadURL 重新加载，这里不再处理
+      } catch (err) {
+        showError(`服务器切换失败：${err.message || err}`);
+        btn.disabled = false;
+        btn.textContent = '切换';
+      }
+    });
   }
 
   function showError(msg) {
@@ -185,6 +234,9 @@
   }
 
   async function bootstrap() {
+    if (serverConfig) {
+      try { currentServerUrl = await serverConfig.get(); } catch { /* 用空值兜底 */ }
+    }
     try {
       const cfgRes = await fetch('/api/config');
       if (cfgRes.ok) config = await cfgRes.json();

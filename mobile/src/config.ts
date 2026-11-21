@@ -1,16 +1,14 @@
 /**
- * 客户端配置 —— 服务器地址支持运行时配置，默认仅指向本机开发地址。
+ * 客户端配置 —— 服务器地址支持运行时配置，默认指向公开部署环境。
  *
- * main 开源分支约定：本文件默认值不含任何生产/私有部署信息。
- * 真实服务器地址由用户在登录页输入（或 CI 注入 global），存本地 AsyncStorage。
- * 这样更换地址无需重新打包，也避免把私有地址写进开源代码。
+ * 默认值 https://trimdata.cn:2006 是公开体验地址，无私有信息。
+ * 用户在登录页「服务器设置」里可改成本机/自建地址，存本地 AsyncStorage；
+ * 也可由 CI 注入 global.__API_BASE__ 覆盖。更换地址无需重新打包。
  */
-import { Platform } from 'react-native';
 import { storage } from './storage';
 
-/** Android 模拟器访问宿主机用 10.0.2.2；真机需在登录页填局域网/公网地址 */
-const DEFAULT_HOST =
-  Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
+/** 默认线上体验环境；本地开发在登录页「服务器设置」改成 10.0.2.2:3000 即可 */
+const DEFAULT_HOST = 'https://trimdata.cn:2006';
 
 function normalizeBase(input?: string | null): string {
   let s = (input || '').trim();

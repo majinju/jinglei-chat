@@ -150,7 +150,7 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: any) => void 
           {showServer && (
             <View style={styles.serverBox}>
               <Field value={server} onChangeText={setServer} placeholder="https://example.com:2006" t={t} keyboardType="url" />
-              <Text style={styles.serverTip}>模拟器默认 10.0.2.2:3000；真机请填服务器局域网或公网地址</Text>
+              <Text style={styles.serverTip}>默认线上体验环境；本地开发：安卓模拟器填 10.0.2.2:3000，真机填电脑局域网地址</Text>
             </View>
           )}
           <Text style={styles.hint}>首次使用请向管理员申请账号</Text>

@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld('floatBridge', {
   control: (action) => ipcMainSend(action),
 });
 
+// 服务器地址配置：桌面端专属，Web 浏览器里不存在该对象（登录页据此决定是否显示设置入口）
+contextBridge.exposeInMainWorld('serverConfig', {
+  isDesktop: true,
+  get: () => ipcRenderer.invoke('server-get-url'),
+  set: (url) => ipcRenderer.invoke('server-set-url', url),
+});
+
 function ipcMainSend(channel, payload) {
   ipcRenderer.send(channel, payload);
 }
