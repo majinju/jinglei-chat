@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "postinstall": "node scripts/patch-image-picker.js"
+    "postinstall": "node scripts/patch-image-picker.js && node scripts/patch-foojay.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^3.1.1",
