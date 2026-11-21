@@ -21,7 +21,10 @@ function normalizeBase(input?: string | null): string {
 
 export const config = {
   timeout: 15000,
-  heartbeatInterval: 25000,
+  /** 大文件上传（头像5MB / 动态图8MB / 录制100MB）单独超时 */
+  uploadTimeout: 180000,
+  /** 对齐 Web 端心跳 20s（服务端休眠阈值 90s） */
+  heartbeatInterval: 20000,
 
   /** 异步获取当前 API 根地址：本地配置 > 全局注入 > 默认值 */
   async getApiBase(): Promise<string> {

@@ -1,42 +1,57 @@
 /**
- * 静雷聊天 · React Native 客户端（阶段1骨架）
- * 验证目标：登录 → session Cookie 持久化 → ws 握手 → 收发信令
+ * 静雷聊天 · React Native 客户端
+ * 全功能对齐版：登录/注册 → 聊天/通讯录/会议/聊聊 → 设置
  */
 import React, { useEffect, useState } from 'react';
 import { StatusBar, View, ActivityIndicator, StyleSheet } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import LoginScreen from './src/screens/LoginScreen';
-import HomeScreen from './src/screens/HomeScreen';
+import MainScreen from './src/screens/MainScreen';
 import { authService } from './src/services/auth';
-import { LocalUser } from './src/storage';
 import { signaling } from './src/services/signaling';
+import { store } from './src/store';
+import { LocalUser } from './src/storage';
+import { theme } from './src/theme';
 
 function AppContent() {
   const [user, setUser] = useState<LocalUser | null>(null);
   const [restoring, setRestoring] = useState(true);
 
   useEffect(() => {
-    // 启动时尝试恢复会话：优先本地缓存，再用 /api/me 校验有效性
     (async () => {
+      await theme.load();
       const restored = await authService.restore();
       setUser(restored);
       setRestoring(false);
     })();
-    return () => signaling.disconnect();
+    return () => {
+      signaling.disconnect();
+      store.reset();
+    };
   }, []);
 
   if (restoring) {
-    return (
-      <View style={styles.loading}>
-        <ActivityIndicator size="large" color="#2563eb" />
-      </View>
-    );
+    return <View style={styles.loading}><ActivityIndicator size="large" color="#2563eb" /></View>;
   }
 
-  return user ? (
-    <HomeScreen user={user} onLogout={() => setUser(null)} />
+  const content = user ? (
+    <MainScreen
+      user={user}
+      onLogout={() => {
+        store.reset();
+        setUser(null);
+      }}
+    />
   ) : (
     <LoginScreen onLogin={(u) => setUser(u)} />
+  );
+
+  // 顶部留出系统状态栏安全区：避免标题/返回箭头被状态栏遮挡、点不到。
+  // 底部不设，让底部标签栏贴底（各页面内部处理手势条 padding）。
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#f2f4f8' }} edges={['top']}>
+      {content}
+    </SafeAreaView>
   );
 }
 
