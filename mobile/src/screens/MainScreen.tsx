@@ -1,16 +1,20 @@
 /**
- * 主框架 —— 底部 4 标签（聊天/通讯录/会议/聊聊）+ 个人中心入口。
- * 各标签维护自己的子页面栈（局部 state），通过 tabKey + refreshKey 控制。
- * 全局浮层：来电弹窗、通话中界面。
+ * 主框架 —— 底部 4 标签 + 顶部连接状态条 + 个人中心（独立设置页）。
+ * 全局浮层：来电弹窗 / 通话中界面。
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, DeviceEventEmitter } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  ChevronRight, MessageCircle, Newspaper, Users, Video, Wifi, WifiOff,
+} from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
 import { signaling } from '../services/signaling';
 import { store, useStore } from '../store';
 import { LocalUser } from '../storage';
-import { theme } from '../theme';
-import { ThemeTokens, useTheme } from '../components/ui';
+import { useTheme } from '../components/ui';
+import { Avatar, Badge } from '../components/ui';
+import { radii, spacing } from '../theme';
 import ChatTab from './chat/ChatTab';
 import ContactsTab from './contacts/ContactsTab';
 import MeetingTab from './meeting/MeetingTab';
@@ -20,11 +24,11 @@ import CallOverlay from './call/CallOverlay';
 
 type Tab = 'chat' | 'contacts' | 'meet' | 'moments';
 
-const TABS: Array<{ key: Tab; label: string; icon: string }> = [
-  { key: 'chat', label: '聊天', icon: '💬' },
-  { key: 'contacts', label: '通讯录', icon: '👥' },
-  { key: 'meet', label: '会议', icon: '📹' },
-  { key: 'moments', label: '聊聊', icon: '🌤' },
+const TABS: Array<{ key: Tab; label: string; icon: LucideIcon }> = [
+  { key: 'chat', label: '聊天', icon: MessageCircle },
+  { key: 'contacts', label: '通讯录', icon: Users },
+  { key: 'meet', label: '会议', icon: Video },
+  { key: 'moments', label: '聊聊', icon: Newspaper },
 ];
 
 export default function MainScreen({ user, onLogout }: { user: LocalUser; onLogout: () => void }) {
@@ -38,12 +42,9 @@ export default function MainScreen({ user, onLogout }: { user: LocalUser; onLogo
   const unreadChat = conversations.reduce((n, c) => n + c.unread, 0);
 
   useEffect(() => {
-    // 主框架挂载后连接信令 + 拉取核心数据
     signaling.connect().catch(() => undefined);
     store.refreshCore();
-    // 联系人资料页 → 发起聊天：切到聊天标签（ChatTab 自己监听打开会话）
     const openChatSub = DeviceEventEmitter.addListener('jinglei.open-chat', () => setTab('chat'));
-    // 联系人资料页 → 发起通话：转给通话浮层
     const callSub = DeviceEventEmitter.addListener('jinglei.start-call', (p: any) => {
       signaling.send({ type: 'call-friend', userId: p.userId, video: !!p.video });
     });
@@ -59,6 +60,22 @@ export default function MainScreen({ user, onLogout }: { user: LocalUser; onLogo
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
+      {/* 顶部状态条：连接状态 + 个人中心入口 */}
+      <View style={[styles.statusStrip, { backgroundColor: t.surface, borderBottomColor: t.border }]}>
+        <View style={[styles.connPill, { backgroundColor: connected ? `${t.success}16` : `${t.danger}16` }]}>
+          {connected ? <Wifi size={13} color={t.success} /> : <WifiOff size={13} color={t.danger} />}
+          <Text style={{ color: connected ? t.success : t.danger, fontSize: 11, fontWeight: '600' }}>
+            {connected ? '实时连接' : '连接中'}
+          </Text>
+        </View>
+        <View style={{ flex: 1 }} />
+        <TouchableOpacity style={styles.profileEntry} onPress={() => setShowSettings(true)} activeOpacity={0.7}>
+          <Avatar name={user.name} uri={user.avatarUrl} size={26} t={t} />
+          <Text style={[styles.profileName, { color: t.text }]} numberOfLines={1}>{user.name}</Text>
+          <ChevronRight size={15} color={t.textSub} />
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.content}>
         {showSettings ? (
           <SettingsScreen t={t} user={user} onBack={() => setShowSettings(false)} onLogout={onLogout} />
@@ -73,35 +90,35 @@ export default function MainScreen({ user, onLogout }: { user: LocalUser; onLogo
         )}
       </View>
 
-      {/* 底部标签栏 */}
-      {!showSettings && (
+      {!showSettings ? (
         <View style={[styles.tabbar, { backgroundColor: t.surface, borderTopColor: t.border, paddingBottom: insets.bottom }]}>
           {TABS.map((item) => {
             const active = tab === item.key;
             const badge = unreadFor(item.key);
+            const ItemIcon = item.icon;
             return (
-              <TouchableOpacity key={item.key} style={styles.tab} onPress={() => switchTab(item.key)}>
-                <View>
-                  <Text style={[styles.icon, { opacity: active ? 1 : 0.5 }]}>{item.icon}</Text>
-                  {badge > 0 && (
-                    <View style={styles.badge}><Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text></View>
-                  )}
+              <TouchableOpacity
+                key={item.key}
+                style={styles.tab}
+                onPress={() => switchTab(item.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.iconWrap, active && { backgroundColor: `${t.primary}18` }]}>
+                  <ItemIcon size={21} color={active ? t.primary : t.textSub} strokeWidth={active ? 2.3 : 1.9} />
+                  {badge > 0 ? <View style={styles.badgeWrap}><Badge count={badge} t={t} max={9} /></View> : null}
                 </View>
-                <Text style={[styles.tabLabel, { color: active ? t.primary : t.textSub, fontWeight: active ? '700' : '400' }]}>{item.label}</Text>
+                <Text style={[styles.tabLabel, { color: active ? t.primary : t.textSub, fontWeight: active ? '700' : '500' }]}>
+                  {item.label}
+                </Text>
+                <View style={[styles.indicator, active && { backgroundColor: t.primary }]} />
               </TouchableOpacity>
             );
           })}
-          <TouchableOpacity style={styles.tab} onPress={() => setShowSettings(true)}>
-            <Text style={[styles.icon, { opacity: showSettings ? 1 : 0.5 }]}>⚙️</Text>
-            <Text style={[styles.tabLabel, { color: t.textSub }]}>设置</Text>
-          </TouchableOpacity>
         </View>
-      )}
+      ) : null}
 
-      {/* 连接状态角标 */}
-      <View style={[styles.conn, { backgroundColor: connected ? '#16a34a' : '#dc2626' }]} />
-
-      {/* 全局通话浮层 */}
       <CallOverlay t={t} user={user} />
     </View>
   );
@@ -109,12 +126,15 @@ export default function MainScreen({ user, onLogout }: { user: LocalUser; onLogo
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  statusStrip: { height: 38, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth },
+  connPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radii.pill },
+  profileEntry: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 4, paddingLeft: 8 },
+  profileName: { fontSize: 13, fontWeight: '600', maxWidth: 100 },
   content: { flex: 1 },
-  tabbar: { flexDirection: 'row', height: 62, borderTopWidth: StyleSheet.hairlineWidth, paddingBottom: 4 },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  icon: { fontSize: 22 },
-  tabLabel: { fontSize: 11, marginTop: 3 },
-  badge: { position: 'absolute', top: -4, right: -10, backgroundColor: '#ef4444', borderRadius: 8, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
-  badgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  conn: { position: 'absolute', top: 4, right: 8, width: 7, height: 7, borderRadius: 4, zIndex: 50 },
+  tabbar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 4 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingVertical: 4, minHeight: 58 },
+  iconWrap: { width: 46, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  badgeWrap: { position: 'absolute', top: -5, right: -8 },
+  tabLabel: { fontSize: 11, marginTop: 2 },
+  indicator: { width: 18, height: 3, borderRadius: 2, marginTop: 3, backgroundColor: 'transparent' },
 });

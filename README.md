@@ -88,6 +88,19 @@ npm run desktop
   ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install electron
   ```
 
+### 移动端（React Native）
+
+Android 客户端已与 Web 端功能对齐：登录/注册/找回密码、私聊与会议群聊（文字/图片/文件/表情/分页/灯箱）、通讯录与好友申请、1:1 语音/视频通话、多人会议（Mesh + SFU）、白板、文件传输、会议录音、聊聊动态、个人资料、录音录像播放/下载、聊天导出与主题切换。默认连接公开体验环境 `https://trimdata.cn:2006`，可在登录页「服务器设置」里切换地址。
+
+```bash
+cd mobile
+npm install
+npm run android
+# 打 release 包：mobile/android/app/build/outputs/apk/release/app-release.apk
+```
+
+构建依赖 JDK 17（Gradle toolchain）与 JDK 21（主 JDK），Android SDK 需包含 platform-tools 与对应 API。真机首次安装需要允许 USB 调试，并在系统弹窗中授予摄像头与麦克风权限。
+
 ---
 
 ## 配置
@@ -116,7 +129,7 @@ npm run desktop
 - **切换 MySQL**：在 `.env` 里填 `MYSQL_HOST/MYSQL_PORT/MYSQL_USER/MYSQL_PASSWORD/MYSQL_DATABASE` 后重启即可。
   - 启动时自动建表、补列；
   - MySQL 为空且本地存在 SQLite 存量库时，会自动迁移一次；
-  - 运行期以 MySQL 为权威存储，进程内用 SQLite 内存库做查询镜像（保持同步代码接口），写入按顺序异步写穿 MySQL。
+  - 运行期所有读写直接走 MySQL，**不再保留 SQLite 内存镜像或写穿队列**；两者严格二选一。
 - 本地想用 MySQL 容器：`docker compose --profile mysql up -d`，并把 `MYSQL_HOST` 设为 `mysql`。
 
 > 迁移/备份：SQLite 直接拷贝 `DATA_DIR` 即可；MySQL 用 `mysqldump`。切换前建议先备份。

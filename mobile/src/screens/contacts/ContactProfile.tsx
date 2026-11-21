@@ -1,14 +1,19 @@
 /**
- * 联系人资料页 —— 备注/资料（friend-profile/remark）+ 发起聊天/语音/视频。
- * 发起聊天通过设备事件通知 MainScreen 跳到聊天页（跨 Tab 协调）。
+ * 联系人资料页 —— 资料展示 / 备注保存 / 发消息 / 语音 / 视频。
+ * OPEN_CHAT_EVENT 由 ChatTab 监听，START_CALL_EVENT 由 MainScreen 监听。
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, DeviceEventEmitter, Alert } from 'react-native';
+import {
+  View, Text, TouchableOpacity, StyleSheet, DeviceEventEmitter, ActivityIndicator, Alert, ScrollView,
+} from 'react-native';
+import {
+  Mail, MessageCircle, Phone, Smartphone, UserRound, Video,
+} from 'lucide-react-native';
 import { signaling } from '../../services/signaling';
 import { useStore, PeerUser } from '../../store';
-import { store } from '../../store';
 import { LocalUser } from '../../storage';
-import { ThemeTokens, Avatar, PageHeader, Field, PrimaryButton } from '../../components/ui';
+import { ThemeTokens, Avatar, PageHeader, Field, PrimaryButton, Card, SectionTitle } from '../../components/ui';
+import { radii } from '../../theme';
 
 export const OPEN_CHAT_EVENT = 'jinglei.open-chat';
 export const START_CALL_EVENT = 'jinglei.start-call';
@@ -20,6 +25,8 @@ export default function ContactProfile({ t, user, peer, onBack }: {
   const [remark, setRemark] = useState('');
   const [note, setNote] = useState('');
   const [detail, setDetail] = useState<PeerUser>(peer);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => { signaling.send({ type: 'friend-profile', peerId: peer.id }); }, [peer.id]);
   useEffect(() => {
@@ -28,11 +35,20 @@ export default function ContactProfile({ t, user, peer, onBack }: {
       setDetail((d) => ({ ...d, ...p }));
       setRemark(p.remark || '');
       setNote(p.note || '');
+      setLoaded(true);
     }
     if (event?.type === 'friend-remark-result') {
-      Alert.alert(event.payload?.ok ? '成功' : '失败', event.payload?.ok ? '备注已保存' : (event.payload?.error || '请稍后重试'));
+      setSaving(false);
+      Alert.alert(event.payload?.ok ? '已保存' : '保存失败',
+        event.payload?.ok ? '备注已更新' : (event.payload?.error || '请稍后重试'));
     }
   }, [event?.nonce]);
+
+  const saveRemark = () => {
+    setSaving(true);
+    signaling.send({ type: 'friend-remark', peerId: peer.id, remark: remark.trim(), note: note.trim() });
+    setTimeout(() => setSaving(false), 3000);
+  };
 
   const openChat = () => {
     DeviceEventEmitter.emit(OPEN_CHAT_EVENT, {
@@ -46,45 +62,71 @@ export default function ContactProfile({ t, user, peer, onBack }: {
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
-      <PageHeader t={t} title="联系人资料" onBack={onBack} />
-      <View style={styles.body}>
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
-          <Avatar name={detail.name} uri={detail.avatarUrl} size={64} t={t} />
+      <PageHeader t={t} title="联系人资料" icon={UserRound} onBack={onBack} />
+      <ScrollView contentContainerStyle={styles.body}>
+        <Card t={t} style={styles.profileCard}>
+          <Avatar name={detail.name} uri={detail.avatarUrl} size={76} online={(detail as any).online} t={t} />
           <Text style={[styles.name, { color: t.text }]}>{remark || detail.name}</Text>
-          <Text style={[styles.sub, { color: t.textSub }]}>手机号：{detail.phone || '未公开'}</Text>
-          <Text style={[styles.sub, { color: t.textSub }]}>邮箱：{detail.email || '未公开'}</Text>
-          <Text style={[styles.sub, { color: t.textSub }]}>UID：{detail.id}</Text>
-        </View>
+          <Text style={[styles.uid, { color: t.textSub }]}>UID {detail.id}</Text>
+          <View style={styles.infoList}>
+            <InfoRow icon={Smartphone} label="手机" value={detail.phone || '未公开'} t={t} />
+            <InfoRow icon={Mail} label="邮箱" value={detail.email || '未公开'} t={t} />
+          </View>
+          {!loaded ? <ActivityIndicator size="small" color={t.primary} style={{ marginTop: 10 }} /> : null}
+        </Card>
 
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
+        <SectionTitle title="备注" t={t} />
+        <Card t={t}>
           <Field label="备注名" value={remark} onChangeText={setRemark} placeholder="给对方设置备注" t={t} />
-          <Field label="备注说明" value={note} onChangeText={setNote} placeholder="备注信息（选填）" t={t} />
-          <PrimaryButton title="保存备注" t={t} onPress={() => signaling.send({ type: 'friend-remark', peerId: peer.id, remark, note })} />
-        </View>
+          <Field label="备注说明" value={note} onChangeText={setNote} placeholder="备注信息（选填）" t={t} multiline />
+          <PrimaryButton title="保存备注" t={t} onPress={saveRemark} loading={saving} icon={UserRound} />
+        </Card>
 
+        <SectionTitle title="快捷操作" t={t} />
         <View style={styles.actions}>
           <TouchableOpacity style={[styles.action, { backgroundColor: t.primary }]} onPress={openChat}>
-            <Text style={styles.actionText}>💬 发消息</Text>
+            <MessageCircle size={19} color="#fff" />
+            <Text style={styles.actionText}>发消息</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.action, { backgroundColor: t.surface, borderColor: t.border }]} onPress={() => DeviceEventEmitter.emit(START_CALL_EVENT, { userId: peer.id, video: false })}>
-            <Text style={[styles.actionText, { color: t.text }]}>📞 语音</Text>
+          <TouchableOpacity style={[styles.action, { backgroundColor: t.surface, borderColor: t.border }]}
+            onPress={() => DeviceEventEmitter.emit(START_CALL_EVENT, { userId: peer.id, video: false })}>
+            <Phone size={19} color={t.primary} />
+            <Text style={[styles.actionText, { color: t.text }]}>语音</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.action, { backgroundColor: t.surface, borderColor: t.border }]} onPress={() => DeviceEventEmitter.emit(START_CALL_EVENT, { userId: peer.id, video: true })}>
-            <Text style={[styles.actionText, { color: t.text }]}>📹 视频</Text>
+          <TouchableOpacity style={[styles.action, { backgroundColor: t.surface, borderColor: t.border }]}
+            onPress={() => DeviceEventEmitter.emit(START_CALL_EVENT, { userId: peer.id, video: true })}>
+            <Video size={19} color={t.primary} />
+            <Text style={[styles.actionText, { color: t.text }]}>视频</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+function InfoRow({ icon: Icon, label, value, t }: {
+  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; value: string; t: ThemeTokens;
+}) {
+  return (
+    <View style={styles.infoRow}>
+      <Icon size={16} color={t.textSub} />
+      <Text style={[styles.infoLabel, { color: t.textSub }]}>{label}</Text>
+      <Text style={[styles.infoValue, { color: t.text }]} numberOfLines={1}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  body: { padding: 14 },
-  card: { borderRadius: 12, padding: 18, marginBottom: 14, alignItems: 'center' },
-  name: { fontSize: 18, fontWeight: '700', marginTop: 10 },
-  sub: { fontSize: 13, marginTop: 4 },
-  actions: { gap: 10 },
-  action: { borderRadius: 10, paddingVertical: 14, alignItems: 'center', borderWidth: StyleSheet.hairlineWidth },
-  actionText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  body: { padding: 14, paddingBottom: 32 },
+  profileCard: { alignItems: 'center', paddingVertical: 24 },
+  name: { fontSize: 19, fontWeight: '700', marginTop: 12 },
+  uid: { fontSize: 12, marginTop: 3 },
+  infoList: { width: '100%', marginTop: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(0,0,0,0.06)', gap: 10 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  infoLabel: { fontSize: 13, width: 38 },
+  infoValue: { flex: 1, fontSize: 13, textAlign: 'right' },
+  actions: { flexDirection: 'row', gap: 10 },
+  action: { flex: 1, minHeight: 76, borderRadius: radii.lg, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  actionText: { color: '#fff', fontSize: 13, fontWeight: '600' },
 });

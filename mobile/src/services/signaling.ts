@@ -30,9 +30,25 @@ class SignalingService {
   private pending = new Map<string, PendingRequest>();
   private reqSeq = 0;
   private wasInCall = false;
+  /** welcome 下发的 ICE 服务器配置（供 WebRTC 建连使用） */
+  private iceServers: any[] = [];
+  /** 最近一次 call-friend 的视频意图（calling 消息不带该字段，需本地留存） */
+  private lastOutgoingVideo = false;
 
   get status(): ConnectionStatus {
     return this._status;
+  }
+
+  /** 返回 welcome 下发的 iceServers；未下发时返回空数组，由调用方回退默认值 */
+  getIceServers(): any[] {
+    return this.iceServers;
+  }
+
+  /** 取出并清空最近一次主动呼叫的视频意图 */
+  consumeOutgoingVideo(): boolean {
+    const video = this.lastOutgoingVideo;
+    this.lastOutgoingVideo = false;
+    return video;
   }
 
   onStatus(listener: (s: ConnectionStatus) => void): () => void {
@@ -99,8 +115,11 @@ class SignalingService {
       }
       // pong 静默处理（心跳应答）
       if (msg.type === 'pong') return;
-      // welcome：残留通话态自愈
+      // welcome：保存服务端下发的 ICE 配置 + 残留通话态自愈
       if (msg.type === 'welcome') {
+        if (Array.isArray(msg.iceServers) && msg.iceServers.length) {
+          this.iceServers = msg.iceServers;
+        }
         const st = msg.callState || 'idle';
         if (st !== 'idle' && !this.wasInCall) {
           this.send({ type: 'reset-call' });
@@ -157,6 +176,9 @@ class SignalingService {
 
   /** 发送信令；未连接时静默丢弃（与 Web 的 sendQuiet 一致） */
   send(message: unknown): boolean {
+    if (message && typeof message === 'object' && (message as any).type === 'call-friend') {
+      this.lastOutgoingVideo = (message as any).video === true;
+    }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify(message));
     return true;
