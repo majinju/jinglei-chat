@@ -52,7 +52,15 @@ def wait_device(seconds):
 
 def dump_nodes():
     adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
-    raw = adb("shell", "cat", "/sdcard/window.xml")
+    # 部分机型 dump 是异步写文件，需轮询等待生成完成，否则 cat 报 No such file。
+    for _ in range(10):
+        probe = adb("shell", "cat", "/sdcard/window.xml")
+        if probe.strip().startswith("<?xml") or "<hierarchy" in probe:
+            raw = probe
+            break
+        time.sleep(0.4)
+    else:
+        raw = probe
     nodes = []
     try:
         root = ET.fromstring(raw)
@@ -138,22 +146,24 @@ def wait_text(text, timeout=15, exact=False):
 
 
 def case_login(account, password):
-    record("应用启动到登录页", wait_text("登录", 20) and wait_text("服务器设置", 5))
-    screenshot("01-login")
-    nodes = dump_nodes()
-    edits = [n for n in nodes if n["class"].endswith("EditText")]
-    if len(edits) >= 2:
-        tap(edits[0], "账号输入框")
-        input_text(account)
-        tap(edits[1], "密码输入框")
-        input_text(password)
-        # 收起键盘，避免遮挡提交按钮
-        adb("shell", "input", "keyevent", "111")
+    # 有历史 Cookie 时会自动登录直达主界面，因此登录页/手动登录属可选路径：
+    # 只要最终进入主框架即视为通过，避免把正常的自动恢复误判为失败。
+    at_login = wait_text("服务器设置", 6)
+    if at_login:
+        screenshot("01-login")
         nodes = dump_nodes()
-    submit = find_text("登录", exact=True, nodes=nodes)
-    if not submit:
-        submit = find_text("登录", nodes=nodes)
-    record("填写账号密码并提交", tap(submit, "登录按钮"))
+        edits = [n for n in nodes if n["class"].endswith("EditText")]
+        if len(edits) >= 2:
+            tap(edits[0], "账号输入框")
+            input_text(account)
+            tap(edits[1], "密码输入框")
+            input_text(password)
+            adb("shell", "input", "keyevent", "111")
+            nodes = dump_nodes()
+        submit = find_text("登录", exact=True, nodes=nodes) or find_text("登录", nodes=nodes)
+        record("登录页手动登录", tap(submit, "登录按钮"))
+    else:
+        record("自动登录（历史会话恢复，跳过登录页）", True, "Cookie 有效，直接进入主界面")
     ok = wait_text("实时连接", 30)
     record("登录成功且 WebSocket 已连接", ok)
     record("主框架四个标签可见", all(wait_text(t, 5, exact=True) for t in ["聊天", "通讯录", "会议", "聊聊"]))
@@ -161,12 +171,14 @@ def case_login(account, password):
 
 
 def case_tabs():
-    for label, marker in [
-        ("通讯录", "暂无好友"),
-        ("会议", "发起"),
-        ("聊聊", "发布"),
+    # marker 用页面稳定的结构性文字，避免依赖「暂无好友」这类随数据变化的空态文案。
+    for label, markers in [
+        ("通讯录", ["位好友", "好友申请", "搜索好友"]),
+        ("会议", ["发起会议", "加入会议", "预定会议"]),
+        ("聊聊", ["发布", "动态"]),
     ]:
-        ok = tap_text(label, exact=True) and wait_text(marker, 12)
+        clicked = tap_text(label, exact=True)
+        ok = clicked and any(wait_text(m, 8) for m in markers)
         record(f"切换到「{label}」页面", ok)
         screenshot(f"03-tab-{label}")
     ok = tap_text("聊天", exact=True) and wait_text("聊天", 5, exact=True)
