@@ -113,8 +113,6 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
-    // NitroModules 未被 RN CLI 自动链接，音频录音库需要它的原生运行时。
-    implementation project(':react-native-nitro-modules')
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

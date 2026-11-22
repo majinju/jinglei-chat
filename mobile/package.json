@@ -8,18 +8,18 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "postinstall": "node scripts/patch-image-picker.js && node scripts/patch-foojay.js"
+    "postinstall": "node scripts/patch-image-picker.js && node scripts/patch-foojay.js && node scripts/patch-rn088-compat.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^3.1.1",
     "@react-native-community/datetimepicker": "^9.3.0",
     "@react-native/new-app-screen": "0.88.1",
     "lucide-react-native": "^1.77.0",
-    "react-native-audio-recorder-player": "^4.5.0",
-    "react-native-document-picker": "^9.3.1",
     "mediasoup-client": "^3.26.0",
     "react": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-audio-recorder-player": "3.6.14",
+    "react-native-document-picker": "^9.3.1",
     "react-native-fs": "^2.20.0",
     "react-native-image-picker": "^8.3.0",
     "react-native-safe-area-context": "^5.5.2",

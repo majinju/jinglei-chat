@@ -28,6 +28,9 @@ import MeetingChatPanel from '../../components/meeting/MeetingChatPanel';
 import WhiteboardCanvas from '../../components/meeting/WhiteboardCanvas';
 import FileTransferPanel, { TransferPeer } from '../../components/meeting/FileTransferPanel';
 
+// 3.x 录音库为实例 API（4.x 改为静态，且与当前 Nitro 版本 C++ 不兼容）。
+const audioRecorder = new AudioRecorderPlayer();
+
 interface ToastState { kind: 'info' | 'success' | 'warn' | 'error'; message: string }
 
 export default function MeetingRoom({ t, user, roomId, displayName, mode, videoEnabled, onLeave }: {
@@ -213,7 +216,7 @@ export default function MeetingRoom({ t, user, roomId, displayName, mode, videoE
       const recorder = recorderRef.current;
       if (recorder.timer) clearInterval(recorder.timer);
       if (recorder.active) {
-        void AudioRecorderPlayer.stopRecorder().catch(() => undefined);
+        void audioRecorder.stopRecorder().catch(() => undefined);
         if (recorder.path) void RNFS.unlink(recorder.path).catch(() => undefined);
       }
       recorderRef.current = { path: null, startedAt: 0, timer: null, active: false };
@@ -260,7 +263,7 @@ export default function MeetingRoom({ t, user, roomId, displayName, mode, videoE
     if (!recorder.active) return;
     setBusyAction('record');
     try {
-      const result = await AudioRecorderPlayer.stopRecorder();
+      const result = await audioRecorder.stopRecorder();
       if (recorder.timer) clearInterval(recorder.timer);
       const finalPath = String(result || recorder.path || '');
       const uri = finalPath.startsWith('file://') ? finalPath : `file://${finalPath}`;
@@ -296,7 +299,7 @@ export default function MeetingRoom({ t, user, roomId, displayName, mode, videoE
     setBusyAction('record');
     try {
       const path = `${RNFS.DocumentDirectoryPath}/meeting_${roomId}_${Date.now()}.m4a`;
-      await AudioRecorderPlayer.startRecorder(path);
+      await audioRecorder.startRecorder(path);
       const startedAt = Date.now();
       const timer = setInterval(() => {
         setRecordSeconds(Math.floor((Date.now() - startedAt) / 1000));
