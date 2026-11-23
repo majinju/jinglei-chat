@@ -48,7 +48,8 @@
         const t = db.transaction(store, mode);
         const s = t.objectStore(store);
         const req = fn(s);
-        t.oncomplete = () => resolve(req && req.result != null ? req.result : true);
+        // 保留 req.result 原值：store.get() 无记录时返回 undefined，不能当成 true。
+        t.oncomplete = () => resolve(req ? req.result : true);
         t.onerror = () => resolve(null);
         t.onabort = () => resolve(null);
       } catch { resolve(null); }
