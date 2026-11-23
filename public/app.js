@@ -490,8 +490,14 @@ class VoiceClient {
         this.serverCallState = 'calling';
         this.setStatus('calling', msg.to);
         this._startRingTimeout();
-        if (msg.targetAwake === false) {
-          this.showToast('对方当前处于后台/休眠状态，可能无法及时接听');
+        // P26：后台信使代振铃转交 WebView 时会补发一条 calling 更新目标编号，
+        // 不应重复弹后台提示。
+        if (!msg.peerChanged) {
+          if (msg.viaNotify) {
+            this.showToast('对方在后台，已推送来电提醒，请稍候', 4000);
+          } else if (msg.targetAwake === false) {
+            this.showToast('对方当前处于后台/休眠状态，可能无法及时接听');
+          }
         }
         break;
 
@@ -662,6 +668,8 @@ class VoiceClient {
     window.addEventListener('resume', () => this.notifyVisible());
     window.addEventListener('pagehide', () => this.notifyHidden());
     window.addEventListener('pageshow', () => this.notifyVisible());
+    // P26：原生 Activity.onResume 主动派发，绕开 vivo WebView visibilityState 不可靠的问题。
+    window.addEventListener('jinglei-app-resume', () => this.notifyVisible());
   }
 
   /** 进入后台：告知服务端进入休眠态（编号保留），不关闭通话连接 */
@@ -2885,6 +2893,14 @@ class VoiceClient {
    */
   _handleNotificationTap(detail) {
     const tag = String(detail?.tag || '');
+    // P26：后台来电通知点击——原生已清通知；强制重连让服务端把代振铃来电转交回来。
+    if (/^jinglei-call-/.test(tag)) {
+      setTimeout(() => {
+        try { this.ws?.close(); } catch { /* ignore */ }
+        setTimeout(() => this.connect(), 200);
+      }, 100);
+      return;
+    }
     const m = /^jinglei-dm-(\d+)$/.exec(tag);
     if (!m) return;
     const peerId = Number(m[1]);
@@ -2912,11 +2928,13 @@ class VoiceClient {
 
   // P22：通知点击回跳——尽早注册监听并暂存，避免冷启动时事件早于主程序就绪而丢失。
   window.__pendingNotificationPeer = null;
+  window.__pendingCallTap = null;
   window.addEventListener('jinglei-notification-tap', (e) => {
     const detail = e.detail || {};
     const m = /^jinglei-dm-(\d+)$/.exec(String(detail.tag || ''));
     if (m) window.__pendingNotificationPeer = { peerId: Number(m[1]), title: detail.title || '' };
-    // 主程序已就绪则直接跳转
+    if (/^jinglei-call-/.test(String(detail.tag || ''))) window.__pendingCallTap = detail;
+    // 主程序已就绪则直接跳转/重连
     if (window.__voiceClient?._handleNotificationTap) window.__voiceClient._handleNotificationTap(detail);
   });
   const auth = window.jingleiChatAuth;
@@ -2982,7 +3000,7 @@ class VoiceClient {
     const friends = client.chat?.getState?.()?.friends || [];
     const contacts = {};
     friends.forEach((f) => { if (f?.id != null) contacts[f.id] = f.remark || f.name || String(f.id); });
-    bridge.startMessenger?.(user.id, contacts);
+    bridge.startMessenger?.(user.id, contacts, client.clientKey);
   };
   if (user?.id) {
     // 好友列表拉到后再同步一次联系人名，让后台通知显示正确昵称
@@ -2998,5 +3016,10 @@ class VoiceClient {
   if (pending?.peerId) {
     window.__pendingNotificationPeer = null;
     setTimeout(() => client._handleNotificationTap({ tag: `jinglei-dm-${pending.peerId}`, title: pending.title }), 200);
+  }
+  const pendingCall = window.__pendingCallTap;
+  if (pendingCall) {
+    window.__pendingCallTap = null;
+    setTimeout(() => client._handleNotificationTap(pendingCall), 200);
   }
 })();

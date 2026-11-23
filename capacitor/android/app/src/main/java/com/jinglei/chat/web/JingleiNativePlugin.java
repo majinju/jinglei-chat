@@ -128,8 +128,9 @@ public class JingleiNativePlugin extends Plugin {
         String cookie = call.getString("cookie", "");
         int selfId = call.getInt("selfId", 0);
         String contacts = call.getString("contacts", "{}");
+        String clientKey = call.getString("clientKey", "");
         try {
-            MessengerService.start(getContext(), cookie, selfId, contacts);
+            MessengerService.start(getContext(), cookie, selfId, contacts, clientKey);
             JSObject ret = new JSObject();
             ret.put("started", true);
             call.resolve(ret);

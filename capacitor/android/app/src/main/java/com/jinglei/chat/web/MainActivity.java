@@ -20,8 +20,11 @@ public class MainActivity extends BridgeActivity {
             final String t = startIntent.getStringExtra("jinglei_title");
             final String b = startIntent.getStringExtra("jinglei_body");
             final String g = startIntent.getStringExtra("jinglei_tag");
+            final String callId = startIntent.getStringExtra("jinglei_call_id");
+            final int fromId = startIntent.getIntExtra("jinglei_from_id", 0);
+            final boolean video = startIntent.getBooleanExtra("jinglei_video", false);
             if (bridge != null && bridge.getWebView() != null) {
-                bridge.getWebView().postDelayed(() -> dispatchNotificationTap(t, b, g), 1500);
+                bridge.getWebView().postDelayed(() -> dispatchNotificationTap(t, b, g, callId, fromId, video), 1500);
             }
             // 消费 intent，避免旋转屏幕后重复跳转
             startIntent.removeExtra("jinglei_notification");
@@ -44,6 +47,13 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         MessengerService.appInForeground = true;
+        // P26：回到前台即移除后台来电提醒；来电本身由 WebView 的 incoming 弹窗接管。
+        MessengerService.clearCallNotification(this);
+        // vivo 等机型 WebView 的 visibilitychange 不可靠，额外派发事件让 Web 层主动 wake。
+        if (bridge != null && bridge.getWebView() != null) {
+            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(
+                "window.dispatchEvent(new Event('jinglei-app-resume'))", null));
+        }
     }
 
     @Override
@@ -53,12 +63,16 @@ public class MainActivity extends BridgeActivity {
         dispatchNotificationTap(
             intent.getStringExtra("jinglei_title"),
             intent.getStringExtra("jinglei_body"),
-            intent.getStringExtra("jinglei_tag")
+            intent.getStringExtra("jinglei_tag"),
+            intent.getStringExtra("jinglei_call_id"),
+            intent.getIntExtra("jinglei_from_id", 0),
+            intent.getBooleanExtra("jinglei_video", false)
         );
     }
 
-    /** 用户点系统通知时回到 WebView，并让 Web 层自行决定跳到哪个会话。 */
-    private void dispatchNotificationTap(String title, String body, String tag) {
+    /** 用户点系统通知时回到 WebView，并让 Web 层自行决定跳到会话或来电。 */
+    private void dispatchNotificationTap(String title, String body, String tag,
+                                         String callId, int fromId, boolean video) {
         if (bridge == null || bridge.getWebView() == null) return;
         WebView webView = bridge.getWebView();
         webView.post(() -> {
@@ -67,6 +81,9 @@ public class MainActivity extends BridgeActivity {
                 detail.put("title", title == null ? "" : title);
                 detail.put("body", body == null ? "" : body);
                 detail.put("tag", tag == null ? "" : tag);
+                detail.put("callId", callId == null ? "" : callId);
+                detail.put("fromId", fromId);
+                detail.put("video", video);
                 String json = detail.toString().replace("'", "\\'");
                 webView.evaluateJavascript(
                     "window.dispatchEvent(new CustomEvent('jinglei-notification-tap',{detail:" + json + "}))",

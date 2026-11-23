@@ -219,8 +219,8 @@
     return listen('LocalNotifications', 'localNotificationActionPerformed', (res) => cb && cb(res));
   }
 
-  /** P19：启动后台信使——WebView 冻结时由原生长连接接收消息并弹系统通知。 */
-  async function startMessenger(selfId, contacts) {
+  /** P19：启动后台信使；P26：传终端 key，后台可代收来电并在回前台时转交 WebView。 */
+  async function startMessenger(selfId, contacts, clientKey) {
     if (!isNative) return false;
     try {
       let token = null;
@@ -230,6 +230,7 @@
         cookie: 'session=' + token,
         selfId: Number(selfId) || 0,
         contacts: JSON.stringify(contacts || {}),
+        clientKey: String(clientKey || ''),
       });
       return true;
     } catch { return false; }
