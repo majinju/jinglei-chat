@@ -252,3 +252,20 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 
 ### P21：全功能真机深度验收
 `test/p21-full-regression.js`（CDP 驱动 Capacitor WebView）覆盖 Web 全部核心模块，真机 **24/24 通过**：登录与 WS 在线、四大标签导航（底部 rail `.active` 判定）、会话列表与搜索、私聊发送、IndexedDB 本地缓存、通讯录搜索与呼叫入口、发起会议、聊聊动态发布与点赞、设置四分栏、原生能力区、系统通知、头像。截图存 `test/test-artifacts/p21-full/`。踩坑：移动端底部导航用 `.active` 判定比文案更稳；会话列表项 class 是 `.conv-row`；从聊聊切回聊天可能停在会话详情（点 `#chatBackBtn` 返回列表）；`dumpsys notification` 需 `--noredact`。
+
+### P22：真机反馈四项修复（状态栏 / 通知跳转 / 通话路由）
+
+真机反馈 4 项问题，逐一定位并修复：
+
+**① 聊天页顶部与状态栏重合**：Android 16 强制 edge-to-edge，WebView 绘制到状态栏下方，实测 `env(safe-area-inset-top)=39px` 但 `.app` 从 y=0 开始。修复：移动端 `.app` 加 `padding-top: env(safe-area-inset-top)`，设置页/登录页/聊聊页同步处理。真机验证聊天头部 top 从 0→39，标题与返回键完全可见。
+
+**② 点系统通知不进对应会话**：两条断链——(a) 通知 tag 固定 `jinglei-chat-dm` 不含 peerId；(b) 原生 `MainActivity` 派发 `jinglei-notification-tap` 事件，但 Web 层无监听。修复：`chat.js→app.js→settings.js` 全链路把 peerId 编进 tag（`jinglei-dm-<peerId>`）；Web 层在 bootstrap 最早处注册监听并暂存冷启动意图；`MainActivity` 补 `onCreate` 冷启动派发（`postDelayed 1500ms`）。真机验证点击后 `currentDm=196`、直接打开对应会话。
+
+**③④ 打视频误报"对方不在线"、接通后一直"连接中"**：根因是**原生后台信使的第二条 WS 污染了呼叫路由**。`MessengerService` 的 WS（无 `?k=`）带 userId 认证，服务端 `findAllClientsByUserId` 把它当作合法在线终端，可能被选为来电 primary；但它只解析 `dm-message`、忽略所有通话信令，导致来电被吞、对方误判离线；它重连断开时还会触发 `detach → hangup(peer-left)` 误挂主叫。
+修复：
+- `MessengerService` WS URL 加 `?notify=1`；`server.js` 解析该参数 → `ws.notifyOnly` → `hub.attach({notifyOnly})`。
+- `findAllClientsByUserId(userId, includeNotify=false)` 默认排除 notifyOnly；消息推送（chat.js 两处）显式传 `true` 保证后台通知仍送达。
+- `detach` 增强：振铃中某终端断开只从 `ringTargets` 剔除，全部不可达才发 `peer-left`；notifyOnly 终端断开不误挂主叫。
+- 关于 TURN：生产早已部署 coturn 并通过 WS `welcome.iceServers` 下发 `turn:trimdata.cn:40016`（含凭据），跨网打洞有兜底；"一直连接中"确系信令路由错乱而非缺 TURN。
+
+**测试资产**：`test/CHECKLIST.md`（全系统测试清单）；`test/p22-call-e2e.js`（CDP 驱动真机 + 模拟 B 双连接的通话端到端验收，7/7）；`test/signaling.test.js` 新增 2 个 P22 用例（notifyOnly 不参与呼叫路由、振铃单终端断开不误挂）；截图 `test/test-artifacts/p22-*.png`。
