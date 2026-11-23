@@ -24,6 +24,12 @@
 
         </activity>
 
+        <!-- P19：后台信使服务——WebView 冻结时维持 WS 长连接并弹系统通知 -->
+        <service
+            android:name=".MessengerService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -45,6 +51,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 13+ 系统通知；低版本系统安装时自动授予 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- P19：后台信使前台服务保活 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 1:1 音视频通话与会议：前置/后置摄像头为可选能力，不强制 -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />

@@ -219,6 +219,30 @@
     return listen('LocalNotifications', 'localNotificationActionPerformed', (res) => cb && cb(res));
   }
 
+  /** P19：启动后台信使——WebView 冻结时由原生长连接接收消息并弹系统通知。 */
+  async function startMessenger(selfId, contacts) {
+    if (!isNative) return false;
+    try {
+      let token = null;
+      try { token = localStorage.getItem('jinglei-session-token'); } catch { /* ignore */ }
+      if (!token) return false;
+      await call('JingleiNative', 'startMessenger', {
+        cookie: 'session=' + token,
+        selfId: Number(selfId) || 0,
+        contacts: JSON.stringify(contacts || {}),
+      });
+      return true;
+    } catch { return false; }
+  }
+  function stopMessenger() {
+    if (!isNative) return Promise.resolve(false);
+    return call('JingleiNative', 'stopMessenger', {}).then(() => true).catch(() => false);
+  }
+  function setAppForeground(foreground) {
+    if (!isNative) return;
+    call('JingleiNative', 'setAppForeground', { foreground: Boolean(foreground) }).catch(() => {});
+  }
+
   window.JingleiNativeBridge = {
     get isNative() { return detectNative(); },
     get platform() { return detectNative() ? (currentCap()?.getPlatform?.() || 'android') : 'web'; },
@@ -242,5 +266,8 @@
     bringToFront,
     onAppStateChange,
     onNotificationTap,
+    startMessenger,
+    stopMessenger,
+    setAppForeground,
   };
 })();

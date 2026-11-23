@@ -651,7 +651,10 @@ class VoiceClient {
 
   _bindLifecycle() {
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.notifyHidden();
+      const visible = document.visibilityState === 'visible';
+      // P19：同步前后台给原生信使——后台由原生长连接弹通知，前台交给 WebView，避免重复。
+      window.JingleiNativeBridge?.setAppForeground?.(visible);
+      if (!visible) this.notifyHidden();
       else this.notifyVisible();
     });
     // Chrome 冻结/解冻页面时触发
@@ -2942,6 +2945,23 @@ class VoiceClient {
   }
   // P8：聊聊（朋友圈式动态）
   client.moments = window.createMoments?.({ myUserId: user?.id, myName: user?.name });
+
+  // P19：Capacitor 原生壳启动后台信使。WebView 退到后台被冻结后，
+  // 由原生长连接继续接收私聊消息并弹系统通知；好友名映射用于通知标题。
+  const startNativeMessenger = () => {
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative || !user?.id) return;
+    const friends = client.chat?.getState?.()?.friends || [];
+    const contacts = {};
+    friends.forEach((f) => { if (f?.id != null) contacts[f.id] = f.remark || f.name || String(f.id); });
+    bridge.startMessenger?.(user.id, contacts);
+  };
+  if (user?.id) {
+    // 好友列表拉到后再同步一次联系人名，让后台通知显示正确昵称
+    window.addEventListener('jinglei-chat:friends', startNativeMessenger);
+    setTimeout(startNativeMessenger, 1500);
+  }
+
   // 供自动化测试读取内部状态
   window.__voiceClient = client;
 })();

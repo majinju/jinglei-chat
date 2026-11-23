@@ -122,6 +122,35 @@ public class JingleiNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** P19：启动后台信使服务（WebView 冻结时仍能收消息弹通知）。 */
+    @PluginMethod
+    public void startMessenger(PluginCall call) {
+        String cookie = call.getString("cookie", "");
+        int selfId = call.getInt("selfId", 0);
+        String contacts = call.getString("contacts", "{}");
+        try {
+            MessengerService.start(getContext(), cookie, selfId, contacts);
+            JSObject ret = new JSObject();
+            ret.put("started", true);
+            call.resolve(ret);
+        } catch (Exception ex) {
+            call.reject("启动后台信使失败", ex);
+        }
+    }
+
+    @PluginMethod
+    public void stopMessenger(PluginCall call) {
+        try { MessengerService.stop(getContext()); call.resolve(); }
+        catch (Exception ex) { call.reject("停止后台信使失败", ex); }
+    }
+
+    /** 同步 App 前后台：前台时原生不弹通知，避免与 WebView 重复。 */
+    @PluginMethod
+    public void setAppForeground(PluginCall call) {
+        MessengerService.appInForeground = call.getBoolean("foreground", true);
+        call.resolve();
+    }
+
     /** 清理本地缓存目录（聊天记录与文件由 Web 层 IndexedDB 自行清理）。 */
     @PluginMethod
     public void clearCache(PluginCall call) {

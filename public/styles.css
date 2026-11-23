@@ -1414,8 +1414,9 @@ body {
 
 
 
-@media (max-width: 720px) {
-  /* P11：必须在此处覆盖后面基础上规则的 left:64px，否则手机设置页左侧露出上一页 */
+@media (max-width: 920px) {
+  /* P11/P18：必须在此处覆盖基础规则的 left:64px，否则设置页左侧露出上一页。
+     Capacitor 高 dpr 设备视口可能是 720~920px（实测 763px），故断点与主框架移动端一起用 920。 */
   .settings-page { left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); }
   .settings-menu { left: 0; right: 0; }
   /* 移动端设置：头像 → 二级菜单页（#settingsMenu 覆盖层）→ 分区（侧栏返回 + 横向标签） */

@@ -605,6 +605,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         state.friends = msg.friends || [];
         renderContacts();
         updateBadges();
+        // P19：通知原生信使刷新联系人名映射，后台通知才能显示正确昵称
+        window.dispatchEvent(new CustomEvent('jinglei-chat:friends'));
         return true;
       // P8：好友资料回包——填充个人资料页备注
       case 'friend-profile-result':
