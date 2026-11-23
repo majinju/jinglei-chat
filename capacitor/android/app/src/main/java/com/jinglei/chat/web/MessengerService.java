@@ -53,17 +53,27 @@ public class MessengerService extends Service {
 
     private OkHttpClient client;
     private WebSocket ws;
+    private static volatile WebSocket activeWs = null;
     private PowerManager.WakeLock wakeLock;
     private long reconnectDelay = 2000L;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable heartbeat = new Runnable() {
         @Override public void run() {
-            if (ws != null) {
-                try { ws.send("{\"type\":\"ping\"}"); } catch (Exception ignored) {}
-            }
+            sendBgState(ws);
             handler.postDelayed(this, 25_000L);
         }
     };
+
+    /** P26：把 Activity 生命周期判定出的前后台状态同步给服务端，避免误振铃休眠的 WebView。 */
+    private static void sendBgState(WebSocket socket) {
+        if (socket == null) return;
+        try {
+            socket.send("{\"type\":\"bg-state\",\"foreground\":" + appInForeground + "}");
+        } catch (Exception ignored) {}
+    }
+
+    /** Activity.onPause/onResume 立即同步，不等下一次心跳。 */
+    static void syncBgState() { sendBgState(activeWs); }
     private final Runnable reconnect = new Runnable() {
         @Override public void run() { connect(); }
     };
@@ -98,6 +108,7 @@ public class MessengerService extends Service {
         handler.removeCallbacks(heartbeat);
         handler.removeCallbacks(reconnect);
         if (ws != null) { try { ws.close(1000, "bye"); } catch (Exception ignored) {} }
+        activeWs = null;
         if (wakeLock != null && wakeLock.isHeld()) { try { wakeLock.release(); } catch (Exception ignored) {} }
         super.onDestroy();
     }
@@ -150,10 +161,11 @@ public class MessengerService extends Service {
             .addHeader("Origin", "https://trimdata.cn:2006")
             .build();
         if (ws != null) { try { ws.close(1000, "reconnect"); } catch (Exception ignored) {} }
-        ws = client.newWebSocket(req, new WebSocketListener() {
+        activeWs = ws = client.newWebSocket(req, new WebSocketListener() {
             @Override public void onOpen(WebSocket webSocket, Response response) {
                 Log.d(TAG, "WS connected");
                 reconnectDelay = 2000L;
+                sendBgState(webSocket);
             }
             @Override public void onMessage(WebSocket webSocket, String text) {
                 try { handleMessage(text); } catch (Exception e) { Log.w(TAG, "msg error", e); }

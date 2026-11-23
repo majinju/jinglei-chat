@@ -604,6 +604,26 @@ test('P26：后台信使不得顶替普通终端编号（即使同一 clientKey�
   assert.equal(hub.findAllClientsByUserId(22, true).length, 1);
 });
 
+test('P26：原生上报后台后，休眠 WebView 不再抢占来电路由', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'android-key', userId: 22 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  assert.equal(hub.clients.get(webview).awake, false, '原生 onPause 应把 WebView 标记为后台');
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(webview.last('incoming'), undefined, '后台 WebView 不应被选中振铃');
+  assert.equal(caller.last('calling').viaNotify, true, '应改由后台信使代振铃');
+  assert.ok(messenger.last('incoming'));
+
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: true }));
+  assert.equal(hub.clients.get(webview).awake, true, '回到前台应恢复活跃');
+});
+
 test('P26：WebView 带同一 key 重连时，后台来电转交到 WebView 并可接听', async () => {
   const hub = new SignalingHub();
   const caller = new FakeSocket();

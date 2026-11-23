@@ -41,12 +41,14 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         MessengerService.appInForeground = false;
+        MessengerService.syncBgState();
     }
 
     @Override
     public void onResume() {
         super.onResume();
         MessengerService.appInForeground = true;
+        MessengerService.syncBgState();
         // P26：回到前台即移除后台来电提醒；来电本身由 WebView 的 incoming 弹窗接管。
         MessengerService.clearCallNotification(this);
         // vivo 等机型 WebView 的 visibilitychange 不可靠，额外派发事件让 Web 层主动 wake。
