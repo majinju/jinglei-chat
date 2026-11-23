@@ -288,3 +288,17 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 这是最接近真实用户场景的验证：一端真实浏览器、一端原生壳 WebView（具备真实权限与音频路由），双向呼叫、接听、媒体协商、挂断全链路走通。至此通话问题（用户反馈 #3/#4）经真机信令 7/7、Web↔Web 7/7、Web↔Android 11/11 三重验证。
 
 **测试踩坑**：脚本内用 `execSync` 调 adb forward 会触发 adb daemon 重启导致卡死——forward 必须在外部同一 shell 命令内先建好，脚本内只做 CDP 连接；安卓端接听用 CDP `evaluate(() => acceptBtn.click())` 派发，绕过锁屏/后台导致的物理不可见。
+
+### P26：安卓退到后台，Web 呼叫误报「对方不在线」
+复现：vivo V2303A 按 HOME 后，Web 呼叫 A 立即提示「对方已离线」。日志与真机探针确认两层根因：
+1. 原生后台信使 WS（无 `clientKey`）在 WebView 主 WS 断开后，利用 `attach()` 的「任意休眠编号复用」逻辑**顶替了 WebView 终端编号**，又被标记 `notifyOnly`；呼叫路由排除 notifyOnly，于是账号看起来没有任何可呼叫终端。
+2. 即使不顶替编号，WebView 的 `visibilitychange` 在 vivo 上不可靠，服务端仍把休眠 WebView 当活跃终端振铃；随后 WS 断开触发 `peer-left`，主叫同样看到离线。
+
+修复：
+- `attach()`：notifyOnly 连接永不复用普通终端编号、不写 `byKey`，只以 `linkedKey` 关联同一台设备。
+- 路由：无活跃普通终端时，优先让带 `linkedKey` 的后台信使代振铃；主叫收到 `viaNotify=true` 的 `calling`，提示「对方在后台，已推送来电提醒」。
+- `MessengerService`：原生 WS 带上 WebView 的 `clientKey`；Activity `onPause/onResume` 立即发送 `bg-state`，心跳也周期同步；收到 `incoming` 弹 `jinglei-call-<callId>` 来电通知，点击回前台。
+- 转交：WebView 带同一 key 重连（或回前台 `wake`）时，服务端把代振铃来电转交回 WebView，并给主叫补发 `peerChanged` 的 `calling` 更新目标编号，保证 offer/ICE 发往正确终端。
+- 稳定性：用 `wsGeneration` 隔离旧 WS 的关闭回调，避免重复 `startMessenger` 造成「建连-关闭-重连」风暴打断振铃。
+
+**验收**：`test/p26-background-call.js` 真机 **9/9**（后台呼叫不报离线→原生来电通知→回前台 incoming→双方 `pc=connected`→挂断回 idle）；`test/signaling.test.js` 新增 4 个 P26 用例（不顶替编号、后台上报、代振铃转交、转交后可接听）；`npm test` 113 项 89 pass / 0 fail / 24 skip。回归：P25 11/11、P23 7/7。

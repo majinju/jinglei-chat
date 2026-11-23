@@ -111,7 +111,8 @@ const state = (p) => p.evaluate(() => ({
     try { fs.mkdirSync('test/test-artifacts', { recursive: true }); await WEB.screenshot({ path: 'test/test-artifacts/p26-web.png', timeout: 4000 }); } catch {}
     try { await AND.screenshot({ path: 'test/test-artifacts/p26-android.png', timeout: 4000 }); } catch {}
 
-    await WEB.evaluate(() => window.__voiceClient?.endCall?.(false));
+    // notify=true 才会向对端发 hangup（false 仅本地清理）
+    await WEB.evaluate(() => window.__voiceClient?.endCall?.(true));
     await sleep(1000);
     const [wf, af] = await Promise.all([state(WEB), state(AND)]);
     rec('挂断后双方回到 idle', wf.state === 'idle' && af.state === 'idle', `Web=${wf.state} Android=${af.state}`);
