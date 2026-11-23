@@ -15,6 +15,24 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
     }
 
+    /**
+     * P20：用原生生命周期兜底同步前后台标志。
+     * 仅靠 WebView 的 visibilitychange 不可靠——按 HOME/锁屏后 WebView 线程会被冻结，
+     * JS 事件可能来不及把 appInForeground 置 false，导致后台信使误判为前台而不弹通知。
+     * 这里直接由 Activity 生命周期维护，完全不依赖 WebView 线程。
+     */
+    @Override
+    public void onPause() {
+        super.onPause();
+        MessengerService.appInForeground = false;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        MessengerService.appInForeground = true;
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);

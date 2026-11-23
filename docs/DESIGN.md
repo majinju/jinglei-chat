@@ -240,3 +240,10 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 5. 通知带发送者昵称（联系人映射）与点击回跳（复用 jinglei-notification-tap）。
 
 前端接入点：`auth-ui.js`（存 token）、`native-bridge.js`（startMessenger/stopMessenger/setAppForeground）、`app.js`（登录后启动 + visibilitychange 同步前后台）、`chat.js`（好友列表更新派发 `jinglei-chat:friends`）。
+
+### P20：前后台标志的原生生命周期兜底
+`appInForeground` 初值 `true`，原先仅由 WebView 的 `visibilitychange` → `setAppForeground()` 更新。但按 HOME/锁屏后 WebView 线程很快被冻结，JS 事件可能来不及把标志置 `false`，原生服务会因 `if (appInForeground) return;` 误判为前台而跳过通知——仍有漏通知风险。
+
+**修复**：`MainActivity` 覆写 `onPause()` / `onResume()`，直接以原生 Activity 生命周期维护 `MessengerService.appInForeground = false/true`，完全不依赖 WebView 线程；JS 侧同步保留作为双保险。
+
+**验收脚本**：`test/p20-background-notify.js` 自包含一键执行——自动检测在线设备 → 安装最新 debug APK → 启动 App → 取 PID 建 WebView forward → CDP 连入 → 前台基线（实时到达 + 通知）→ HOME 进后台发消息（原生服务弹系统通知）→ 回前台读探针。用法 `node test/p20-background-notify.js`，可选 `ADB_SERIAL`/`SKIP_INSTALL=1` 等环境变量。前置：手机 USB 接入并授权调试。
