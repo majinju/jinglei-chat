@@ -550,3 +550,58 @@ test('会议与 1:1 呼叫互斥', async () => {
   hub.handle(sockets[1], JSON.stringify({ type: 'call', to: ids[0] }));
   assert.equal(sockets[1].last('busy').from, ids[0]);
 });
+
+// ============ P22：原生后台消息通道不污染通话路由 ============
+test('P22：notifyOnly 终端不参与呼叫路由，避免来电被后台信使 WS 吞掉', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket(); // 原生后台信使 WS
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'webview', userId: 22 });
+  hub.attach(messenger, { notifyOnly: true, userId: 22 }); // ?notify=1
+  const webviewId = webview.last('welcome').id;
+
+  // findAllClientsByUserId 默认排除 notifyOnly；显式 includeNotify=true 才包含
+  assert.equal(hub.findAllClientsByUserId(22).length, 1);
+  assert.equal(hub.findAllClientsByUserId(22, true).length, 2);
+
+  // 呼叫 22 → 只振铃 WebView，后台信使 WS 收不到来电（它无法处理信令）
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  assert.ok(webview.last('incoming'), 'WebView 必须收到来电');
+  assert.equal(messenger.last('incoming'), undefined, '后台信使 WS 不应收到来电');
+  assert.equal(caller.last('calling').to, webviewId);
+  assert.equal(caller.last('calling').ringCount, 1);
+
+  // 若对方只有后台信使在线（无 WebView）→ 应提示不在线，而不是把来电发给无法处理的连接
+  const hub2 = new SignalingHub();
+  const c2 = new FakeSocket();
+  const m2 = new FakeSocket();
+  hub2.attach(c2, { userId: 11 });
+  hub2.attach(m2, { notifyOnly: true, userId: 22 });
+  hub2.handle(c2, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(c2.last('error')?.message, '对方不在线，稍后再试');
+});
+
+test('P22：振铃中某一终端断开不误挂主叫，全部终端不可达才提示离线', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const phone = new FakeSocket();
+  const pc = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(phone, { clientKey: 'phone', userId: 22 });
+  hub.attach(pc, { clientKey: 'pc', userId: 22 });
+
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(caller.last('calling').ringCount, 2);
+
+  // 手机端振铃中断开 → 主叫不应收到 peer-left，通话状态保持
+  hub.detach(phone);
+  assert.equal(caller.last('hangup'), undefined, '仅一个终端断开不应挂掉主叫');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+
+  // 电脑端也断开 → 全部振铃终端不可达，主叫才收到 peer-left
+  hub.detach(pc);
+  assert.equal(caller.last('hangup')?.reason, 'peer-left');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
+});

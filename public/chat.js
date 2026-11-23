@@ -50,10 +50,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   /** 消息类提示统一入口：遵循设置里的「浏览器消息通知」开关，一条消息只弹一次 */
-  function announceMessage(title, body, text) {
-    if (typeof notifyMessage === 'function') return notifyMessage({ title, body, text });
+  function announceMessage(title, body, text, peerId) {
+    if (typeof notifyMessage === 'function') return notifyMessage({ title, body, text, peerId });
     if (!window.JingleiChatNotify?.enabled?.()) return;
-    const shown = window.JingleiChatNotify?.push?.(title, body);
+    const shown = window.JingleiChatNotify?.push?.(title, body, peerId ? { tag: `jinglei-dm-${peerId}` } : {});
     if (!shown) say(text);
   }
 
@@ -310,7 +310,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
       const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
-      announceMessage(friendName(id), body, `${friendName(id)}：${body}`);
+      announceMessage(friendName(id), body, `${friendName(id)}：${body}`, id);
       renderConvList();
       updateBadges();
     }

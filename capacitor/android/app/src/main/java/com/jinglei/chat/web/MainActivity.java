@@ -13,6 +13,19 @@ public class MainActivity extends BridgeActivity {
         // Capacitor 在 super.onCreate() 里完成 Bridge 初始化，插件必须在此之前注册。
         registerPlugin(JingleiNativePlugin.class);
         super.onCreate(savedInstanceState);
+        // P22：App 完全退出后点通知冷启动，走 onCreate 而非 onNewIntent。
+        // WebView 此时尚未加载完，用 postDelayed 延迟派发，确保 JS 监听已注册。
+        Intent startIntent = getIntent();
+        if (startIntent != null && startIntent.getBooleanExtra("jinglei_notification", false)) {
+            final String t = startIntent.getStringExtra("jinglei_title");
+            final String b = startIntent.getStringExtra("jinglei_body");
+            final String g = startIntent.getStringExtra("jinglei_tag");
+            if (bridge != null && bridge.getWebView() != null) {
+                bridge.getWebView().postDelayed(() -> dispatchNotificationTap(t, b, g), 1500);
+            }
+            // 消费 intent，避免旋转屏幕后重复跳转
+            startIntent.removeExtra("jinglei_notification");
+        }
     }
 
     /**

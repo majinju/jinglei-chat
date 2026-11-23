@@ -255,7 +255,7 @@ class VoiceClient {
         getRoomId: () => this.meeting?.roomId || null,
         escapeHtml,
         notify: (msg) => this.showToast(msg),
-        notifyMessage: ({ title, body, text }) => this._notifyMessage({ title, body, text }),
+        notifyMessage: ({ title, body, text, peerId }) => this._notifyMessage({ title, body, text, peerId }),
         onCallFriend: (userId, video) => this._callFriend(userId, video),
         onViewChanged: (v) => this._onChatViewEvent(v),
       });
@@ -2869,11 +2869,29 @@ class VoiceClient {
    * P10：消息类提示的唯一入口。设置关闭 → 完全静默；
    * 设置开启 → 优先系统通知，系统通知不可用时才回退为页面 toast，绝不双弹。
    */
-  _notifyMessage({ title, body, text }) {
+  _notifyMessage({ title, body, text, peerId }) {
     const notifier = window.JingleiChatNotify;
     if (!notifier?.enabled?.()) return;
-    const shown = notifier.push?.(title, body);
+    // P22：tag 携带 peerId，通知点击回跳时据此打开对应会话。
+    const opts = peerId ? { tag: `jinglei-dm-${peerId}` } : {};
+    const shown = notifier.push?.(title, body, opts);
     if (!shown) this.showToast(text ?? `${title}：${body}`);
+  }
+
+  /**
+   * P22：点击系统通知 → 切到聊天 tab 并打开对应私聊会话。
+   * 兼容两条链路：① 原生壳点通知派发的 'jinglei-notification-tap'（detail.tag=jinglei-dm-<peerId>）；
+   *              ② Capacitor LocalNotifications 的 localNotificationActionPerformed。
+   */
+  _handleNotificationTap(detail) {
+    const tag = String(detail?.tag || '');
+    const m = /^jinglei-dm-(\d+)$/.exec(tag);
+    if (!m) return;
+    const peerId = Number(m[1]);
+    // 切到聊天一级 tab（复现用户从通知回到会话的预期路径）
+    this.dom.navChat?.click?.();
+    // tab 切换后立即打开会话；openDm 会加载历史并推进已读
+    setTimeout(() => this.chat?.openDm?.(peerId, detail.title || ''), 60);
   }
 
   showToast(message, duration = 2600) {
@@ -2891,6 +2909,16 @@ class VoiceClient {
 (async function bootstrapApp() {
   // 主题：首屏已由内联脚本预应用，这里统一 meta 与默认值
   window.Theme?.init?.();
+
+  // P22：通知点击回跳——尽早注册监听并暂存，避免冷启动时事件早于主程序就绪而丢失。
+  window.__pendingNotificationPeer = null;
+  window.addEventListener('jinglei-notification-tap', (e) => {
+    const detail = e.detail || {};
+    const m = /^jinglei-dm-(\d+)$/.exec(String(detail.tag || ''));
+    if (m) window.__pendingNotificationPeer = { peerId: Number(m[1]), title: detail.title || '' };
+    // 主程序已就绪则直接跳转
+    if (window.__voiceClient?._handleNotificationTap) window.__voiceClient._handleNotificationTap(detail);
+  });
   const auth = window.jingleiChatAuth;
   let allowed = true;
   let user = null;
@@ -2964,4 +2992,11 @@ class VoiceClient {
 
   // 供自动化测试读取内部状态
   window.__voiceClient = client;
+
+  // P22：消费冷启动期间暂存的"点通知进来"意图，打开对应会话
+  const pending = window.__pendingNotificationPeer;
+  if (pending?.peerId) {
+    window.__pendingNotificationPeer = null;
+    setTimeout(() => client._handleNotificationTap({ tag: `jinglei-dm-${pending.peerId}`, title: pending.title }), 200);
+  }
 })();

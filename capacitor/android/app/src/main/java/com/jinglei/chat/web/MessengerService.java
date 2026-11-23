@@ -133,7 +133,9 @@ public class MessengerService extends Service {
         SharedPreferences sp = prefs();
         String cookie = sp.getString(PREF_COOKIE, "");
         if (cookie == null || cookie.isEmpty()) return;
-        String url = "wss://trimdata.cn:2006/ws";
+        // P22：?notify=1 告诉服务端这条 WS 仅用于接收私聊消息弹通知，
+        // 不参与视频/语音通话路由（本服务只解析 dm-message，无法处理通话信令）。
+        String url = "wss://trimdata.cn:2006/ws?notify=1";
         Request req = new Request.Builder()
             .url(url)
             .addHeader("Cookie", cookie)
