@@ -277,3 +277,14 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 - `test/p24-web2web-misc.js` **8/8**：在线状态显示、双人消息收发、未读徽标出现与清零、来电拒接链路、拒接后双方回 idle。
 
 价值：双 Web 对测绕开了"只有一台真机"的限制，能验证完整媒体层连通与双人交互，比单真机 + 模拟 WS 更接近真实用户场景。TURN 配置（生产 `turn:trimdata.cn:40016`）也在此环境下确认可用。
+
+### P25：Web ↔ 安卓真机跨端通话对测
+按用户"Web 和安卓端相互测试"要求，用 Web 浏览器（Edge 假媒体设备，登录 B）与安卓真机 WebView（CDP 控制，真实摄像头/麦克风权限，登录 A）双向真实 WebRTC 对测：
+
+`test/p25-web-android-call.js` **11/11**：
+- 方向1 Web→Android：Web 发起不报不在线 → 安卓 incoming → 接听 → 双方 `pc=connected` → 挂断回 idle
+- 方向2 Android→Web：安卓发起不报不在线 → Web 收到来电 → 接听 → 双方 `pc=connected` → 挂断回 idle
+
+这是最接近真实用户场景的验证：一端真实浏览器、一端原生壳 WebView（具备真实权限与音频路由），双向呼叫、接听、媒体协商、挂断全链路走通。至此通话问题（用户反馈 #3/#4）经真机信令 7/7、Web↔Web 7/7、Web↔Android 11/11 三重验证。
+
+**测试踩坑**：脚本内用 `execSync` 调 adb forward 会触发 adb daemon 重启导致卡死——forward 必须在外部同一 shell 命令内先建好，脚本内只做 CDP 连接；安卓端接听用 CDP `evaluate(() => acceptBtn.click())` 派发，绕过锁屏/后台导致的物理不可见。
