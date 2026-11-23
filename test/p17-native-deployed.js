@@ -45,13 +45,14 @@ async function main() {
     await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
 
     // 体验账号登录（共享账号，仅用于验收）
+    await page.waitForFunction(() => Boolean(window.createChatUI), null, { timeout: 20000 });
+    await page.waitForSelector('#authForm', { state: 'visible', timeout: 10000 }).catch(() => {});
     if (await page.locator('#authForm').isVisible().catch(() => false)) {
       await page.locator('#authEmail').fill('19900000001');
       await page.locator('#authPassword').fill('Jinglei@2026');
       await page.locator('#authForm button[type="submit"]').click();
-      await page.waitForSelector('#appShell:not(.hidden)', { timeout: 20000 });
     }
-    await page.waitForFunction(() => Boolean(window.__voiceClient || window.createChatUI), null, { timeout: 20000 });
+    await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 20000 });
 
     const bridge = await page.evaluate(async () => {
       const b = window.JingleiNativeBridge;

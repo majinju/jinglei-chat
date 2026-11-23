@@ -187,3 +187,18 @@ MYSQL_HOST 有值 ──► MySQL 直连                                唯一�
 - 数据层：分页查询继续下沉到 SQL，减少不必要的数据载入。
 - 短信验证码、OAuth 登录。
 - 录制改为服务端录制（目前是浏览器端 `MediaRecorder`）。
+
+## 11. P17：原生壳与小程序式本地存储
+
+Web 端仍是唯一功能实现源；Capacitor 壳只加载线上站点，保证页面、协议与浏览器完全一致。原生增强集中在 `public/native-bridge.js` 与安卓自定义插件 `JingleiNativePlugin`：
+
+| 能力 | 实现 | 浏览器回退 |
+| --- | --- | --- |
+| 摄像头/麦克风权限 | Capacitor WebView 权限回调 + 系统授权弹窗 | `getUserMedia` 按需申请 |
+| 系统通知 | 安卓通知通道 + 点击回跳 WebView；后台/锁屏可见 | Web Notification |
+| 本地键值 | Preferences 插件 | localStorage |
+| 聊天记录 | IndexedDB 按会话缓存，历史与实时消息按 seq/clientMid 去重，打开会话先读本地 | 同左 |
+| 图片/文件 | Blob 存 IndexedDB + 原生私有目录 `Documents/JingleiChat`，渲染替换为本地 blob URL | 仅 IndexedDB |
+| 设备/网络/分享/震动 | Capacitor 官方插件 | Web API |
+
+设置页「系统设置 → 原生能力 & 本地存储」展示运行模式、缓存统计，并提供权限申请与缓存清理。所有桥接 API 在浏览器环境安全降级；部署验收脚本 `test/p17-native-deployed.js` 覆盖桥接加载、降级、键值存储、聊天记录缓存与设置页统计。
