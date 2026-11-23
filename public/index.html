@@ -603,10 +603,27 @@
           <h3>消息通知</h3>
           <div class="settings-row">
             <div>
-              <div class="settings-row-title">浏览器消息通知</div>
-              <div class="settings-note">开启后，每条新消息只弹一次系统通知；关闭后不弹消息提示，未读数仍保留。</div>
+              <div class="settings-row-title" id="notifyTitle">消息通知</div>
+              <div class="settings-note" id="notifyNote">开启后，每条新消息只弹一次系统通知；关闭后不弹消息提示，未读数仍保留。</div>
             </div>
             <button id="notifyToggle" class="btn btn-ghost btn-sm" type="button">开启</button>
+          </div>
+        </div>
+        <div class="settings-group" id="nativeSettingsGroup">
+          <h3>原生能力 &amp; 本地存储</h3>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-title" id="nativeModeTitle">浏览器模式</div>
+              <div class="settings-note" id="nativeModeNote">网页版功能完整可用；安装安卓客户端可使用摄像头/麦克风授权、系统通知与本地文件存储。</div>
+            </div>
+            <button id="nativePermBtn" class="btn btn-ghost btn-sm hidden" type="button">授权</button>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-title">聊天记录与文件本地缓存</div>
+              <div class="settings-note" id="localStoreStats">统计中…</div>
+            </div>
+            <button id="localClearBtn" class="btn btn-ghost btn-sm" type="button">清理</button>
           </div>
         </div>
         <div class="settings-group">
@@ -685,6 +702,9 @@
   <input id="recordDefault" type="checkbox" class="hidden" aria-hidden="true">
 
   <script src="/vendor/mediasoup-client.js?v=__V__"></script>
+  <!-- P17：原生能力桥接 + 小程序式本地存储；浏览器环境自动降级，不改变既有功能 -->
+  <script src="/native-bridge.js?v=__V__"></script>
+  <script src="/local-store.js?v=__V__"></script>
   <script src="/theme.js?v=__V__"></script>
   <script src="/core/util.js?v=__V__"></script>
   <script src="/meeting.js?v=__V__"></script>

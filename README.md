@@ -102,6 +102,25 @@ npm run android
 
 构建依赖 JDK 17（Gradle toolchain）与 JDK 21（主 JDK），Android SDK 需包含 platform-tools 与对应 API。真机首次安装需要允许 USB 调试，并在系统弹窗中授予摄像头与麦克风权限。
 
+### 移动端（Capacitor 壳）
+
+`capacitor/` 提供直接加载线上 Web 端的安卓壳，Web 功能与浏览器 100% 一致，同时补齐原生能力：
+
+- 摄像头 / 麦克风 / 通知权限由安卓系统弹窗授权（WebRTC 走原生 WebView 权限回调）。
+- 新消息与来电使用安卓系统通知通道，退到后台或锁屏仍可见；点击通知回到应用。
+- 小程序式本地缓存：聊天记录写 IndexedDB，图片/附件缓存到本地；安卓端额外写入 `Documents/JingleiChat`，设置页可查看占用与一键清理。
+- 原生分享、震动反馈、网络状态、设备信息等通过 Capacitor 插件桥接，浏览器环境自动降级不影响功能。
+
+```bash
+cd capacitor
+npm install
+npx cap sync android
+cd android && ./gradlew assembleDebug
+# APK：capacitor/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+默认加载 `https://trimdata.cn:2006`；包名 `com.jinglei.chat.web`，可与 RN 版并存。
+
 ---
 
 ## 配置

@@ -739,8 +739,17 @@ class VoiceClient {
 
   /** 后台系统通知：让用户在切到其他 App 时也知道通话还在 */
   _showBgNotification() {
-    if (!('Notification' in window)) return;
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative && !('Notification' in window)) return;
     if (!window.JingleiChatNotify?.enabled?.()) return;
+    if (bridge?.isNative) {
+      bridge.notify({
+        title: '通话仍在继续',
+        body: `与 ${this.peerId ?? '对方'} 的通话连接保持中，回到页面即可恢复语音`,
+        tag: 'voice-call-incall',
+      }).catch(() => {});
+      return;
+    }
     try {
       if (Notification.permission === 'granted') {
         this.bgNotification?.close();
