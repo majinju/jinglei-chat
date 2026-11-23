@@ -269,3 +269,11 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 - 关于 TURN：生产早已部署 coturn 并通过 WS `welcome.iceServers` 下发 `turn:trimdata.cn:40016`（含凭据），跨网打洞有兜底；"一直连接中"确系信令路由错乱而非缺 TURN。
 
 **测试资产**：`test/CHECKLIST.md`（全系统测试清单）；`test/p22-call-e2e.js`（CDP 驱动真机 + 模拟 B 双连接的通话端到端验收，7/7）；`test/signaling.test.js` 新增 2 个 P22 用例（notifyOnly 不参与呼叫路由、振铃单终端断开不误挂）；截图 `test/test-artifacts/p22-*.png`。
+
+### P23/P24：双 Web 端真实 WebRTC 对测
+按用户"用 Web 端相互测试"的要求，用系统 Edge + 假媒体设备参数（`--use-fake-device-for-media-stream` / `--use-fake-ui-for-media-stream`），两个独立 browser context 分别登录体验账号 A/B，进行真实 WebRTC 端到端对测（非模拟信令，是两条真实浏览器 + 真实 RTCPeerConnection）：
+
+- `test/p23-web2web-call.js` **7/7**：A 发起视频呼叫 → B 接听 → 双方 `state=connected` 且 `pc.connectionState=connected`（真正建立点对点连接）→ 挂断双方回 idle。截图显示"通话中"+视频流正常渲染。**这是问题3/4 修复的决定性验证**——不再是"对方离线/一直连接中"。
+- `test/p24-web2web-misc.js` **8/8**：在线状态显示、双人消息收发、未读徽标出现与清零、来电拒接链路、拒接后双方回 idle。
+
+价值：双 Web 对测绕开了"只有一台真机"的限制，能验证完整媒体层连通与双人交互，比单真机 + 模拟 WS 更接近真实用户场景。TURN 配置（生产 `turn:trimdata.cn:40016`）也在此环境下确认可用。
