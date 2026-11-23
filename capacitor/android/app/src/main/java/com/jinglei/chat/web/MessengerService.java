@@ -53,6 +53,9 @@ public class MessengerService extends Service {
 
     private OkHttpClient client;
     private WebSocket ws;
+    // 每次 connect 递增：旧 WS 的 onClosed/onFailure 不得再触发重连，
+    // 否则 startMessenger 被重复调用时会形成"建连-关闭-重连"风暴，打断振铃中的来电。
+    private int wsGeneration = 0;
     private static volatile WebSocket activeWs = null;
     private PowerManager.WakeLock wakeLock;
     private long reconnectDelay = 2000L;
@@ -160,22 +163,27 @@ public class MessengerService extends Service {
             .addHeader("Cookie", cookie)
             .addHeader("Origin", "https://trimdata.cn:2006")
             .build();
+        final int generation = ++wsGeneration;
         if (ws != null) { try { ws.close(1000, "reconnect"); } catch (Exception ignored) {} }
         activeWs = ws = client.newWebSocket(req, new WebSocketListener() {
             @Override public void onOpen(WebSocket webSocket, Response response) {
+                if (generation != wsGeneration) return;
                 Log.d(TAG, "WS connected");
                 reconnectDelay = 2000L;
                 sendBgState(webSocket);
             }
             @Override public void onMessage(WebSocket webSocket, String text) {
+                if (generation != wsGeneration) return;
                 try { handleMessage(text); } catch (Exception e) { Log.w(TAG, "msg error", e); }
             }
             @Override public void onMessage(WebSocket webSocket, ByteString bytes) { /* 忽略二进制 */ }
             @Override public void onFailure(WebSocket webSocket, Throwable t, Response response) {
+                if (generation != wsGeneration) return;
                 Log.w(TAG, "WS failure: " + (t == null ? "" : t.getMessage()));
                 scheduleReconnect();
             }
             @Override public void onClosed(WebSocket webSocket, int code, String reason) {
+                if (generation != wsGeneration) return;
                 scheduleReconnect();
             }
         });
