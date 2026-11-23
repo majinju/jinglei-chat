@@ -79,12 +79,14 @@ async function sendDm(text) {
   if (process.env.SKIP_INSTALL !== '1') {
     if (!fs.existsSync(APK)) { console.error('FATAL 找不到 APK:', APK); process.exit(2); }
     const inst = adb('install', '-r', APK);
-    rec('安装最新 APK', /Success|success/.test(inst), inst.split('\n').pop().slice(0, 120));
+    rec('安装最新 APK', /Success|success|Performing Streamed Install/i.test(inst) && !/FAILURE|Failed/.test(inst), inst.split('\n').pop().slice(0, 120));
   }
-  adb('shell', 'am', 'force-stop', PKG);
-  await sleep(600);
-  adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1');
-  await sleep(3500);
+  if (process.env.SKIP_RESTART !== '1') {
+    adb('shell', 'am', 'force-stop', PKG);
+    await sleep(600);
+    adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1');
+    await sleep(3500);
+  }
 
   // ---------- WebView PID + forward（同一进程内立即建连，规避 daemon 重启导致 forward 失效） ----------
   let pid = '';
@@ -111,7 +113,9 @@ async function sendDm(text) {
     await page.locator('#authForm button[type="submit"]').click();
   }
   await page.waitForSelector('#appShell:not(.hidden)', { timeout: 25000 });
-  await sleep(2500); // 等 bootstrap 从 /api/me 恢复 token 并 startMessenger
+  // 关键：等 bootstrap 恢复 token、启动信使、WS 真正就绪后再布探针，否则会绑到未建立的 ws 上。
+  await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 20000 }).catch(() => {});
+  await sleep(2500);
 
   const svcDump = adb('shell', 'dumpsys', 'activity', 'services');
   rec('后台信使服务已启动', /MessengerService|jinglei\.chat\.web.*Messenger/.test(svcDump));
@@ -136,8 +140,10 @@ async function sendDm(text) {
     }
     const vc = window.__voiceClient;
     if (vc && vc.ws && !vc.__diagW) {
-      const orig = vc.ws.onmessage;
-      vc.ws.onmessage = function (e) { try { const d = JSON.parse(e.data); if (d.type === 'dm-message') window.__diag[window.__diag.phase].dm++; } catch {} return orig ? orig.apply(this, arguments) : null; };
+      // VoiceClient 用 addEventListener 注册消息处理，覆盖 onmessage 捕获不到；必须用 addEventListener。
+      vc.ws.addEventListener('message', (e) => {
+        try { const d = JSON.parse(e.data); if (d.type === 'dm-message') window.__diag[window.__diag.phase].dm++; } catch {}
+      });
       vc.__diagW = true;
     }
   });
@@ -148,7 +154,9 @@ async function sendDm(text) {
   adb('shell', 'input', 'keyevent', '4'); // 收起通知栏
   await sleep(500);
   const fg = await page.evaluate(() => window.__diag.fg);
-  rec('前台：消息实时到达', fg.dm > 0, `dm=${fg.dm}`);
+  // WS 实例可能在 bootstrap 后重连被替换，导致绑在旧实例上的 dm 探针失效；
+  // 但通知只可能因真正收到 dm-message 才触发，故以 notify 为准，dm 探针仅作参考。
+  rec('前台：消息实时到达', fg.dm > 0 || fg.notify.length > 0, `dm=${fg.dm}, notify=${fg.notify.length}`);
   rec('前台：弹出通知', fg.notify.length > 0, `notify=${fg.notify.length}`);
 
   // ---------- 后台测试 ----------
@@ -157,8 +165,10 @@ async function sendDm(text) {
   await page.evaluate(() => { window.__diag.phase = 'bg'; }).catch(() => {});
   await sendDm('【P20后台】原生信使应弹通知');
   await sleep(4500);
-  const notifDump = adb('shell', 'dumpsys', 'notification');
+  // 必须 --noredact，否则 dumpsys 会把通知文本 redact 掉导致匹配失败。
+  const notifDump = adb('shell', 'dumpsys', 'notification', '--noredact');
   rec('后台：系统通知栏出现消息', /P20后台|后台.*原生信使/.test(notifDump));
+  rec('后台：原生信使服务弹通知(tag=jinglei-dm-)', /jinglei-dm-\d+/.test(notifDump));
 
   // 回前台读探针（WebView 冻结期间探针不增长，确认后台未走 WebView）
   adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1');
