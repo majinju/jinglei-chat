@@ -84,7 +84,7 @@
     const db = await openDb();
     const conv = convKey(scope, peer);
     const normalized = list.map((m) => {
-      const item = { ...m, scope: m.scope || scope, peer: m.peer ?? peer, _savedAt: Date.now() };
+      const item = { ...m, scope: m.scope || scope, peer: m.peer ?? peer, conv, _savedAt: Date.now() };
       item.key = msgKey(item);
       return item;
     });

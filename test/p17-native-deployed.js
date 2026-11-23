@@ -75,7 +75,10 @@ async function main() {
     check('聊天记录本地存储可用', local && local.count === 1 && local.content === 'P17 本地缓存验收', local);
 
     await page.evaluate(() => window.SettingsPanel?.open?.());
-    await page.locator('[data-settings="system"]').click();
+    await page.waitForSelector('#settingsPage:not(.hidden)');
+    await page.locator('.settings-nav-item[data-settings="system"]').click();
+    await page.waitForSelector('[data-settings-pane="system"]:not(.hidden)');
+    await page.waitForFunction(() => /已缓存/.test(document.querySelector('#localStoreStats')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
     const panel = await page.locator('#nativeSettingsGroup').isVisible();
     const statsText = await page.locator('#localStoreStats').textContent();
     check('设置页显示原生/本地存储区', panel, statsText);
