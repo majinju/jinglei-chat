@@ -202,3 +202,20 @@ Web 端仍是唯一功能实现源；Capacitor 壳只加载线上站点，保证
 | 设备/网络/分享/震动 | Capacitor 官方插件 | Web API |
 
 设置页「系统设置 → 原生能力 & 本地存储」展示运行模式、缓存统计，并提供权限申请与缓存清理。所有桥接 API 在浏览器环境安全降级；部署验收脚本 `test/p17-native-deployed.js` 覆盖桥接加载、降级、键值存储、聊天记录缓存与设置页统计。
+
+### P18 真机验收（2026-11-23，vivo V2303A / Android 16）
+
+通过 WebView 调试协议（CDP）直连真机跑 `test/p18-device-native.js`，18/18 全过。关键结论：
+
+| 验收项 | 真机实测结果 |
+| --- | --- |
+| 原生桥接识别 | `isNative=true`、`platform=android`，12 个插件（含自定义 JingleiNative）全部注入 |
+| 系统权限授权 | 首次 `prompt`，点系统弹窗「使用应用时允许」后 camera/microphone/notifications 三项均 `granted=true` |
+| 系统通知 | 权限授予后，通知栏「静雷聊天」分组真实出现测试通知；官方 LocalNotifications 通道与自定义 JingleiNative 通道都可用 |
+| 通知点击回跳 | 点通知后应用回前台，Web 层收到 `jinglei-notification-tap` 事件并携带 title/body/tag |
+| 本地键值 | Preferences 原生读写通过 |
+| 本地文件 | 写入 `Documents/JingleiChat/`，回读一致，删除成功（返回真实 `file://` URI） |
+| 网络/设备/震动 | 分别返回 wifi / android / true |
+| 聊天记录缓存 | IndexedDB 模块可用，设置页显示缓存统计 |
+
+真机截图存于 `test/test-artifacts/p18-native-device/`。CDP 验证依赖：`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，PID 由 `adb shell ps | grep com.jinglei.chat.web` 获取。注意 adb 守护进程在部分环境会被反复重启，转发与连接须在同一条命令内连续执行。
