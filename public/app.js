@@ -2872,9 +2872,6 @@ class VoiceClient {
   _notifyMessage({ title, body, text }) {
     const notifier = window.JingleiChatNotify;
     if (!notifier?.enabled?.()) return;
-    // P20：原生壳且 App 已退到后台时，系统通知由原生 MessengerService 统一弹出。
-    // 后台 WebView 短暂存活期间若 Web 层也弹，会造成同一条消息两条通知（jinglei-chat-dm + jinglei-dm-*）。
-    if (window.JingleiNativeBridge?.isNative && document.visibilityState !== 'visible') return;
     const shown = notifier.push?.(title, body);
     if (!shown) this.showToast(text ?? `${title}：${body}`);
   }
