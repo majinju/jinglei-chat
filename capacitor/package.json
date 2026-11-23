@@ -1,0 +1,18 @@
+{
+  "name": "jinglei-chat-capacitor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Capacitor 壳：直接加载线上 Web 端（同源复用全部 Web 功能）",
+  "scripts": {
+    "sync": "cap sync android",
+    "build": "cap build android",
+    "open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
+    "@capacitor/android": "^8.6.2"
+  }
+}

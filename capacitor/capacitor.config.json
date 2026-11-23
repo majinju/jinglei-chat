@@ -1,0 +1,22 @@
+{
+  "appId": "com.jinglei.chat.web",
+  "appName": "静雷聊天",
+  "webDir": "www",
+  "server": {
+    "url": "https://trimdata.cn:2006",
+    "androidScheme": "https",
+    "allowNavigation": ["trimdata.cn", "*.trimdata.cn"]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#0a1020"
+    }
+  }
+}

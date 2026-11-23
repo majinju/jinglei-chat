@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>静雷聊天</title>
+  <style>
+    body{margin:0;background:#0a1020;color:#e8eefc;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;gap:16px}
+    .s{width:44px;height:44px;border:3px solid rgba(34,211,238,.25);border-top-color:#22d3ee;border-radius:50%;animation:spin .8s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+  <div class="s"></div>
+  <div>正在连接静雷聊天…</div>
+  <script>
+    // 正常情况下 server.url 会直接加载线上站点，此页仅作为 fallback 提示。
+    location.replace('https://trimdata.cn:2006/');
+  </script>
+</body>
+</html>
