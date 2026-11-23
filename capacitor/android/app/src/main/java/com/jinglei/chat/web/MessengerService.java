@@ -166,7 +166,8 @@ public class MessengerService extends Service {
     }
 
     private void handleMessage(String text) {
-        JSONObject msg = new JSONObject(text);
+        JSONObject msg;
+        try { msg = new JSONObject(text); } catch (Exception e) { return; }
         String type = msg.optString("type");
         if (!"dm-message".equals(type)) return;
         // 服务端 reply 结构：{ type, scope, peerId, message:{ senderId, content, kind, ack, ... } }

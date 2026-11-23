@@ -219,3 +219,24 @@ Web 端仍是唯一功能实现源；Capacitor 壳只加载线上站点，保证
 | 聊天记录缓存 | IndexedDB 模块可用，设置页显示缓存统计 |
 
 真机截图存于 `test/test-artifacts/p18-native-device/`。CDP 验证依赖：`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，PID 由 `adb shell ps | grep com.jinglei.chat.web` 获取。注意 adb 守护进程在部分环境会被反复重启，转发与连接须在同一条命令内连续执行。
+
+### P19：后台消息通知（原生信使服务）+ 设置页留白修复
+
+**设置页留白**：Capacitor 高 dpr 设备视口为 763px（实测 vivo V2303A），落在 720~920 之间。设置页移动端全宽规则原写在 `@media (max-width: 720px)` 未命中，而 920 断点里的 `left:0` 又被基础规则 `inset: 0 0 0 64px` 覆盖，导致设置页左侧露出 64px 底层页面。已将断点统一提升到 `@media (max-width: 920px)`，与主框架移动端断点一致。
+
+**后台消息无通知的根因（实测）**：`test/p19-message-notify-diag.js` 真机诊断结论——
+| 场景 | 消息到达 WebView | 弹出通知 |
+| --- | --- | --- |
+| App 前台 | 是（dm:1） | 是（notify:1） |
+| App 后台（HOME/锁屏） | **否（dm:0）** | 否 |
+
+WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无法实时到达；回到前台 WS 重连后才补推历史——即"打开才能看到"。这是 WebView 架构固有限制，非通知代码 bug。
+
+**解决方案：原生后台信使服务** `MessengerService.java`（前台服务 + OkHttp 长连接）：
+1. App 登录后，Web 层把 sessionToken 写入 localStorage（登录 API 与 `/api/me` 响应新增 `sessionToken` 字段，Cookie 仍 HttpOnly）；
+2. `native-bridge.startMessenger()` 把 token 与联系人映射交给原生插件，插件启动前台服务；
+3. 服务用 OkHttp WebSocket 连接 `wss://trimdata.cn:2006/ws`，Header 带 session cookie，25s 心跳 + 指数退避重连 + PARTIAL_WAKE_LOCK 保活；
+4. 收到 `dm-message`（非 ack、非自己）时，若 App 在后台（前端通过 `setAppForeground` 同步状态）则弹系统通知；前台则由 WebView 自己弹，避免重复；
+5. 通知带发送者昵称（联系人映射）与点击回跳（复用 jinglei-notification-tap）。
+
+前端接入点：`auth-ui.js`（存 token）、`native-bridge.js`（startMessenger/stopMessenger/setAppForeground）、`app.js`（登录后启动 + visibilitychange 同步前后台）、`chat.js`（好友列表更新派发 `jinglei-chat:friends`）。
