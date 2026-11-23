@@ -247,3 +247,8 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 **修复**：`MainActivity` 覆写 `onPause()` / `onResume()`，直接以原生 Activity 生命周期维护 `MessengerService.appInForeground = false/true`，完全不依赖 WebView 线程；JS 侧同步保留作为双保险。
 
 **验收脚本**：`test/p20-background-notify.js` 自包含一键执行——自动检测在线设备 → 安装最新 debug APK → 启动 App → 取 PID 建 WebView forward → CDP 连入 → 前台基线（实时到达 + 通知）→ HOME 进后台发消息（原生服务弹系统通知）→ 回前台读探针。用法 `node test/p20-background-notify.js`，可选 `ADB_SERIAL`/`SKIP_INSTALL=1` 等环境变量。前置：手机 USB 接入并授权调试。
+
+**去重权衡结论**：曾尝试"后台 WebView 不弹、只由原生弹"以去重，但 vivo WebView 后台 `visibilityState` 不可靠、且熄屏时 WebView 仍能弹通知，反而引入漏通知风险，故回退为「Web 层总弹 + 原生服务兜底」。通知栏同 groupKey 会合并（Web tag=`jinglei-chat-dm`，原生 tag=`jinglei-dm-<senderId>`），宁可重复不可漏。真机 P20 最终 **7/7**（通知来源 web+native 双保险均命中）。
+
+### P21：全功能真机深度验收
+`test/p21-full-regression.js`（CDP 驱动 Capacitor WebView）覆盖 Web 全部核心模块，真机 **24/24 通过**：登录与 WS 在线、四大标签导航（底部 rail `.active` 判定）、会话列表与搜索、私聊发送、IndexedDB 本地缓存、通讯录搜索与呼叫入口、发起会议、聊聊动态发布与点赞、设置四分栏、原生能力区、系统通知、头像。截图存 `test/test-artifacts/p21-full/`。踩坑：移动端底部导航用 `.active` 判定比文案更稳；会话列表项 class 是 `.conv-row`；从聊聊切回聊天可能停在会话详情（点 `#chatBackBtn` 返回列表）；`dumpsys notification` 需 `--noredact`。
