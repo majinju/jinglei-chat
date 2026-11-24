@@ -100,10 +100,17 @@ test('票据兑换：同时下发普通 Cookie 与分区 Cookie', async (t) => {
   });
   assert.equal(reg.status, 200, '账号登记应成功');
 
+  // 按账号直呼不触发「坐席是否有人」的预检，这里只验证 Cookie 是否成对下发
+  const target = `P29-AGT-${Date.now()}`;
+  await fetch(`${base}/api/open/v1/account`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ account: target, name: 'P29 测试坐席' }),
+  });
   const tk = await fetch(`${base}/api/open/v1/ticket`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-    body: JSON.stringify({ account, flag: 'duty' }),
+    body: JSON.stringify({ account, callTarget: target }),
   });
   assert.equal(tk.status, 200);
   const { ticket } = await tk.json();

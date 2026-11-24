@@ -3,12 +3,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  createDb, migrate, closeDb, seedAdmin, seedSystemAccount, listCallRecords,
+  createDb, migrate, closeDb, seedAdmin, seedSystemAccount,
 } = require('../lib/db');
 const { createAuthService } = require('../lib/services/auth');
 const { createDutyService } = require('../lib/services/duty');
 const { createChatService } = require('../lib/services/chat');
 const { SignalingHub } = require('../lib/signaling');
+
+/** 一个可接听的终端（state=idle、已唤醒、不在通话中） */
+function agentClient(id = 'agent-1') {
+  return { socket: { send() {}, readyState: 1 }, id, state: 'idle', awake: true, roomId: null };
+}
 
 async function setup(t) {
   const db = createDb({ dataDir: ':memory:' });
@@ -32,9 +37,9 @@ async function setup(t) {
   return { db, auth, config, duty, hub, clients };
 }
 
-test('值守中心：令牌建号 + 一次性票据自动登录', async (t) => {
-  const { auth, duty } = await setup(t);
-  await assert.rejects(() => duty.provisionGateway({ account: 'GW001', token: 'wrong' }), /令牌/);
+test('客服：密钥建号 + 一次性票据自动登录', async (t) => {
+  const { auth, duty, clients } = await setup(t);
+  await assert.rejects(() => duty.provisionGateway({ account: 'GW001', token: 'wrong' }), /密钥/);
   const user = await duty.provisionGateway({ account: 'GW001', token: 'test-token' });
   assert.equal(user.phone, 'GW001');
   assert.equal(user.isGateway, true);
@@ -42,6 +47,8 @@ test('值守中心：令牌建号 + 一次性票据自动登录', async (t) => {
   const again = await duty.provisionGateway({ account: 'GW001', token: 'test-token' });
   assert.equal(again.id, user.id);
 
+  // 票据要求「现在真的有人能接」：先把管理员放进坐席、上岗、在线
+  clients.set(1, [agentClient()]);
   const ticket = await duty.issueTicket({ account: 'GW001', token: 'test-token', flag: 'duty' });
   assert.match(ticket.ticket, /^[a-f0-9]{48}$/);
   const exchanged = await duty.exchangeTicket(ticket.ticket);
@@ -51,48 +58,175 @@ test('值守中心：令牌建号 + 一次性票据自动登录', async (t) => {
   await assert.rejects(() => duty.exchangeTicket(ticket.ticket), /票据/);
 });
 
-test('值守中心：组配置、上岗状态与按呼叫方路由', async (t) => {
+test('客服：三层（服务单位/坐席/客服人员）与按设备路由', async (t) => {
   const { duty, clients } = await setup(t);
   const gw = await duty.provisionGateway({ account: 'GW001', token: 'test-token' });
-  await duty.saveGroup({ flag: 'duty', name: 'fire', priority: 10 });
-  await duty.saveMember({ flag: 'duty', group: 'default', userId: 1 });
-  await duty.saveMember({ flag: 'duty', group: 'fire', userId: 1 });
-  await duty.saveCaller({ flag: 'duty', callerAccount: 'GW001', group: 'fire' });
+  // 第二层：在 default 之外加一个坐席
+  await duty.saveSeat({ unit: 'duty', seat: 'fire', priority: 10 });
+  // 第三层：管理员同时值班两个坐席
+  await duty.addAgent({ unit: 'duty', seat: 'default', userId: 1 });
+  await duty.addAgent({ unit: 'duty', seat: 'fire', userId: 1 });
+  // 设备绑定：GW001 呼进来落 fire 坐席
+  await duty.bindDevice({ unit: 'duty', account: 'GW001', seat: 'fire' });
+
+  const unit = await duty.getUnit('duty');
+  assert.equal(unit.seats.length, 2, 'default + fire');
+  assert.ok(unit.seats.some((s) => s.name === 'fire' && s.agents === 1));
+  assert.equal(unit.deviceCount, 1);
 
   const cfg = await duty.listConfig(1);
   assert.equal(cfg.admin, true);
-  assert.ok(cfg.groups.some((g) => g.name === 'fire'));
-  assert.equal(cfg.myDuty.length, 2);
+  assert.equal(cfg.myUnits.length, 1, '一个人只在一个服务单位');
+  assert.equal(cfg.myUnits[0].seats.length, 2);
+  assert.equal(cfg.myUnits[0].onDuty, true);
 
-  // 未登录/下线：不路由
+  // 无在线终端：不路由
   const idle = await duty.resolveTargets({ flag: 'duty', callerUserId: gw.id });
   assert.equal(idle.ok, false);
   assert.equal(idle.code, 'NO_ONLINE_AGENT');
 
-  // 管理员在线但下岗：仍不路由
-  const fakeClient = { socket: { send() {}, readyState: 1 }, id: '111111', state: 'idle', awake: true };
-  clients.set(1, [fakeClient]);
-  await duty.setMyDuty(1, { flag: 'duty', onDuty: false });
+  // 在线但下岗：仍不路由，且预检同样给出「有值班但不在线/在岗」
+  clients.set(1, [agentClient()]);
+  await duty.setMyDuty(1, { unit: 'duty', onDuty: false });
   assert.equal((await duty.resolveTargets({ flag: 'duty', callerUserId: gw.id })).ok, false);
+  const pre0 = await duty.precheck({ flag: 'duty', callerAccount: 'GW001' });
+  assert.equal(pre0.ok, false);
+  assert.equal(pre0.code, 'NO_ONLINE_AGENT');
 
-  // 上岗：按呼叫方 GW001 路由到 fire 组
-  await duty.setMyDuty(1, { flag: 'duty', onDuty: true });
+  // 上岗：按设备绑定路由到 fire 坐席
+  await duty.setMyDuty(1, { unit: 'duty', onDuty: true });
   const routed = await duty.resolveTargets({ flag: 'duty', callerUserId: gw.id });
   assert.equal(routed.ok, true);
   assert.equal(routed.group, 'fire');
   assert.equal(routed.targets[0].userId, 1);
 
-  // 未知呼叫方走默认组
+  // 预检与路由必须同源：同一台设备的预检结果也是 fire
+  const pre1 = await duty.precheck({ flag: 'duty', callerAccount: 'GW001' });
+  assert.equal(pre1.ok, true);
+  assert.equal(pre1.seat, 'fire');
+  assert.equal(pre1.onlineCount, 1);
+
+  // 未绑定设备走单位默认坐席
   const other = await duty.provisionGateway({ account: 'GW002', token: 'test-token' });
+  const seatOfOther = await duty.resolveSeat('duty', { phone: 'GW002' });
+  assert.equal(seatOfOther.seat, 'default');
   clients.set(1, []);
-  const normal = await duty.resolveTargets({ flag: 'duty', callerUserId: other.id });
-  assert.equal(normal.ok, false); // 无在线终端
+  assert.equal((await duty.resolveTargets({ flag: 'duty', callerUserId: other.id })).ok, false);
 });
 
-test('值守中心：duty-call 复用现有呼叫状态机', async (t) => {
+test('客服：预检先行——没人在岗时换票直接失败（不再停在呼叫中）', async (t) => {
+  const { duty, clients } = await setup(t);
+  await duty.provisionGateway({ account: 'GW-PRE', token: 'test-token' });
+  // 种子把管理员放进了 duty/default：先下岗，构造「没人在岗」
+  await duty.setMyDuty(1, { unit: 'duty', onDuty: false });
+  const noAgent = await duty.precheck({ flag: 'duty', callerAccount: 'GW-PRE' });
+  assert.equal(noAgent.ok, false);
+  assert.equal(noAgent.code, 'NO_ONLINE_AGENT');
+  assert.match(noAgent.message, /没有人在岗/);
+
+  // 有值班但离线
+  clients.set(1, []);
+  await duty.setMyDuty(1, { unit: 'duty', onDuty: true });
+  const offline = await duty.precheck({ flag: 'duty', callerAccount: 'GW-PRE' });
+  assert.equal(offline.ok, false);
+  assert.equal(offline.onDutyCount, 1);
+  assert.equal(offline.onlineCount, 0);
+  assert.match(offline.message, /不在线/);
+
+  // 单位停用
+  clients.set(1, [agentClient()]);
+  await duty.saveUnit({ flag: 'duty', name: '客服中心', enabled: false });
+  const disabled = await duty.precheck({ flag: 'duty', callerAccount: 'GW-PRE' });
+  assert.equal(disabled.code, 'UNIT_DISABLED');
+
+  // 服务标志不存在
+  const missing = await duty.precheck({ flag: 'not-exist', callerAccount: 'GW-PRE' });
+  assert.equal(missing.code, 'NO_UNIT');
+});
+
+test('客服：服务单位列表分页与关键词（上万单位不吃内存）', async (t) => {
+  const { duty } = await setup(t);
+  for (let i = 0; i < 5; i += 1) {
+    await duty.saveUnit({ flag: `unit${i}`, name: `值守中心 ${i}` });
+  }
+  const page1 = await duty.listUnits({ page: 1, size: 2 });
+  assert.equal(page1.total, 6, '5 个新建 + 种子 duty');
+  assert.equal(page1.units.length, 2);
+  assert.equal(page1.pages, 3);
+
+  const page3 = await duty.listUnits({ page: 3, size: 2 });
+  assert.equal(page3.units.length, 2);
+
+  const hit = await duty.listUnits({ q: 'unit3' });
+  assert.equal(hit.total, 1);
+  assert.equal(hit.units[0].flag, 'unit3');
+  assert.equal(hit.units[0].seats, 1, '新建单位自带默认坐席');
+});
+
+test('客服：反向呼叫只限自己坐席所属单位的网关', async (t) => {
+  const { duty } = await setup(t);
+  // 两个服务单位，各有一台网关
+  await duty.saveUnit({ flag: 'fire-a', name: 'A 单位' });
+  await duty.saveUnit({ flag: 'fire-b', name: 'B 单位' });
+  await duty.provisionGateway({ account: 'GW-A', token: 'test-token' });
+  await duty.provisionGateway({ account: 'GW-B', token: 'test-token' });
+  await duty.bindDevice({ unit: 'fire-a', account: 'GW-A', seat: 'default' });
+  await duty.bindDevice({ unit: 'fire-b', account: 'GW-B', seat: 'default' });
+
+  // 管理员只在 A 单位值班（先退出种子里的 duty 坐席）
+  await duty.removeAgent({ unit: 'duty', seat: 'default', userId: 1 });
+  await duty.addAgent({ unit: 'fire-a', seat: 'default', userId: 1 });
+
+  const list = await duty.callableDevices(1);
+  assert.equal(list.scoped, true);
+  assert.deepEqual(list.devices.map((d) => d.account), ['GW-A'], '只能看到 A 单位的网关');
+  assert.deepEqual(list.units.map((u) => u.flag), ['fire-a']);
+
+  // 自家网关：允许
+  const ok = await duty.assertCallScope(1, 'GW-A');
+  assert.equal(ok.unit, 'fire-a');
+
+  // 越界：拒绝
+  await assert.rejects(() => duty.assertCallScope(1, 'GW-B'), (e) => e.code === 'OUT_OF_SCOPE');
+  // 不存在的账号 / 非设备账号：拒绝
+  await assert.rejects(() => duty.assertCallScope(1, 'NOT-EXIST'), (e) => e.code === 'NO_DEVICE');
+  await assert.rejects(() => duty.assertCallScope(1, '13800000000'), (e) => e.code === 'NO_DEVICE');
+
+  // 没被安排坐席的人没有可呼叫范围
+  const outsider = await duty.callableDevices(99999);
+  assert.equal(outsider.scoped, false);
+  assert.equal(outsider.devices.length, 0);
+  await assert.rejects(() => duty.assertCallScope(99999, 'GW-A'), (e) => e.code === 'NO_SEAT');
+});
+
+test('客服：坐席内人员分页、删除保护与设备解绑', async (t) => {
+  const { duty } = await setup(t);
+  await duty.provisionGateway({ account: 'GW-D', token: 'test-token' });
+  await duty.saveSeat({ unit: 'duty', seat: 'night' });
+  await duty.addAgent({ unit: 'duty', seat: 'night', userId: 1 });
+
+  const agents = await duty.listSeatAgents({ unit: 'duty', seat: 'night', page: 1, size: 10 });
+  assert.equal(agents.total, 1);
+  assert.equal(agents.agents[0].userId, 1);
+  assert.equal(agents.agents[0].onDuty, true);
+
+  // 默认坐席不能删
+  await assert.rejects(() => duty.removeSeat({ unit: 'duty', seat: 'default' }), (e) => e.code === 'DEFAULT_SEAT');
+  // 有设备绑定的坐席不能删
+  await duty.bindDevice({ unit: 'duty', account: 'GW-D', seat: 'night' });
+  await assert.rejects(() => duty.removeSeat({ unit: 'duty', seat: 'night' }), (e) => e.code === 'SEAT_IN_USE');
+
+  // 解绑后可以删
+  await duty.unbindDevice({ unit: 'duty', account: 'GW-D' });
+  await duty.removeSeat({ unit: 'duty', seat: 'night' });
+  const seats = await duty.getUnit('duty');
+  assert.equal(seats.seats.some((s) => s.name === 'night'), false);
+});
+
+test('客服：duty-call 复用现有呼叫状态机', async (t) => {
   const { db, duty, auth, clients } = await setup(t);
   const gw = await duty.provisionGateway({ account: 'GW001', token: 'test-token' });
-  await duty.saveMember({ flag: 'duty', group: 'default', userId: 1 });
+  await duty.addAgent({ unit: 'duty', seat: 'default', userId: 1 });
 
   const received = [];
   function makeSocket(id) {

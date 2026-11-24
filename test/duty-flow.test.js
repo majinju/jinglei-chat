@@ -71,29 +71,40 @@ test('值守呼叫链路：网关账号 duty-call → 坐席 incoming', async (t
     body: JSON.stringify({ account: '13800000000', password: 'Aa12345678#' }),
   });
   assert.equal(login.status, 200, '管理员登录应成功');
+  const loginBody = await login.json();
+  const adminId = loginBody.user?.id || 1;
   const adminCookie = (login.headers.getSetCookie?.() || []).join('; ').split(';')[0];
   assert.ok(adminCookie.startsWith('session='), '应拿到管理员会话');
 
-  const cfg = await (await fetch(`${base}/api/duty/config`, { headers: { Cookie: adminCookie } })).json();
-  const adminId = cfg.me?.id ?? 1;
-  const flag = cfg.flags?.[0]?.flag || 'duty';
-  const group = cfg.groups?.[0]?.name || 'default';
+  // 三层：取第一个服务单位 → 它的默认坐席
+  const units = await (await fetch(`${base}/api/duty/units`, { headers: { Cookie: adminCookie } })).json();
+  assert.ok(units.units?.length, '应有种子服务单位');
+  const flag = units.units[0].flag;
+  const unit = await (await fetch(`${base}/api/duty/unit?unit=${encodeURIComponent(flag)}`, {
+    headers: { Cookie: adminCookie },
+  })).json();
+  const seat = unit.defaultSeat || 'default';
 
-  // 加入坐席组并上岗
-  const member = await fetch(`${base}/api/duty/member`, {
+  // 客服人员加入坐席并上岗
+  const member = await fetch(`${base}/api/duty/agent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ flag, group, userId: adminId }),
+    body: JSON.stringify({ unit: flag, seat, userId: adminId }),
   });
-  assert.equal(member.status, 200, '加入坐席组应成功');
+  assert.equal(member.status, 200, '加入坐席应成功');
   const dutyOn = await fetch(`${base}/api/duty/duty-status`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ flag, group, onDuty: true }),
+    body: JSON.stringify({ unit: flag, onDuty: true }),
   });
   assert.equal(dutyOn.status, 200, '上岗应成功');
 
-  // 网关账号：登记 → 票据 → 会话令牌
+  // 坐席终端先上线——换票前的路由预检要求「现在真的有人能接」
+  const agentWs = new WebSocket(`ws://127.0.0.1:${port}/ws?k=agent-p30`, { headers: { Cookie: adminCookie } });
+  await waitMsg(agentWs, 'welcome');
+  t.after(() => agentWs.close());
+
+  // 网关账号：登记 → 票据（此时应通过预检）→ 会话令牌
   const account = `FLOW-GW-${Date.now()}`;
   const reg = await fetch(`${base}/api/open/v1/account`, {
     method: 'POST',
@@ -101,11 +112,13 @@ test('值守呼叫链路：网关账号 duty-call → 坐席 incoming', async (t
     body: JSON.stringify({ account, name: '链路测试网关', gateway: true }),
   });
   assert.equal(reg.status, 200);
-  const tk = await (await fetch(`${base}/api/open/v1/ticket`, {
+  const tkRes = await fetch(`${base}/api/open/v1/ticket`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': KEY },
     body: JSON.stringify({ account, flag }),
-  })).json();
+  });
+  assert.equal(tkRes.status, 200, '有人在线时应取到票据');
+  const tk = await tkRes.json();
   assert.ok(tk.ticket, '应取到票据');
   const ex = await (await fetch(`${base}/api/duty/gateway/exchange`, {
     method: 'POST',
@@ -114,13 +127,8 @@ test('值守呼叫链路：网关账号 duty-call → 坐席 incoming', async (t
   })).json();
   assert.ok(ex.session, '兑换应返回会话令牌');
 
-  // 坐席终端先上线
-  const agentWs = new WebSocket(`ws://127.0.0.1:${port}/ws?k=agent-p29`, { headers: { Cookie: adminCookie } });
-  await waitMsg(agentWs, 'welcome');
-  t.after(() => agentWs.close());
-
   // 网关终端用令牌上线（跨站 iframe 场景）
-  const callerWs = new WebSocket(`ws://127.0.0.1:${port}/ws?k=gw-p29&st=${encodeURIComponent(ex.session)}`);
+  const callerWs = new WebSocket(`ws://127.0.0.1:${port}/ws?k=gw-p30&st=${encodeURIComponent(ex.session)}`);
   await waitMsg(callerWs, 'welcome');
   t.after(() => callerWs.close());
 
@@ -131,6 +139,5 @@ test('值守呼叫链路：网关账号 duty-call → 坐席 incoming', async (t
   const [incoming, calling] = await Promise.all([agentIncoming, callerCalling]);
   assert.ok(incoming.from, '坐席应收到来自网关终端的来电');
   assert.equal(incoming.dutyFlag, flag, '来电应带上服务标志');
-  assert.equal(calling.to, incoming.from === calling.to ? calling.to : calling.to, '呼叫方应拿到目标终端');
   assert.ok(calling.callId && incoming.callId, '双方应共享同一个 callId');
 });

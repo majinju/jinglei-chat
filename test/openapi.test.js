@@ -19,11 +19,16 @@ async function setup(t) {
   await seedSystemAccount(db, {});
   const auth = createAuthService({ db, mailer: { sendCode: async () => ({ ok: true }) } });
   const clients = new Map();
-  const hub = { findAllClientsByUserId: (u) => clients.get(Number(u)) || [], apiCall: () => ({ ok: true, callId: 'c1' }) };
+  const hub = {
+    findAllClientsByUserId: (u) => clients.get(Number(u)) || [],
+    apiCall: () => ({ ok: true, callId: 'c1' }),
+  };
+  /** 可接听的终端：预检/路由都要求「空闲 + 已唤醒 + 不在通话」 */
+  const online = () => [{ socket: { send() {}, readyState: 1 }, state: 'idle', awake: true, roomId: null }];
   const duty = createDutyService({ db, auth, config: { duty: { provisionSecret: KEY }, auth: { seed: {} } }, hub });
   await duty.seedDefaults();
   const openapi = createOpenApiService({ db, auth, duty, hub, config: { duty: { provisionSecret: KEY }, auth: { seed: {} } } });
-  return { db, auth, duty, openapi, hub, clients };
+  return { db, auth, duty, openapi, hub, clients, online };
 }
 
 test('Open API：密钥校验', async (t) => {
@@ -43,8 +48,10 @@ test('Open API：账号登记幂等 + 查找', async (t) => {
 });
 
 test('Open API：设备账号票据可兑换为标准账号会话', async (t) => {
-  const { openapi, duty } = await setup(t);
+  const { openapi, duty, clients, online } = await setup(t);
   await openapi.upsertAccount({ account: 'AGENT-001', name: '坐席', gateway: true });
+  // 签票前会做路由预检：种子管理员在 duty/default 值班，这里让他在线
+  clients.set(1, online());
   const issued = await openapi.issueTicket({ account: 'AGENT-001', flag: 'duty' });
   assert.match(issued.ticket, /^[a-f0-9]{48}$/);
   assert.ok(issued.webUrl.includes('ticket='));
@@ -70,7 +77,7 @@ test('Open API：按账号直呼票据带 autocallUser 参数与被叫 userId', 
 test('Open API：按标志呼叫经 duty 路由并调用信令层', async (t) => {
   const { openapi, duty, hub } = await setup(t);
   await openapi.upsertAccount({ account: 'GW-CALLER', gateway: true });
-  await duty.saveMember({ flag: 'duty', group: 'default', userId: 1 });
+  await duty.addAgent({ unit: 'duty', seat: 'default', userId: 1 });
   let captured = null;
   hub.apiCall = (from, targets, opts) => {
     captured = { from, targets: targets.length, opts };
@@ -89,10 +96,11 @@ test('Open API：设置账号值守状态', async (t) => {
   const { openapi, duty } = await setup(t);
   await openapi.upsertAccount({ account: 'AGENT-DUTY' });
   const u = await openapi.lookupAccount('AGENT-DUTY');
-  await duty.saveMember({ flag: 'duty', group: 'default', userId: u.userId });
-  const r = await duty.setMyDuty(u.userId, { flag: 'duty', onDuty: false });
+  await duty.addAgent({ unit: 'duty', seat: 'default', userId: u.userId });
+  const r = await duty.setMyDuty(u.userId, { unit: 'duty', onDuty: false });
   assert.equal(r.ok, true);
   const cfg = await duty.listConfig(u.userId);
-  const mine = cfg.myDuty.find((d) => d.flag === 'duty');
+  const mine = cfg.myUnits.find((d) => d.flag === 'duty');
   assert.equal(mine.onDuty, false);
+  assert.equal(mine.seats.length, 1);
 });
