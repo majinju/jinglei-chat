@@ -16,7 +16,7 @@
     "setup": "node lib/db.js && node scripts/seed-demo.js",
     "desktop": "node scripts/desktop.js",
     "build:vendor": "esbuild node_modules/mediasoup-client/lib/index.js --bundle --format=iife --global-name=mediasoupClient --outfile=public/vendor/mediasoup-client.js",
-    "test": "node --test --test-concurrency=1 test/signaling.test.js test/config.test.js test/db.test.js test/db-auth.test.js test/db-chat.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js test/chat.test.js test/duty.test.js test/openapi.test.js test/user-admin.test.js test/p3-chat-ui.test.js test/native-bridge.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
+    "test": "node --test --test-concurrency=1 test/signaling.test.js test/config.test.js test/db.test.js test/db-auth.test.js test/db-chat.test.js test/mail.test.js test/auth.test.js test/auth-http.test.js test/auth-ui.test.js test/chat.test.js test/duty.test.js test/openapi.test.js test/user-admin.test.js test/service-api.test.js test/p3-chat-ui.test.js test/native-bridge.test.js test/integration.test.js test/e2e.test.js test/sfu-e2e.test.js",
     "test:unit": "node --test test/signaling.test.js test/config.test.js test/db.test.js",
     "test:integration": "node --test test/integration.test.js",
     "test:e2e": "node --test test/e2e.test.js",

@@ -1,6 +1,6 @@
 'use strict';
 
-/** 值守中心配置页：呼叫标志、账号组、成员上岗、按呼叫方路由（仅管理员可改配置） */
+/** 客服中心配置页：服务标志、坐席账号组、坐席上岗、按呼叫方路由（仅管理员可改配置） */
 (function () {
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
@@ -48,7 +48,7 @@
     const mine = cfg?.myDuty || [];
     box.innerHTML = mine.length
       ? mine.map((d) => `<div class="duty-row"><span class="duty-tag ${d.onDuty ? '' : 'off'}">${esc(d.flag)} / ${esc(d.group)}</span><span>${d.onDuty ? '上岗中' : '已下岗'}</span></div>`).join('')
-      : '<p>你目前不在任何值守组中，请联系管理员加入。</p>';
+      : '<p>你目前不在任何客服坐席组中，请联系管理员加入。</p>';
     toggles.replaceChildren();
     for (const flag of [...new Set(mine.map((d) => d.flag))]) {
       const on = mine.filter((d) => d.flag === flag).some((d) => d.onDuty);

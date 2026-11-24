@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="app-name" content="__APP_NAME__">
-  <title>值守中心 · __APP_NAME__</title>
+  <title>客服中心 · __APP_NAME__</title>
   <link rel="icon" href="/logo.svg">
   <link rel="stylesheet" href="/styles.css?v=__V__">
   <style>
@@ -39,7 +39,7 @@
   <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
   <div id="appShell" class="duty-shell hidden">
     <div class="duty-top">
-      <h1>值守中心</h1>
+      <h1>客服中心</h1>
       <a class="duty-btn ghost" href="/">返回聊天</a>
       <button id="dutyLogout" class="duty-btn ghost" type="button">退出登录</button>
     </div>
@@ -53,16 +53,16 @@
     <div id="dutyMsg" class="duty-msg"></div>
     <div class="duty-grid">
       <section class="duty-card">
-        <h2>我的值守状态</h2>
+        <h2>我的客服状态</h2>
         <div id="myDuty" class="duty-tip">加载中…</div>
         <div id="dutyToggles" class="duty-row"></div>
-        <p class="duty-tip">上岗后，网关大屏发起的呼叫会路由到本标志下所有在线在岗账号；下岗后不再振铃。</p>
+        <p class="duty-tip">上岗后，网关大屏发起的呼叫会路由到本标志下所有在线在岗坐席；下岗后不再振铃。</p>
       </section>
       <section class="duty-card" id="adminPanel">
         <h2>呼叫标志与账号组</h2>
         <div class="duty-row">
           <label>呼叫标志<input id="flagName" placeholder="duty"></label>
-          <label>显示名称<input id="flagLabel" placeholder="值守中心"></label>
+          <label>显示名称<input id="flagLabel" placeholder="客服中心"></label>
           <label>默认组<input id="flagGroup" value="default"></label>
         </div>
         <div class="duty-row"><button id="saveFlag" class="duty-btn" type="button">保存标志</button></div>
@@ -77,7 +77,7 @@
         <div class="duty-row"><button id="saveGroup" class="duty-btn" type="button">新建/更新组</button></div>
       </section>
       <section class="duty-card" id="memberPanel">
-        <h2>值守成员</h2>
+        <h2>客服坐席</h2>
         <div class="duty-row">
           <label>标志<select id="memberFlag"></select></label>
           <label>账号组<select id="memberGroup"></select></label>

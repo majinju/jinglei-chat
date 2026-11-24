@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * 值守中心网关端引导（在 auth-ui.js 之前加载）
+ * 客服中心网关端引导（在 auth-ui.js 之前加载）
  * ------------------------------------------------------------------
- * 网关大屏点击「呼叫值守中心」后打开：
+ * 网关大屏点击「呼叫客服」后打开：
  *   /?ticket=<一次性票据>&autocall=duty
  * 这里把票据换成 webth 会话 Cookie，并从地址栏移除票据（防泄露/刷新重放）。
  * 真正的呼叫由 app.js 在 WebSocket welcome 后自动发起。
@@ -41,6 +41,14 @@
     history.replaceState(null, '', url.pathname + url.search + url.hash);
   }
 
+  // P29：父窗口（网关大屏）点击通话中的按钮请求挂断
+  window.addEventListener('message', (e) => {
+    if (e?.data && e.data.type === 'cs-hangup') {
+      const vc = window.__voiceClient;
+      try { vc?.endCall?.(true, 'hangup'); } catch { /* ignore */ }
+    }
+  });
+
   window.webthDutyGateway = {
     consumeTicket,
     autoFlag: () => new URL(window.location.href).searchParams.get('autocall') || '',
@@ -48,6 +56,8 @@
     autoUser: () => new URL(window.location.href).searchParams.get('autocallUser') || '',
     autoVideo: () => new URL(window.location.href).searchParams.get('video') || '',
     apiKey: () => new URL(window.location.href).searchParams.get('apiKey') || '',
+    // P29：网关内嵌呼叫组件模式，app.js 据此把通话状态回报父窗口
+    widget: () => new URL(window.location.href).searchParams.get('widget') === '1',
     showError,
   };
 })();

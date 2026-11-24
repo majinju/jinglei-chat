@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="blue">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="app-name" content="__APP_NAME__">
+  <title>第三方对接 · __APP_NAME__</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/styles.css?v=__V__">
+  <style>
+    html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
+    .doc-shell { max-width: 1040px; margin: 0 auto; padding: 26px 20px 64px; color: var(--text); line-height: 1.65; }
+    .doc-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    .doc-top h1 { font-size: 23px; margin: 0; flex: 1; }
+    .doc-top a, .doc-top button { font-size: 13px; }
+    .doc-sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+    .doc-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 7px 13px; cursor: pointer; font-size: 13px; }
+    .doc-btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
+    .doc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 20px; margin-bottom: 16px; }
+    .doc-card h2 { font-size: 17px; margin: 0 0 10px; color: var(--text); border-left: 3px solid var(--accent); padding-left: 10px; }
+    .doc-card h3 { font-size: 14px; margin: 16px 0 6px; color: var(--text); }
+    .doc-card p { font-size: 13.5px; margin: 6px 0; color: var(--text); }
+    .doc-card ul, .doc-card ol { font-size: 13.5px; margin: 6px 0; padding-left: 22px; }
+    .muted { color: var(--muted); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+    :not(pre) > code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+    pre { background: #0d1420; color: #d7e2f2; border-radius: 8px; padding: 13px 15px; overflow: auto; font-size: 12px; line-height: 1.55; margin: 8px 0; }
+    pre code { color: inherit; background: none; border: 0; padding: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 8px 0; }
+    th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+    th { background: var(--surface-2); color: var(--muted); font-weight: 600; }
+    .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+    .mode-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--surface-2); }
+    .mode-card b { color: var(--accent); font-size: 14px; }
+    .mode-card .tag { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); margin-left: 6px; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; margin: 6px 0; }
+    .flow .node { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px 9px; }
+    .flow .node.hi { border-color: var(--accent); color: var(--accent); }
+    .kv { font-size: 13px; }
+    .kv .k { display: inline-block; min-width: 116px; color: var(--muted); }
+    .note { background: var(--accent-dim); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 9px 13px; font-size: 13px; margin: 10px 0; }
+    .err { color: var(--danger); }
+    .ok { color: var(--success); }
+    @media (max-width: 720px) { .doc-shell { padding: 16px 12px 40px; } .kv .k { min-width: 92px; } }
+  </style>
+</head>
+<body>
+  <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
+
+  <div id="docShell" class="doc-shell hidden">
+    <div class="doc-top">
+      <h1>第三方对接服务</h1>
+      <a class="doc-btn ghost" href="/">返回聊天</a>
+      <button id="docLogout" class="doc-btn ghost" type="button">退出登录</button>
+    </div>
+    <p class="doc-sub">聊天平台统一对外对接规范 · 一份协议、三种可切换接入形态 · 版本 v1</p>
+    <script>if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('.doc-top a[href="/"], #docLogout').forEach((el) => el.remove());
+      });
+    }</script>
+
+    <div id="docMsg" class="err" style="min-height:18px"></div>
+
+    <section class="doc-card">
+      <h2>1. 这份规范解决什么</h2>
+      <p>本平台把「客服/值守」抽象成<strong>服务（service）</strong>：呼叫方只认一个服务标志（如 <code>duty</code>、<code>fire-alarm</code>），不关心背后坐席是谁、在哪里接听。同一套接口支持三种接入形态，<strong>切换只改服务配置，呼叫方代码不变</strong>：</p>
+      <div class="mode-grid">
+        <div class="mode-card"><b>托管 hosted</b><span class="tag">默认</span>
+          <p class="muted">坐席是本平台账号，服务关系与路由在本平台「客服」页配置，媒体由本平台 WebRTC 承载。网关大屏默认走此模式。</p>
+          <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">客服坐席</span></div>
+        </div>
+        <div class="mode-card"><b>中转 relay</b>
+          <p class="muted">服务方在自建系统维护坐席与路由；本平台收到呼叫后向服务方 <code>endpoint</code> 推送 <code>call.incoming</code> webhook（含一次性票据），由服务方接听。本平台只做中转与媒体回落。</p>
+          <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">服务方系统</span></div>
+        </div>
+        <div class="mode-card"><b>直连 direct</b>
+          <p class="muted">网关与服务方系统按本规范直连，本平台不参与呼叫，仅提供账号目录与服务发现。适合自有值守系统的客户。</p>
+          <div class="flow"><span class="node">网关</span>→<span class="node hi">服务方系统</span><span class="muted">（不经本平台）</span></div>
+        </div>
+      </div>
+      <div class="note">聊天平台是<strong>可插拔</strong>的：既可作为中间层（托管/中转），也可被绕过（直连）；可以在本平台值守，也可以在客户自研值守系统值守。服务方系统按同一份规范接入即可。</div>
+    </section>
+
+    <section class="doc-card">
+      <h2>2. 如何申请接入</h2>
+      <ol>
+        <li>联系平台管理员，登记接入方名称与用途，获取一对 <code>x-api-key</code>（服务端共享密钥）与网关编号（标准账号）。</li>
+        <li>管理员在服务端配置 <code>DUTY_PROVISION_SECRET</code>，并用《账号登记》接口幂等创建接入账号；网关编号即账号。</li>
+        <li>在《服务注册表》中确认或新建服务（默认已有 <code>duty</code> / 托管）。中转/直连模式需提供 <code>endpoint</code>，可设置回调令牌用于签名校验。</li>
+        <li>按第 4 节接口对接；<strong>密钥只能保存在服务端，禁止下发到浏览器</strong>。</li>
+      </ol>
+      <p class="muted">鉴权：所有 <code>/api/open/v1/*</code> 请求头带 <code>x-api-key: &lt;你的密钥&gt;</code>。密钥错误 <code>401 BAD_KEY</code>，未配置 <code>503 OPEN_API_DISABLED</code>。</p>
+    </section>
+
+    <section class="doc-card">
+      <h2>3. 账号体系</h2>
+      <p>所有账号（真人、网关编号、坐席工号）统一写入标准账号表，以手机号/编号字段作为登录账号，同一套 WebSocket 信令与 WebRTC 媒体。</p>
+      <h3>账号登记（幂等） · POST /api/open/v1/account</h3>
+      <table><thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead><tbody>
+        <tr><td>account</td><td>string</td><td>登录账号，<code>^[A-Za-z0-9][A-Za-z0-9_@.-]{0,63}$</code></td></tr>
+        <tr><td>name</td><td>string</td><td>显示名称，可选</td></tr>
+        <tr><td>password</td><td>string</td><td>初始密码，可选；留空随机</td></tr>
+        <tr><td>gateway</td><td>bool</td><td>是否网关账号，可选</td></tr>
+      </tbody></table>
+      <p>账号查找：<code>GET /api/open/v1/account/lookup?account=&lt;账号&gt;</code> → <code>{ userId, account, name }</code>。</p>
+    </section>
+
+    <section class="doc-card">
+      <h2>4. 呼叫与媒体</h2>
+      <h3>4.1 一次性票据 · POST /api/open/v1/ticket</h3>
+      <p>REST 控制面与浏览器媒体面通过一次性票据关联：第三方服务端取票据，浏览器打开返回的 <code>webUrl</code> 自动登录并发起呼叫。票据 90 秒过期、一次性。</p>
+      <table><thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead><tbody>
+        <tr><td>account</td><td>string</td><td>以哪个账号登录</td></tr>
+        <tr><td>flag / serviceKey</td><td>string</td><td>登录后按服务标志呼叫，默认 <code>duty</code></td></tr>
+        <tr><td>callTarget</td><td>string</td><td>按账号直呼（与 flag 二选一）</td></tr>
+        <tr><td>video</td><td>bool</td><td>是否视频呼叫</td></tr>
+      </tbody></table>
+      <p>返回 <code>{ ticket, expiresIn, webUrl }</code>。浏览器打开 <code>webUrl</code> → 兑换会话 → 按标志/账号自动呼叫 → WebRTC 接听。</p>
+
+      <h3>4.2 服务端发起呼叫 · POST /api/open/v1/call</h3>
+      <p>由服务端让呼叫方的一个在线终端向目标振铃。<code>flag</code>（按服务路由）与 <code>toAccount</code>（账号直呼）二选一；返回 <code>{ ok, callId, target }</code>。接听/挂断/音视频在被叫的 WebRTC 客户端完成。</p>
+
+      <h3>4.3 按服务模式呼叫 · POST /api/open/v1/call-service</h3>
+      <p>与 4.2 相同，但先查服务注册表并按 <code>mode</code> 路由：</p>
+      <table><thead><tr><th>mode</th><th>行为</th><th>返回要点</th></tr></thead><tbody>
+        <tr><td>hosted</td><td>平台托管坐席，走 4.2</td><td><code>mode:'hosted'</code> + callId</td></tr>
+        <tr><td>relay</td><td>向 endpoint 推 <code>call.incoming</code>，携带票据</td><td><code>webhookDelivered</code> + webUrl</td></tr>
+        <tr><td>direct</td><td>返回服务方 endpoint 与握手信息，平台不参与</td><td><code>endpoint</code> + handshake</td></tr>
+      </tbody></table>
+      <p>请求体：<code>{ from, serviceKey, video, callerName }</code>。错误码：<code>NO_SERVICE</code>（服务不存在/停用）、<code>CALLER_OFFLINE</code>、<code>NO_ONLINE_AGENT</code>。</p>
+
+      <h3>4.4 中转模式回调约定（服务方实现）</h3>
+      <p>relay 模式下，本平台向服务方 <code>endpoint</code> POST JSON，若配置了回调令牌则带 <code>x-webth-signature: sha256=&lt;HMAC-SHA256(body)&gt;</code>。事件体：</p>
+      <pre><code>{
+  "event": "call.incoming", "serviceKey": "fire-alarm",
+  "callId": "…", "from": "100000100008", "callerName": "网关 100000100008",
+  "video": false, "ticket": "&lt;48位票据&gt;",
+  "webUrl": "/?ticket=…&amp;autocall=fire-alarm", "expiresIn": 90, "timestamp": 1700000000000
+}</code></pre>
+      <p class="muted">服务方可用 <code>ticket</code> 直接调 <code>/api/duty/gateway/exchange</code> 换会话，或用 <code>webUrl</code> 在坐席浏览器回落接听。</p>
+
+      <h3>4.5 通话记录 · GET /api/open/v1/records?account=&lt;账号&gt;&amp;limit=20</h3>
+      <p>返回 <code>{ userId, records: [...] }</code>，含时间、时长、是否接通。</p>
+    </section>
+
+    <section class="doc-card">
+      <h2>5. 服务注册表（管理员/对接方）</h2>
+      <p>统一前缀 <code>/api/open/v1/service*</code>，共用 <code>x-api-key</code> 鉴权。默认服务 <code>duty</code>（托管，不可删除）。</p>
+      <table><thead><tr><th>操作</th><th>方法与路径</th><th>Body / 参数</th></tr></thead><tbody>
+        <tr><td>服务列表</td><td><code>GET /services</code></td><td>—</td></tr>
+        <tr><td>单个服务</td><td><code>GET /service?serviceKey=</code></td><td>—</td></tr>
+        <tr><td>新建/更新</td><td><code>POST /service</code></td><td><code>{ serviceKey, name, mode, endpoint, callbackToken, enabled }</code></td></tr>
+        <tr><td>删除</td><td><code>DELETE /service?serviceKey=</code></td><td>—</td></tr>
+      </tbody></table>
+      <p><code>mode</code> 取 <code>hosted</code>/<code>relay</code>/<code>direct</code>；非托管模式必须提供 <code>endpoint</code>（http(s)）。当前服务列表：</p>
+      <div id="serviceList" class="muted">加载中…</div>
+
+      <h3>托管模式的坐席配置（兼容原客服配置接口）</h3>
+      <table><thead><tr><th>操作</th><th>方法与路径</th><th>Body / 参数</th></tr></thead><tbody>
+        <tr><td>读配置</td><td><code>GET /duty/config</code></td><td>—</td></tr>
+        <tr><td>保存标志</td><td><code>POST /duty/flag</code></td><td><code>{flag,name,defaultGroup,enabled}</code></td></tr>
+        <tr><td>新建/更新组</td><td><code>POST /duty/group</code></td><td><code>{flag,name,priority}</code></td></tr>
+        <tr><td>加入坐席</td><td><code>POST /duty/member</code></td><td><code>{flag,group,userId,priority?}</code></td></tr>
+        <tr><td>移除坐席</td><td><code>DELETE /duty/member?flag=&amp;group=&amp;userId=</code></td><td>—</td></tr>
+        <tr><td>呼叫方路由</td><td><code>POST /duty/caller</code></td><td><code>{flag,callerAccount,group}</code></td></tr>
+        <tr><td>上下岗</td><td><code>POST /duty/status</code></td><td><code>{account,flag,onDuty}</code></td></tr>
+      </tbody></table>
+      <p class="muted">路由优先级：呼叫方账号精确匹配组 → 默认组 → 组内在线在岗坐席全部振铃 → 首个接听者获得会话。</p>
+    </section>
+
+    <section class="doc-card">
+      <h2>6. 错误码</h2>
+      <table><thead><tr><th>code</th><th>HTTP</th><th>含义</th></tr></thead><tbody>
+        <tr><td>BAD_KEY / NO_KEY</td><td>401</td><td>密钥无效 / 未配置</td></tr>
+        <tr><td>OPEN_API_DISABLED</td><td>503</td><td>服务端未开启对接</td></tr>
+        <tr><td>BAD_ACCOUNT / NO_USER</td><td>400</td><td>账号格式非法 / 不存在</td></tr>
+        <tr><td>NO_SERVICE / BAD_MODE / NO_ENDPOINT</td><td>400</td><td>服务不存在 / 模式非法 / 缺少 endpoint</td></tr>
+        <tr><td>BAD_TICKET / EXPIRED_TICKET</td><td>400</td><td>票据无效 / 过期</td></tr>
+        <tr><td>CALLER_OFFLINE / NO_ONLINE_AGENT / TARGET_OFFLINE</td><td>400</td><td>主叫离线 / 无在线在岗坐席 / 被叫离线</td></tr>
+      </tbody></table>
+    </section>
+
+    <section class="doc-card">
+      <h2>7. 端到端示例（网关大屏呼叫客服，托管模式）</h2>
+      <pre><code># 1. 服务端：凭账号取一次性票据（密钥不出服务端）
+curl -s -X POST https://&lt;host&gt;/api/open/v1/ticket \
+  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
+  -d '{"account":"100000100008","flag":"duty"}'
+
+# 2. 返回 {ticket, webUrl}；网关页面内嵌打开 webUrl（不弹新窗口）
+#    页面自动登录为网关账号并按 duty 标志呼叫，坐席端接听，WebRTC 通话。
+
+# 3. 直连/中转：先切换服务模式，再用 call-service
+curl -s -X POST https://&lt;host&gt;/api/open/v1/service \
+  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
+  -d '{"serviceKey":"fire-alarm","name":"火警值守","mode":"relay","endpoint":"https://partner.example/cs"}'
+
+curl -s -X POST https://&lt;host&gt;/api/open/v1/call-service \
+  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
+  -d '{"from":"100000100008","serviceKey":"fire-alarm"}'</code></pre>
+      <div class="note">网关侧「呼叫客服」按钮不再弹窗：点击后请求网关后端 <code>/api/duty/ticket</code> → 本规范票据接口 → 在按钮上展示「呼叫中 / 通话中 MM:SS」，媒体由隐藏 iframe 承载。</div>
+    </section>
+  </div>
+
+  <script src="/vendor/mediasoup-client.js?v=__V__"></script>
+  <script src="/theme.js?v=__V__"></script>
+  <script src="/auth-ui.js?v=__V__"></script>
+  <script src="/openapi-ui.js?v=__V__"></script>
+</body>
+</html>

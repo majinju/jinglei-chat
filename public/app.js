@@ -211,7 +211,10 @@ class VoiceClient {
     this._initiator = false;
     this._failedWhileHidden = false;
     this._recoverTimer = null;
-    // ---- 值守中心：网关/第三方页面带 ?autocall=<标志> 打开时，连接就绪后自动发起呼叫 ----
+    // ---- P29：网关内嵌呼叫组件（widget=1），把通话状态回报父窗口做按钮状态机 ----
+    this.widgetMode = typeof window.webthDutyGateway?.widget === 'function'
+      ? window.webthDutyGateway.widget() : false;
+    // ---- 客服中心：网关/第三方页面带 ?autocall=<标志> 打开时，连接就绪后自动发起呼叫 ----
     this.autoDutyFlag = window.webthDutyGateway?.autoFlag?.() || '';
     // 第三方标准接入：?autocallUser=<账号> 连接就绪后按账号直呼
     this.autoCallUser = window.webthDutyGateway?.autoUser?.() || '';
@@ -505,7 +508,8 @@ class VoiceClient {
         break;
 
       case 'duty-unavailable':
-        this.showToast(msg.message || '当前没有在线在岗的值守人员', 4000);
+        this.showToast(msg.message || '当前没有在线在岗的客服坐席', 4000);
+        this._reportWidgetState('failed', { reason: msg.message || '当前没有在线在岗的客服坐席' });
         this.endCall(true, 'duty-unavailable');
         break;
 
@@ -593,12 +597,14 @@ class VoiceClient {
             : '对方拒绝了通话',
           4500,
         );
+        this._reportWidgetState('failed', { reason: msg.reason === 'mic-unavailable' ? '对方设备无法使用麦克风' : '对方拒绝了通话' });
         this.endCall(false);
         break;
 
       case 'busy':
         this._clearRingTimeout();
         this.showToast('对方正在通话中');
+        this._reportWidgetState('failed', { reason: '对方正在通话中' });
         this.endCall(false);
         break;
 
@@ -1480,7 +1486,9 @@ class VoiceClient {
     const show = mobile && (
       (nav === 'meet' && this.meetingActive) ||
       (nav === 'chat' && dmOpen) ||
-      nav === 'moments'
+      nav === 'moments' ||
+      // 应用/客服中心：主区域承载 appsView（内嵌客服配置 iframe），手机端必须显示
+      nav === 'apps'
     );
     this.dom.appShell?.classList.toggle('mobile-main', show);
   }
@@ -2981,6 +2989,28 @@ class VoiceClient {
     if (state !== 'connecting') this._clearConnectTimeout();
     if (state === 'offline') this.setBadge('offline', '离线');
     else if (state === 'idle' && this.id) this.setBadge('online', '在线');
+    this._reportWidgetState(state);
+  }
+
+  /**
+   * P29：内嵌呼叫组件（网关大屏）把通话状态回报父窗口。
+   * 网关据此在「呼叫客服」按钮上显示 呼叫中 / 通话中 MM:SS / 提示，不弹新窗口。
+   * 消息类型 cs-call-state：{state:'calling'|'connected'|'idle'|'failed', durationSec, reason}
+   */
+  _reportWidgetState(state, extra = {}) {
+    if (!this.widgetMode || window.parent === window) return;
+    const map = { calling: 'calling', connecting: 'calling', connected: 'connected', idle: 'idle', incoming: 'calling' };
+    const mapped = map[state] || state;
+    let durationSec = 0;
+    if (mapped === 'connected' && this.startedAt) {
+      durationSec = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
+    }
+    try {
+      window.parent.postMessage({
+        type: 'cs-call-state', state: mapped, durationSec,
+        peerName: this.peerName || null, ...extra,
+      }, '*');
+    } catch { /* 跨窗口不可达时忽略 */ }
   }
 
   /** 状态文案：页面在后台时明确标注，避免用户误以为通话断了 */
@@ -3010,6 +3040,8 @@ class VoiceClient {
     const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
     const ss = String(seconds % 60).padStart(2, '0');
     this.dom.timer.textContent = `${mm}:${ss}`;
+    // P29：每半秒把实时时长回报父窗口（网关按钮实时计时）
+    this._reportWidgetState('connected', { durationSec: seconds });
   }
 
   /**
