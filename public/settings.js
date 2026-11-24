@@ -235,6 +235,8 @@
   // ---------- P17：原生能力 / 本地存储 ----------
   async function renderNativePanel() {
     const bridge = window.JingleiNativeBridge;
+    // Web 端不展示原生能力/本地存储分区，仅安卓客户端可见
+    $('nativeSettingsGroup')?.classList.toggle('hidden', !bridge?.isNative);
     const title = $('nativeModeTitle');
     const note = $('nativeModeNote');
     const permBtn = $('nativePermBtn');

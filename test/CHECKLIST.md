@@ -167,3 +167,9 @@ Web 浏览器（Edge 假媒体设备，登录 B=196）↔ 安卓真机 WebView�
 - **3 空录音文件**：生产库确认大量 `file_path=NULL` 的 `call-end` 通话历史混入录音列表；API 列表与计数统一过滤，无文件条目不再显示。覆盖用例 9.7。
 - **4 常驻通知**：守护通道降为 MIN + 设置页可关闭（关闭后牺牲实时性）；保留前台服务是国产 ROM 上无厂商推送时的必要代价。覆盖用例 10.x。
 - **回归**：P23 双 Web 通话 7/7；P24 修正了"多终端振铃只拒接一端"的错误断言（主叫保持 calling 是正确的）；P25/P26 真机脚本需设备重新连接后复跑（本轮 adb 未检测到设备）。
+
+### 2026-11-24 P28 轮（图标 / 设置页）
+- **1 安卓图标**：`scripts/gen-android-assets.js` 从 `public/logo.svg` 生成 5 档 mipmap 的方形/圆形/自适应前景图标与全部 splash 图；已目视验证桌面图标、圆形图标、透明前景、启动页均为 Web 端蓝色圆环+闪电+静雷 logo。
+- **2 设置页**：`nativeSettingsGroup` 浏览器端默认隐藏，`renderNativePanel()` 仅在原生客户端显示，Web 端系统设置保留主题与消息通知。覆盖用例 9.2/9.5。
+- **验证**：`npm test` 116 项 92 pass / 0 fail / 24 skip；`assembleDebug` BUILD SUCCESSFUL。
+- **待真机**：adb 未检测到设备，新 APK 尚未安装；连接后需安装 `capacitor/android/app/build/outputs/apk/debug/app-debug.apk` 并确认桌面图标与启动页，随后补跑 P25/P26。

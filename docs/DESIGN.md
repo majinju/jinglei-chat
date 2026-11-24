@@ -314,3 +314,13 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 4. **常驻通知与微信的差异**：微信有厂商系统推送/白名单通道，普通应用在国内 ROM 上无法用轻量方式保证后台实时可达，前台服务通知是 Android 的硬性要求。优化：守护通道改为 `IMPORTANCE_MIN`（换 channel id 以便老设备升级）、通知 `PRIORITY_MIN` 且不显示时间；同时在"设置 - 原生能力"新增**后台守护开关**，用户可主动关闭常驻通知（关闭后消息/来电可能延迟或漏掉，界面有明确说明）。
 
 **验证**：`npm test` 116 项 → 92 pass / 0 fail / 24 skip；新增 P27 信令 2 例（信使断开不清来电、重连接管、宽限期到期未接听）与 DB 1 例（过滤无文件通话记录）；`test/p24-web2web-misc.js` 修正断言：同账号多个终端同时振铃时，拒绝其中一端后主叫继续振铃属正确行为。生产 HEAD `def3c0e`，HTTPS 200，静态资源已包含 P27 改动。
+
+### P28：安卓图标统一为 Web 端 logo / Web 端隐藏原生能力分区
+1. **图标替换**：此前安卓启动器与启动页仍是 Capacitor 默认图标（蓝色 X / 机器人）。新增 `scripts/gen-android-assets.js`，用系统 Edge 渲染 Web 端通用图标 `public/logo.svg`（蓝色圆环 + 闪电 + "静雷"），生成：
+   - 各密度 `mipmap-*` 的 `ic_launcher.png`（白底方形）、`ic_launcher_round.png`（白底圆形）；
+   - 自适应图标前景 `ic_launcher_foreground.png`（透明底，logo 缩至 66/108dp 安全区），背景色维持白色；
+   - 全部 `drawable*` 下的 `splash.png`，启动页与桌面图标视觉统一。
+   以后 logo 变更只需替换 `public/logo.svg` 并重跑该脚本。
+2. **设置页分区收敛**：用户指出 Web 端不需要“原生能力 & 本地存储”。该分组现在默认带 `hidden`，仅 `JingleiNativeBridge.isNative` 为真（安卓客户端）时由 `renderNativePanel()` 显示；浏览器端不再展示原生模式说明、授权、后台守护与本地缓存统计，消息通知设置仍保留在系统设置中。
+
+**验证**：`npm test` 116 项 → 92 pass / 0 fail / 24 skip；安卓 `assembleDebug` 构建成功。真机图标需设备连接后安装 APK 复核。
