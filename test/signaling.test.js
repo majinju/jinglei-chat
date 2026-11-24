@@ -715,3 +715,43 @@ test('P27：后台信使振铃宽限期到期才通知主叫未接听', async ()
   assert.equal(caller.last('hangup')?.reason, 'no-answer');
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
 });
+
+test('反向呼叫（apiCall）：坐席终端休眠（页签切后台）仍可发起，不误判为不在线', async () => {
+  const hub = new SignalingHub();
+  const agent = new FakeSocket();
+  const gateway = new FakeSocket();
+  hub.attach(agent, { clientKey: 'agent-pc', userId: 11 });
+  hub.attach(gateway, { clientKey: 'gateway-screen', userId: 22 });
+  const gatewayId = gateway.last('welcome').id;
+
+  // 坐席在配置页点「呼叫网关」：工作台页签已切到后台 → 终端休眠
+  hub.handle(agent, JSON.stringify({ type: 'sleep' }));
+  assert.equal(hub.clients.get(agent).awake, false, '前置条件：坐席终端已休眠');
+
+  const out = hub.apiCall(11, hub.findAllClientsByUserId(22));
+  assert.equal(out.ok, true, '休眠只是不在前台，WS 还在，呼叫必须照常发起');
+  assert.equal(agent.last('calling').to, gatewayId);
+  assert.equal(gateway.last('incoming').from, agent.last('welcome').id);
+
+  // 坐席确实没有任何在线终端时才算离线
+  hub.detach(agent);
+  const offline = hub.apiCall(11, hub.findAllClientsByUserId(22));
+  assert.equal(offline.ok, false);
+  assert.equal(offline.code, 'CALLER_OFFLINE');
+});
+
+test('反向呼叫（apiCall）：前台终端优先，多个终端里挑醒着的那个当主叫', async () => {
+  const hub = new SignalingHub();
+  const asleep = new FakeSocket();
+  const awake = new FakeSocket();
+  const gateway = new FakeSocket();
+  hub.attach(asleep, { clientKey: 'agent-bg', userId: 11 });
+  hub.attach(awake, { clientKey: 'agent-fg', userId: 11 });
+  hub.attach(gateway, { clientKey: 'gateway-screen', userId: 22 });
+  hub.handle(asleep, JSON.stringify({ type: 'sleep' }));
+
+  const out = hub.apiCall(11, hub.findAllClientsByUserId(22));
+  assert.equal(out.ok, true);
+  assert.equal(hub.clients.get(awake).state, CLIENT_STATE.CALLING, '应由前台终端发起');
+  assert.equal(hub.clients.get(asleep).state, CLIENT_STATE.IDLE);
+});

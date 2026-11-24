@@ -153,3 +153,16 @@ test('协议收口：界面与代码里不再有「模式」概念', () => {
   assert(!dutySrc.includes("ESCAPE '\\'"), "LIKE 转义符必须用 '!' 而不是反斜杠（MySQL 会语法错误）");
   assert(dutySrc.includes("ESCAPE '!'"), 'LIKE 转义符统一用 !');
 });
+
+test('反向呼叫：呼叫方自身不在线时给出「打开工作台」的明确指引，不混成「网关忙」', () => {
+  const apiSrc = fs.readFileSync(path.join(root, 'lib/services/api.js'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(root, 'public/duty-ui.js'), 'utf8');
+
+  // 三种失败原因必须分开：自己没开工作台 / 网关不在线 / 网关忙
+  assert.ok(apiSrc.includes("result.code === 'CALLER_OFFLINE'"), '必须区分呼叫方离线');
+  assert.ok(apiSrc.includes("result.code === 'TARGET_OFFLINE'"), '必须区分被叫离线');
+  assert.ok(/工作台不在线/.test(apiSrc), '提示要指出是坐席自己的工作台没开');
+  assert.ok(uiSrc.includes("err.code === 'CALLER_OFFLINE'"), '界面要能识别该错误码');
+  assert.ok(uiSrc.includes("text: '打开工作台'"), '界面要给出打开工作台的入口');
+  assert.ok(uiSrc.includes('通话在客服工作台中进行'), '要说明通话发生在工作台，不在配置页');
+});

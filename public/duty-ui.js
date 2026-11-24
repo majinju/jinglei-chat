@@ -13,12 +13,21 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
-  const msg = (text, bad = false) => {
+  // 提示条带超时自动消失；seq 防止旧定时器把新提示清掉
+  let seq = 0;
+  const msg = (text, bad = false, link = null) => {
     const box = $('#dutyMsg');
     if (!box) return;
-    box.textContent = text || '';
+    seq += 1;
+    const mine = seq;
     box.style.color = bad ? 'var(--danger)' : 'var(--success)';
-    if (text) setTimeout(() => { if (box.textContent === text) box.textContent = ''; }, 4000);
+    if (!text) { box.textContent = ''; return; }
+    if (link) {
+      box.innerHTML = `${esc(text)} <a href="${esc(link.href)}" target="_blank" rel="noopener">${esc(link.text)}</a>`;
+    } else {
+      box.textContent = text;
+    }
+    setTimeout(() => { if (seq === mine) box.textContent = ''; }, 6000);
   };
 
   const state = {
@@ -135,11 +144,19 @@
         `<button class="duty-btn sm" type="button" data-call="${esc(d.account)}">呼叫</button>`,
       ]));
       bindRowButtons(el, 'data-call', async (d) => {
+        const account = d.call;
         try {
-          msg(`正在呼叫网关 ${d.call}`);
-          await api('/api/duty/call-gateway', { method: 'POST', body: JSON.stringify({ account: d.call }) });
-          msg(`已向网关 ${d.call} 发起呼叫`);
-        } catch (err) { msg(err.message, true); }
+          msg(`正在呼叫网关 ${account}…`);
+          await api('/api/duty/call-gateway', { method: 'POST', body: JSON.stringify({ account }) });
+          // 通话界面在客服工作台里（本页只是配置），必须说清楚，否则坐席会在这里干等
+          msg(`已向网关 ${account} 发起呼叫，通话在客服工作台中进行`, false, { href: '/', text: '打开工作台' });
+        } catch (err) {
+          if (err.code === 'CALLER_OFFLINE') {
+            msg(err.message, true, { href: '/', text: '打开工作台' });
+          } else {
+            msg(err.message, true);
+          }
+        }
       });
       pager($('#callablePager'), data, loadCallable);
     } catch (err) {
