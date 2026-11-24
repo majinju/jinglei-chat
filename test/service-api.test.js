@@ -145,4 +145,11 @@ test('协议收口：界面与代码里不再有「模式」概念', () => {
     assert.ok(dutyJs.includes(ep), `配置页应调用 ${ep}`);
   }
   assert.ok(dutyJs.includes('pages'), '列表必须分页');
+
+  // SQL 方言红线：LIKE 的转义符不能是反斜杠。
+  // MySQL 字符串里 '\' 会被当成转义起始符，`ESCAPE '\\'` 直接语法错误——
+  // 本地 SQLite 能跑通，生产 MySQL 全是 400，只能靠这条断言守住。
+  const dutySrc = fs.readFileSync(path.join(root, 'lib/services/duty.js'), 'utf8');
+  assert(!dutySrc.includes("ESCAPE '\\'"), "LIKE 转义符必须用 '!' 而不是反斜杠（MySQL 会语法错误）");
+  assert(dutySrc.includes("ESCAPE '!'"), 'LIKE 转义符统一用 !');
 });
