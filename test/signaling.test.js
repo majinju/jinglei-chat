@@ -550,3 +550,168 @@ test('会议与 1:1 呼叫互斥', async () => {
   hub.handle(sockets[1], JSON.stringify({ type: 'call', to: ids[0] }));
   assert.equal(sockets[1].last('busy').from, ids[0]);
 });
+
+// ============ P22：原生后台消息通道不污染通话路由 ============
+test('P22：notifyOnly 终端不参与呼叫路由，避免来电被后台信使 WS 吞掉', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket(); // 原生后台信使 WS
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'webview', userId: 22 });
+  hub.attach(messenger, { notifyOnly: true, userId: 22 }); // ?notify=1
+  const webviewId = webview.last('welcome').id;
+
+  // findAllClientsByUserId 默认排除 notifyOnly；显式 includeNotify=true 才包含
+  assert.equal(hub.findAllClientsByUserId(22).length, 1);
+  assert.equal(hub.findAllClientsByUserId(22, true).length, 2);
+
+  // 呼叫 22 → 只振铃 WebView，后台信使 WS 收不到来电（它无法处理信令）
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  assert.ok(webview.last('incoming'), 'WebView 必须收到来电');
+  assert.equal(messenger.last('incoming'), undefined, '后台信使 WS 不应收到来电');
+  assert.equal(caller.last('calling').to, webviewId);
+  assert.equal(caller.last('calling').ringCount, 1);
+
+  // P26：对方只有后台信使在线（安卓退到后台）→ 由原生弹来电提醒，不再误报不在线
+  const hub2 = new SignalingHub();
+  const c2 = new FakeSocket();
+  const m2 = new FakeSocket();
+  hub2.attach(c2, { userId: 11 });
+  hub2.attach(m2, { notifyOnly: true, userId: 22, clientKey: 'android-key' });
+  hub2.handle(c2, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  assert.equal(c2.last('error')?.message, undefined);
+  assert.equal(c2.last('calling').viaNotify, true);
+  assert.equal(m2.last('incoming')?.viaNotify, true);
+  assert.equal(m2.last('incoming')?.video, true);
+});
+
+// ============ P26：后台信使代振铃 + 回前台转交 WebView ============
+test('P26：后台信使不得顶替普通终端编号（即使同一 clientKey）', async () => {
+  const hub = new SignalingHub();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(webview, { clientKey: 'android-key', userId: 22 });
+  const webviewId = webview.last('welcome').id;
+
+  // 主 WS 断开进入休眠后，后台信使用同一 key 接入，必须新分配编号
+  hub.detach(webview);
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  const messengerId = messenger.last('welcome').id;
+  assert.notEqual(messengerId, webviewId, '后台信使不能复用 WebView 终端编号');
+  assert.equal(hub.byKey.get('android-key'), webviewId, 'byKey 仍指向 WebView 终端');
+  assert.equal(hub.findAllClientsByUserId(22).length, 0);
+  assert.equal(hub.findAllClientsByUserId(22, true).length, 1);
+});
+
+test('P26：原生上报后台后，休眠 WebView 不再抢占来电路由', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'android-key', userId: 22 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  assert.equal(hub.clients.get(webview).awake, false, '原生 onPause 应把 WebView 标记为后台');
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(webview.last('incoming'), undefined, '后台 WebView 不应被选中振铃');
+  assert.equal(caller.last('calling').viaNotify, true, '应改由后台信使代振铃');
+  assert.ok(messenger.last('incoming'));
+
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: true }));
+  assert.equal(hub.clients.get(webview).awake, true, '回到前台应恢复活跃');
+});
+
+test('P26：WebView 带同一 key 重连时，后台来电转交到 WebView 并可接听', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  assert.ok(messenger.last('incoming'), '后台信使应先收到来电提醒');
+
+  const back = new FakeSocket();
+  hub.attach(back, { clientKey: 'android-key', userId: 22 });
+  const incoming = back.last('incoming');
+  assert.ok(incoming, 'WebView 重连后必须收到转交的来电');
+  assert.equal(incoming.handedOff, true);
+  assert.equal(incoming.callId, messenger.last('incoming').callId);
+  assert.equal(caller.last('calling').to, back.last('welcome').id, '主叫目标应切换到 WebView 终端');
+
+  hub.handle(back, JSON.stringify({ type: 'accept' }));
+  assert.ok(caller.last('accepted'), '转交后应能正常接听');
+});
+
+test('P22：振铃中某一终端断开不误挂主叫，全部终端不可达才提示离线', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const phone = new FakeSocket();
+  const pc = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(phone, { clientKey: 'phone', userId: 22 });
+  hub.attach(pc, { clientKey: 'pc', userId: 22 });
+
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(caller.last('calling').ringCount, 2);
+
+  // 手机端振铃中断开 → 主叫不应收到 peer-left，通话状态保持
+  hub.detach(phone);
+  assert.equal(caller.last('hangup'), undefined, '仅一个终端断开不应挂掉主叫');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+
+  // 电脑端也断开 → 全部振铃终端不可达，主叫才收到 peer-left
+  hub.detach(pc);
+  assert.equal(caller.last('hangup')?.reason, 'peer-left');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
+});
+
+// ============ P27：后台来电通知竞态修复 ============
+test('P27：后台信使断开不清掉来电，重连后接管并重新提醒', async () => {
+  const hub = new SignalingHub({ notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  const callId = messenger.last('incoming').callId;
+
+  hub.detach(messenger);
+  assert.equal(caller.last('hangup'), undefined, '信使 WS 短暂断开不能立刻挂断主叫');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+
+  const messenger2 = new FakeSocket();
+  hub.attach(messenger2, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  assert.equal(messenger2.last('incoming')?.callId, callId, '新 WS 应接管并重新弹出同一来电');
+  assert.equal(messenger2.last('incoming')?.video, true);
+  assert.equal(caller.last('hangup'), undefined);
+
+  const back = new FakeSocket();
+  hub.attach(back, { clientKey: 'android-key', userId: 22 });
+  assert.equal(back.last('incoming')?.handedOff, true, '回前台后来电应转交 WebView');
+  assert.equal(caller.last('calling')?.to, back.last('welcome').id);
+  hub.handle(back, JSON.stringify({ type: 'accept' }));
+  assert.ok(caller.last('accepted'), '转交后仍可正常接听');
+});
+
+test('P27：后台信使振铃宽限期到期才通知主叫未接听', async () => {
+  let clock = 1_700_000_000_000;
+  const hub = new SignalingHub({ now: () => clock, notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  hub.detach(messenger);
+
+  clock += 4000;
+  hub.sweep();
+  assert.equal(caller.last('hangup'), undefined, '宽限期内不应挂断');
+
+  clock += 2000;
+  hub.sweep();
+  assert.equal(caller.last('hangup')?.reason, 'no-answer');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
+});

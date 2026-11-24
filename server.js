@@ -258,10 +258,14 @@ function createApp(options = {}) {
   server.on('upgrade', async (req, socket, head) => {
     let pathname;
     let clientKey = '';
+    let notifyOnly = false;
     try {
       const url = new URL(req.url, 'http://localhost');
       pathname = url.pathname;
       clientKey = (url.searchParams.get('k') ?? '').slice(0, 64);
+      // P22：原生后台信使的 WS 仅用于接收私聊消息弹通知，不承载 WebRTC 通话信令。
+      // 打上标记后，呼叫路由会排除它，避免来电/offer 被这条无法处理信令的连接吞掉。
+      notifyOnly = url.searchParams.get('notify') === '1';
     } catch {
       socket.destroy();
       return;
@@ -294,6 +298,7 @@ function createApp(options = {}) {
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.clientKey = clientKey;
       ws.userId = userId;
+      ws.notifyOnly = notifyOnly;
       wss.emit('connection', ws, req);
     });
   });
@@ -325,7 +330,7 @@ function createApp(options = {}) {
   };
 
   wss.on('connection', (ws) => {
-    hub.attach(ws, { clientKey: ws.clientKey, userId: ws.userId });
+    hub.attach(ws, { clientKey: ws.clientKey, userId: ws.userId, notifyOnly: ws.notifyOnly });
     ws.on('message', (data) => {
       // P3：聊天类消息优先交 ChatService；返回 false 表示不是聊天消息，交回 signaling
       if (ws.userId) {

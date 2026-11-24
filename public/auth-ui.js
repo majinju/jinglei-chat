@@ -220,6 +220,11 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || '操作失败');
+      // P19：保存 sessionToken 供 Capacitor 原生后台信使服务复用登录态建立 WS 长连接。
+      // 该 token 与 HttpOnly Cookie 指向同一会话，仅存本地、不参与任何业务逻辑。
+      if (data.sessionToken) {
+        try { localStorage.setItem('jinglei-session-token', data.sessionToken); } catch { /* ignore */ }
+      }
       window.location.reload();
     } catch (err) {
       showError(err.message);
@@ -252,6 +257,10 @@
       const meRes = await fetch('/api/me');
       if (meRes.ok) {
         const me = await meRes.json();
+        // P19：Cookie 恢复登录时同样保存 token，供原生后台信使使用
+        if (me.sessionToken) {
+          try { localStorage.setItem('jinglei-session-token', me.sessionToken); } catch { /* ignore */ }
+        }
         return { allowed: true, user: me.user, config };
       }
     } catch { /* 视为未登录 */ }

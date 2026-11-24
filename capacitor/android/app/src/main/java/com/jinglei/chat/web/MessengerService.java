@@ -1,0 +1,349 @@
+package com.jinglei.chat.web;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
+
+import androidx.core.app.NotificationCompat;
+
+import org.json.JSONObject;
+
+import java.net.URLEncoder;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
+
+/**
+ * P19 后台信使服务：WebView 被系统冻结时，用原生长连接维持 WS，
+ * 收到私聊消息即弹系统通知。App 回到前台后由 WebView 接管（避免重复通知）。
+ */
+public class MessengerService extends Service {
+    private static final String TAG = "JingleiMessenger";
+    private static final String PREFS = "jinglei_messenger";
+    static final String PREF_COOKIE = "cookie";
+    static final String PREF_SELF_ID = "selfId";
+    static final String PREF_CONTACTS = "contacts";
+    static final String PREF_ENABLED = "enabled";
+    static final String PREF_CLIENT_KEY = "clientKey";
+
+    // P27：换 ID 让旧设备的 LOW 通道升级为 MIN（Android 不允许直接改已有通道的重要级别）
+    private static final String SVC_CHANNEL = "jinglei_messenger_svc_min";
+    private static final String MSG_CHANNEL = "jinglei_messages";
+    private static final int SVC_NOTIF_ID = 1001;
+
+    /** App 是否在前台：前台时原生不弹通知，交给 WebView。 */
+    static volatile boolean appInForeground = true;
+    /** 服务是否正在运行。 */
+    static volatile boolean running = false;
+    /** 当前来电通知 id，主叫取消或回到前台时清除。 */
+    static volatile int activeCallId = 0;
+
+    private OkHttpClient client;
+    private WebSocket ws;
+    // 每次 connect 递增：旧 WS 的 onClosed/onFailure 不得再触发重连，
+    // 否则 startMessenger 被重复调用时会形成"建连-关闭-重连"风暴，打断振铃中的来电。
+    private int wsGeneration = 0;
+    private static volatile WebSocket activeWs = null;
+    private PowerManager.WakeLock wakeLock;
+    private long reconnectDelay = 2000L;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable heartbeat = new Runnable() {
+        @Override public void run() {
+            sendBgState(ws);
+            handler.postDelayed(this, 25_000L);
+        }
+    };
+
+    /** P26：把 Activity 生命周期判定出的前后台状态同步给服务端，避免误振铃休眠的 WebView。 */
+    private static void sendBgState(WebSocket socket) {
+        if (socket == null) return;
+        try {
+            socket.send("{\"type\":\"bg-state\",\"foreground\":" + appInForeground + "}");
+        } catch (Exception ignored) {}
+    }
+
+    /** Activity.onPause/onResume 立即同步，不等下一次心跳。 */
+    static void syncBgState() { sendBgState(activeWs); }
+    private final Runnable reconnect = new Runnable() {
+        @Override public void run() { connect(); }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        createChannels();
+        client = new OkHttpClient.Builder()
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build();
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jinglei:messenger");
+            try { wakeLock.acquire(); } catch (Exception ignored) {}
+        }
+        running = true;
+        startForeground(SVC_NOTIF_ID, serviceNotification());
+        handler.post(heartbeat);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        connect();
+        return START_STICKY;
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onDestroy() {
+        running = false;
+        handler.removeCallbacks(heartbeat);
+        handler.removeCallbacks(reconnect);
+        if (ws != null) { try { ws.close(1000, "bye"); } catch (Exception ignored) {} }
+        activeWs = null;
+        if (wakeLock != null && wakeLock.isHeld()) { try { wakeLock.release(); } catch (Exception ignored) {} }
+        super.onDestroy();
+    }
+
+    private void createChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        // P27：降到 MIN，尽量不占状态栏/不发声；前台服务必须有通知，完全隐藏在国产 ROM 上不可靠。
+        try { manager.deleteNotificationChannel("jinglei_messenger_svc"); } catch (Exception ignored) {}
+        NotificationChannel svc = new NotificationChannel(SVC_CHANNEL, "后台消息守护", NotificationManager.IMPORTANCE_MIN);
+        svc.setDescription("保持消息实时可达（可在设置中关闭）");
+        manager.createNotificationChannel(svc);
+        NotificationChannel msg = new NotificationChannel(MSG_CHANNEL, "静雷聊天消息", NotificationManager.IMPORTANCE_HIGH);
+        msg.setDescription("新消息、好友申请与来电提醒");
+        msg.enableVibration(true);
+        manager.createNotificationChannel(msg);
+    }
+
+    private Notification serviceNotification() {
+        Intent open = new Intent(this, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pi = PendingIntent.getActivity(this, 2, open, flags);
+        return new NotificationCompat.Builder(this, SVC_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("静雷聊天")
+            .setContentText("消息守护运行中")
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build();
+    }
+
+    private SharedPreferences prefs() { return getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+
+    private void connect() {
+        SharedPreferences sp = prefs();
+        String cookie = sp.getString(PREF_COOKIE, "");
+        if (cookie == null || cookie.isEmpty()) return;
+        // P22：?notify=1 告诉服务端这条 WS 是原生后台信使；P26：补上 WebView 的终端 key，
+        // 无普通终端在线时可代收来电提醒，并在用户回到前台后把来电转交 WebView。
+        String url = "wss://trimdata.cn:2006/ws?notify=1";
+        String key = sp.getString(PREF_CLIENT_KEY, "");
+        if (key != null && !key.isEmpty()) {
+            try { url += "&k=" + URLEncoder.encode(key, "UTF-8"); } catch (Exception ignored) {}
+        }
+        Request req = new Request.Builder()
+            .url(url)
+            .addHeader("Cookie", cookie)
+            .addHeader("Origin", "https://trimdata.cn:2006")
+            .build();
+        final int generation = ++wsGeneration;
+        if (ws != null) { try { ws.close(1000, "reconnect"); } catch (Exception ignored) {} }
+        activeWs = ws = client.newWebSocket(req, new WebSocketListener() {
+            @Override public void onOpen(WebSocket webSocket, Response response) {
+                if (generation != wsGeneration) return;
+                Log.d(TAG, "WS connected");
+                reconnectDelay = 2000L;
+                sendBgState(webSocket);
+            }
+            @Override public void onMessage(WebSocket webSocket, String text) {
+                if (generation != wsGeneration) return;
+                try { handleMessage(text); } catch (Exception e) { Log.w(TAG, "msg error", e); }
+            }
+            @Override public void onMessage(WebSocket webSocket, ByteString bytes) { /* 忽略二进制 */ }
+            @Override public void onFailure(WebSocket webSocket, Throwable t, Response response) {
+                if (generation != wsGeneration) return;
+                Log.w(TAG, "WS failure: " + (t == null ? "" : t.getMessage()));
+                scheduleReconnect();
+            }
+            @Override public void onClosed(WebSocket webSocket, int code, String reason) {
+                if (generation != wsGeneration) return;
+                scheduleReconnect();
+            }
+        });
+    }
+
+    private void scheduleReconnect() {
+        handler.removeCallbacks(reconnect);
+        handler.postDelayed(reconnect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 60_000L);
+    }
+
+    private void handleMessage(String text) {
+        JSONObject msg;
+        try { msg = new JSONObject(text); } catch (Exception e) { return; }
+        String type = msg.optString("type");
+        if ("incoming".equals(type)) {
+            // P26：普通终端全部离线时，服务端把来电送到这条后台信使。
+            showCallNotification(
+                msg.optString("callId", ""),
+                msg.optInt("fromUserId", 0),
+                msg.optBoolean("video", false)
+            );
+            return;
+        }
+        if ("hangup".equals(type) || "rejected".equals(type)) {
+            clearCallNotification(this);
+            return;
+        }
+        if (!"dm-message".equals(type)) return;
+        // 服务端 reply 结构：{ type, scope, peerId, message:{ senderId, content, kind, ack, ... } }
+        JSONObject message = msg.optJSONObject("message");
+        if (message == null) return;
+        // 自己发的回执（ack）不弹
+        if (message.optBoolean("ack", false)) return;
+        int selfId = prefs().getInt(PREF_SELF_ID, 0);
+        int senderId = message.optInt("senderId", msg.optInt("peerId", 0));
+        if (selfId != 0 && senderId == selfId) return;
+        // 前台由 WebView 弹通知，原生跳过
+        if (appInForeground) return;
+        String content = message.optString("content", "");
+        String kind = message.optString("kind", "text");
+        String body = "image".equals(kind) ? "[图片]" : "file".equals(kind) ? "[文件]" : content;
+        if (body.length() > 80) body = body.substring(0, 80);
+        String name = contactName(senderId);
+        showMessageNotification(name, body, senderId);
+    }
+
+    /** P26：后台来电提醒——点击回前台，由 WebView 接回振铃并接听。 */
+    private void showCallNotification(String callId, int fromUserId, boolean video) {
+        String name = contactName(fromUserId);
+        String title = video ? name + " 视频通话" : name + " 语音通话";
+        String body = "点击打开并接听";
+        String tag = "jinglei-call-" + callId;
+        int id = 3000 + Math.abs(callId.hashCode()) % 100000;
+
+        Intent open = new Intent(this, MainActivity.class);
+        // P27：来电通知直接把 App 拉到前台，让 WebView 的接听弹窗像微信一样自动出现；
+        // 用户不必先展开通知栏再点一下（那几秒足够主叫超时判离线）。
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.putExtra("jinglei_notification", true);
+        open.putExtra("jinglei_title", title);
+        open.putExtra("jinglei_body", body);
+        open.putExtra("jinglei_tag", tag);
+        open.putExtra("jinglei_call", true);
+        open.putExtra("jinglei_call_id", callId);
+        open.putExtra("jinglei_from_id", fromUserId);
+        open.putExtra("jinglei_video", video);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pi = PendingIntent.getActivity(this, id, open, flags);
+
+        Notification n = new NotificationCompat.Builder(this, MSG_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .build();
+        try {
+            ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(tag, id, n);
+            activeCallId = id;
+        } catch (SecurityException ignored) {}
+    }
+
+    /** 主叫取消或 App 回到前台时，移除后台来电通知。 */
+    static void clearCallNotification(Context ctx) {
+        int id = activeCallId;
+        if (id == 0) return;
+        activeCallId = 0;
+        try {
+            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(id);
+        } catch (Exception ignored) {}
+    }
+
+    private String contactName(int senderId) {
+        try {
+            JSONObject contacts = new JSONObject(prefs().getString(PREF_CONTACTS, "{}"));
+            String n = contacts.optString(String.valueOf(senderId), "");
+            if (!n.isEmpty()) return n;
+        } catch (Exception ignored) {}
+        return "新消息";
+    }
+
+    private void showMessageNotification(String title, String body, int senderId) {
+        Intent open = new Intent(this, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.putExtra("jinglei_notification", true);
+        open.putExtra("jinglei_title", title);
+        open.putExtra("jinglei_body", body);
+        open.putExtra("jinglei_tag", "jinglei-dm-" + senderId);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pi = PendingIntent.getActivity(this, 1000 + senderId, open, flags);
+        Notification n = new NotificationCompat.Builder(this, MSG_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .build();
+        try {
+            ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE))
+                .notify("jinglei-dm-" + senderId, 2000 + senderId, n);
+        } catch (SecurityException ignored) {}
+    }
+
+    /** 由插件调用：保存配置并启动服务。配置未变时绝不重建 WS，否则会打断代振铃中的来电。 */
+    static void start(Context ctx, String cookie, int selfId, String contacts, String clientKey) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String key = clientKey == null ? "" : clientKey;
+        boolean sameConnection = running
+            && cookie.equals(sp.getString(PREF_COOKIE, ""))
+            && selfId == sp.getInt(PREF_SELF_ID, 0)
+            && key.equals(sp.getString(PREF_CLIENT_KEY, ""));
+        sp.edit().putString(PREF_COOKIE, cookie).putInt(PREF_SELF_ID, selfId)
+            .putString(PREF_CONTACTS, contacts).putString(PREF_CLIENT_KEY, key)
+            .putBoolean(PREF_ENABLED, true).apply();
+        if (sameConnection) {
+            Log.d(TAG, "startMessenger: 配置未变，复用现有 WS");
+            return;
+        }
+        Intent i = new Intent(ctx, MessengerService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
+        else ctx.startService(i);
+    }
+
+    static void stop(Context ctx) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, false).apply();
+        ctx.stopService(new Intent(ctx, MessengerService.class));
+    }
+}

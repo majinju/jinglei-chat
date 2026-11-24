@@ -67,7 +67,7 @@
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.settings === name));
     document.querySelectorAll('[data-settings-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.settingsPane !== name));
     if (name === 'records') refreshRecords(1);
-    if (name === 'system') renderThemes();
+    if (name === 'system') { renderThemes(); renderNativePanel(); }
   }
 
   // ---------- 姓名行内编辑 ----------
@@ -232,43 +232,136 @@
     });
   }
 
+  // ---------- P17：原生能力 / 本地存储 ----------
+  async function renderNativePanel() {
+    const bridge = window.JingleiNativeBridge;
+    // Web 端不展示原生能力/本地存储分区，仅安卓客户端可见
+    $('nativeSettingsGroup')?.classList.toggle('hidden', !bridge?.isNative);
+    const title = $('nativeModeTitle');
+    const note = $('nativeModeNote');
+    const permBtn = $('nativePermBtn');
+    const statsEl = $('localStoreStats');
+    const notifyTitle = $('notifyTitle');
+    const notifyNote = $('notifyNote');
+    if (notifyTitle) notifyTitle.textContent = bridge?.isNative ? '系统消息通知' : '浏览器消息通知';
+    if (notifyNote) notifyNote.textContent = bridge?.isNative
+      ? '使用安卓系统通知通道，应用退到后台或锁屏也能收到；关闭后不弹消息提示，未读数仍保留。'
+      : '开启后，每条新消息只弹一次系统通知；关闭后不弹消息提示，未读数仍保留。';
+    if (title) title.textContent = bridge?.isNative ? `安卓原生客户端 · ${bridge.platform}` : '浏览器模式';
+    if (note) note.textContent = bridge?.isNative
+      ? '摄像头/麦克风权限、系统通知、本地文件存储已启用；Web 功能与浏览器完全一致。'
+      : '网页版功能完整可用；安装安卓客户端可使用摄像头/麦克风授权、系统通知与本地文件存储。';
+    permBtn?.classList.toggle('hidden', !bridge?.isNative);
+    renderGuardian();
+    if (statsEl && window.JingleiLocal?.stats) {
+      try {
+        const s = await window.JingleiLocal.stats();
+        const mb = (s.bytes / 1024 / 1024).toFixed(1);
+        statsEl.textContent = `已缓存 ${s.messages} 条消息、${s.assets} 个图片/文件（约 ${mb} MB）${s.native ? '，文件同时存到安卓本地目录' : ''}`;
+      } catch { statsEl.textContent = '暂不可用'; }
+    }
+  }
+
+  async function requestNativePermissions() {
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative) return setHint('当前是浏览器模式', 'warn');
+    const res = await bridge.requestPermissions();
+    const granted = Object.entries(res || {}).filter(([, v]) => /granted/i.test(String(v))).length;
+    setHint(granted ? `已授权 ${granted} 项原生权限` : '未获得权限，请在系统设置里手动允许', granted ? 'ok' : 'warn');
+    renderNativePanel();
+  }
+
+  async function clearLocalStore() {
+    if (!window.confirm('清理本机的聊天记录与文件缓存？服务端数据不会受影响。')) return;
+    try {
+      await window.JingleiLocal?.clear?.();
+      setHint('本地缓存已清理', 'ok');
+      renderNativePanel();
+    } catch { setHint('清理失败', 'warn'); }
+  }
+
   // ---------- 通知 ----------
   const NOTIFY_KEY = 'jinglei-chat-notify';
   function notifyEnabled() { try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch { return false; } }
   function renderNotify() {
     const btn = $('notifyToggle');
     if (!btn) return;
-    const supported = typeof window.Notification !== 'undefined';
-    const granted = supported && Notification.permission === 'granted';
+    const bridge = window.JingleiNativeBridge;
+    const supported = bridge?.isNative || typeof window.Notification !== 'undefined';
     if (!supported) { btn.textContent = '不支持'; btn.disabled = true; return; }
-    const on = notifyEnabled() && granted;
+    const on = notifyEnabled();
     btn.textContent = on ? '已开启' : '开启';
     btn.classList.toggle('on', on);
     btn.dataset.state = on ? 'on' : 'off';
   }
   async function toggleNotify() {
-    if (typeof window.Notification === 'undefined') return;
-    if (notifyEnabled() && Notification.permission === 'granted') {
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative && typeof window.Notification === 'undefined') return;
+    if (notifyEnabled()) {
       try { localStorage.setItem(NOTIFY_KEY, '0'); } catch { /* ignore */ }
-      renderNotify(); return setHint('已关闭桌面通知', 'ok');
+      renderNotify(); return setHint('已关闭消息通知', 'ok');
     }
-    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    if (perm !== 'granted') { renderNotify(); return setHint('浏览器未授权通知，请在地址栏权限中允许', 'warn'); }
+    let granted = true;
+    if (bridge?.isNative) {
+      const res = await bridge.requestPermissions();
+      granted = Object.values(res || {}).some((v) => /granted/i.test(String(v)));
+    } else if (Notification.permission !== 'granted') {
+      granted = (await Notification.requestPermission()) === 'granted';
+    }
+    if (!granted) { renderNotify(); return setHint('未获得通知权限，请到浏览器/系统设置中允许', 'warn'); }
     try { localStorage.setItem(NOTIFY_KEY, '1'); } catch { /* ignore */ }
-    renderNotify(); setHint('已开启桌面通知', 'ok');
-    pushNotify(APP_NAME, '桌面通知已开启');
+    renderNotify(); setHint('已开启消息通知', 'ok');
+    pushNotify(APP_NAME, '消息通知已开启');
   }
+  // ---------- P27：后台守护开关（微信靠厂商系统推送，本应用没有该通道，只能靠前台服务长连接）----------
+  const GUARDIAN_KEY = 'jinglei-chat-guardian';
+  function guardianEnabled() { try { return localStorage.getItem(GUARDIAN_KEY) !== '0'; } catch { return true; } }
+  function renderGuardian() {
+    const btn = $('guardianToggle');
+    if (!btn) return;
+    const bridge = window.JingleiNativeBridge;
+    btn.classList.toggle('hidden', !bridge?.isNative);
+    const on = guardianEnabled();
+    btn.textContent = on ? '已开启' : '已关闭';
+    btn.classList.toggle('on', on);
+    const note = $('guardianNote');
+    if (note) note.textContent = on
+      ? '保持后台长连接，消息和来电及时到达；系统通知栏会显示一条低优先级常驻通知。'
+      : '已关闭：通知栏不再常驻，但系统可能冻结后台连接，消息与来电延迟或漏掉。';
+  }
+  async function toggleGuardian() {
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative) return;
+    const enable = !guardianEnabled();
+    try { localStorage.setItem(GUARDIAN_KEY, enable ? '1' : '0'); } catch { /* ignore */ }
+    if (enable) {
+      window.dispatchEvent(new CustomEvent('jinglei-guardian-change', { detail: { enabled: true } }));
+      setHint('后台守护已开启，消息和来电恢复实时提醒', 'ok');
+    } else {
+      await bridge.stopMessenger?.();
+      setHint('后台守护已关闭；后台消息和来电可能延迟', 'warn');
+    }
+    renderGuardian();
+  }
+
   /**
    * P10：返回是否真的弹出了系统通知，调用方据此决定是否回退到页面提示，
    * 避免「同一条消息同时弹系统通知 + 系统提示」。
    */
   function pushNotify(title, body, options = {}) {
     if (!notifyEnabled()) return false;
+    const payload = { title, body, tag: options.tag || 'jinglei-chat-dm' };
+    const bridge = window.JingleiNativeBridge;
+    if (bridge?.isNative) {
+      // 原生通知在后台/锁屏仍可见；bridge 内部自带浏览器通知兜底。
+      bridge.notify(payload).catch(() => {});
+      return true;
+    }
     if (typeof window.Notification === 'undefined' || Notification.permission !== 'granted') return false;
     try {
       const n = new Notification(title, {
         body,
-        tag: options.tag || 'jinglei-chat-dm',
+        tag: payload.tag,
         icon: '/logo.svg',
       });
       n.onclick = () => { window.focus(); n.close(); };
@@ -440,6 +533,9 @@
     $('recordBatchDownload')?.addEventListener('click', batchDownload);
     $('exportChatBtn')?.addEventListener('click', exportChat);
     $('notifyToggle')?.addEventListener('click', toggleNotify);
+    $('guardianToggle')?.addEventListener('click', toggleGuardian);
+    $('nativePermBtn')?.addEventListener('click', requestNativePermissions);
+    $('localClearBtn')?.addEventListener('click', clearLocalStore);
     // 退出
     $('settingsLogout')?.addEventListener('click', askLogout);
     $('logoutCancel')?.addEventListener('click', hideLogout);

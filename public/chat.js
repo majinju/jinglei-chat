@@ -50,10 +50,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   /** 消息类提示统一入口：遵循设置里的「浏览器消息通知」开关，一条消息只弹一次 */
-  function announceMessage(title, body, text) {
-    if (typeof notifyMessage === 'function') return notifyMessage({ title, body, text });
+  function announceMessage(title, body, text, peerId) {
+    if (typeof notifyMessage === 'function') return notifyMessage({ title, body, text, peerId });
     if (!window.JingleiChatNotify?.enabled?.()) return;
-    const shown = window.JingleiChatNotify?.push?.(title, body);
+    const shown = window.JingleiChatNotify?.push?.(title, body, peerId ? { tag: `jinglei-dm-${peerId}` } : {});
     if (!shown) say(text);
   }
 
@@ -227,6 +227,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       ? more + msgs.map((m, i) => bubbleHtml(m, m.mine, i, 'dm')).join('')
       : '<div class="chat-empty">还没有消息，打个招呼吧～</div>';
     bindImageViewer(log);
+    window.JingleiLocal?.ensureAssets?.(log);
     const loadBtn = log.querySelector('[data-load-more="dm"]');
     if (loadBtn) loadBtn.addEventListener('click', () => loadMoreDm(peerId));
     // 加载更早消息时保持原滚动位置，否则滚到底部
@@ -259,6 +260,16 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       sub.textContent = f?.online ? '在线' : '离线';
       sub.classList.toggle('on', Boolean(f?.online));
     }
+    // P17：先用本地缓存秒开会话，服务端历史回来后再按 seq 合并去重。
+    const pid = Number(peerId);
+    window.JingleiLocal?.load?.('dm', pid, 300).then((cached) => {
+      if (!cached?.length || state.currentDm !== pid) return;
+      const arr = state.dmMessages.get(pid) || [];
+      const byKey = new Map();
+      [...cached, ...arr].forEach((m) => byKey.set(m.seq || m.clientMid || `${m.senderId}-${m.createdAt}`, m));
+      state.dmMessages.set(pid, [...byKey.values()].sort((a, b) => (a.seq || 0) - (b.seq || 0)));
+      renderDm({ keepScroll: true });
+    }).catch(() => {});
     send({ type: 'dm-history', peerId: state.currentDm, limit: PAGE_SIZE });
     renderDm();
     renderConvList();
@@ -285,8 +296,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const id = Number(peerId);
     const arr = state.dmMessages.get(id) || [];
     if (msg.clientMid && arr.some((m) => m.clientMid === msg.clientMid)) return;
-    arr.push({ ...msg, mine: !!msg.ack || msg.senderId === state.myUserId });
+    const item = { ...msg, mine: !!msg.ack || msg.senderId === state.myUserId };
+    arr.push(item);
     state.dmMessages.set(id, arr);
+    window.JingleiLocal?.merge?.('dm', id, [{ ...item, peer: id }]).catch(() => {});
     if (state.currentDm === id && !el('chatWindow')?.classList.contains('hidden')) {
       renderDm();
       markRead(id);
@@ -297,7 +310,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
       const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
-      announceMessage(friendName(id), body, `${friendName(id)}：${body}`);
+      announceMessage(friendName(id), body, `${friendName(id)}：${body}`, id);
       renderConvList();
       updateBadges();
     }
@@ -316,6 +329,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       ? more + state.roomMessages.map((m, i) => bubbleHtml(m, m.mine, i, 'room')).join('')
       : '<div class="chat-empty">还没有消息，来说第一句吧～</div>';
     bindImageViewer(log);
+    window.JingleiLocal?.ensureAssets?.(log);
     const loadBtn = log.querySelector('[data-load-more="room"]');
     if (loadBtn) loadBtn.addEventListener('click', loadMoreRoom);
     if (opts.keepScroll) log.scrollTop = Math.max(0, log.scrollHeight - prevHeight + prevTop);
@@ -332,7 +346,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   function pushRoomMessage(msg) {
     if (msg.clientMid && state.roomMessages.some((m) => m.clientMid === msg.clientMid)) return;
-    state.roomMessages.push({ ...msg, mine: !!msg.ack || msg.senderId === state.myUserId });
+    const item = { ...msg, mine: !!msg.ack || msg.senderId === state.myUserId };
+    state.roomMessages.push(item);
+    window.JingleiLocal?.merge?.('room', getRoomId() || 'current', [item]).catch(() => {});
     renderRoom();
   }
 
@@ -556,6 +572,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         const incoming = (msg.messages || []).map((m) => ({ ...m, mine: m.senderId === state.myUserId }));
         const isOlderPage = Boolean(msg.beforeSeq);
         if (msg.scope === 'room') {
+          window.JingleiLocal?.merge?.('room', getRoomId() || 'current', incoming, { replace: !isOlderPage }).catch(() => {});
           if (isOlderPage) {
             const known = new Set(state.roomMessages.map((m) => m.seq));
             state.roomMessages = [...incoming.filter((m) => !known.has(m.seq)), ...state.roomMessages];
@@ -566,6 +583,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
           renderRoom({ keepScroll: isOlderPage });
         } else if (msg.scope === 'dm') {
           const pid = Number(msg.peerId);
+          window.JingleiLocal?.merge?.('dm', pid, incoming.map((m) => ({ ...m, peer: pid })), { replace: !isOlderPage }).catch(() => {});
           if (isOlderPage) {
             const arr = state.dmMessages.get(pid) || [];
             const known = new Set(arr.map((m) => m.seq));
@@ -587,6 +605,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         state.friends = msg.friends || [];
         renderContacts();
         updateBadges();
+        // P19：通知原生信使刷新联系人名映射，后台通知才能显示正确昵称
+        window.dispatchEvent(new CustomEvent('jinglei-chat:friends'));
         return true;
       // P8：好友资料回包——填充个人资料页备注
       case 'friend-profile-result':
@@ -879,7 +899,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     onMessage, bindUI, onRoomJoined, openDm, closeDm, refresh, closeAddFriend,
     closeContactProfile,
     getState: () => state,
-    setMyUserId: (id) => { state.myUserId = id; },
+    setMyUserId: (id) => { state.myUserId = id; window.JingleiLocal?.init?.(id).catch(() => {}); },
     setMe: (u) => { state.me = u || null; },
     updateBadges,
   };
