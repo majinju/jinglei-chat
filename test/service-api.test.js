@@ -80,20 +80,65 @@ test('call-service：hosted 模式走平台坐席路由', async (t) => {
   assert.equal(captured.opts.meta.viaOpenApi, true);
 });
 
-test('call-service：direct 模式返回 endpoint 与握手信息，平台不呼叫', async (t) => {
-  const { openapi, hub } = await setup(t);
-  await openapi.upsertAccount({ account: 'GW-D', gateway: true });
+test('call-service：direct 模式平台零参与（不签票/不查账号/不写库）', async (t) => {
+  const { openapi, hub, db } = await setup(t);
   await openapi.saveService({ serviceKey: 'direct-svc', mode: 'direct', endpoint: 'https://partner.example/direct' });
   let called = false;
   hub.apiCall = () => { called = true; return { ok: true, callId: 'x' }; };
-  const res = await openapi.callService({ from: 'GW-D', serviceKey: 'direct-svc' });
+  const before = await db.prepare('SELECT COUNT(*) AS c FROM duty_tickets').get();
+  // 呼叫方账号在平台根本不存在，直连也必须能返回配置（平台不参与，自然不需要目录）
+  const res = await openapi.callService({ from: 'NOT-EXIST', serviceKey: 'direct-svc' });
   assert.equal(res.mode, 'direct');
+  assert.equal(res.protocol, 'cs-direct/v1');
   assert.equal(res.endpoint, 'https://partner.example/direct');
-  assert.ok(res.handshake.ticket);
+  assert.equal(res.platformInvolved, false);
+  assert.equal(res.connect.path, '/cs/v1/ticket');
+  assert.equal(res.ticket, undefined, '直连不签发票据');
+  assert.equal(res.handshake, undefined, '直连不再返回平台握手/票据');
   assert.equal(called, false, '直连模式平台不参与呼叫');
+  const after = await db.prepare('SELECT COUNT(*) AS c FROM duty_tickets').get();
+  assert.equal(after.c, before.c, '直连不写票据表');
+
+  const profile = await openapi.directProfile('direct-svc');
+  assert.equal(profile.gatewayEnv.CS_MODE, 'direct');
+  assert.equal(profile.gatewayEnv.CS_ENDPOINT, 'https://partner.example/direct');
+  assert.ok(profile.selfTest.includes('/cs/v1/ticket'));
+  await assert.rejects(() => openapi.directProfile('duty'), (e) => e.code === 'BAD_MODE');
 });
 
-test('call-service：relay 模式推 webhook 并回落 webUrl', async (t) => {
+test('ticket：设备账号可换票，管理员/真人账号被拒，URL 不含密钥', async (t) => {
+  const { openapi, db } = await setup(t);
+  // 管理员（id=1，非设备账号）——绝不能凭服务端密钥换票
+  await assert.rejects(() => openapi.issueTicket({ account: '13800000000', flag: 'duty' }), (e) => e.code === 'FORBIDDEN_ACCOUNT');
+  // 普通真人账号：默认策略下也不能换票（避免被冒名登录）
+  await openapi.upsertAccount({ account: 'REAL-1' });
+  await assert.rejects(() => openapi.issueTicket({ account: 'REAL-1' }), (e) => e.code === 'FORBIDDEN_ACCOUNT');
+  // 设备账号：可换票，且 webUrl 不得出现任何密钥
+  await openapi.upsertAccount({ account: 'GW-T', gateway: true });
+  await openapi.upsertAccount({ account: 'AGENT-T' });
+  const ticket = await openapi.issueTicket({ account: 'GW-T', flag: 'duty', callTarget: 'AGENT-T' });
+  assert.ok(ticket.ticket);
+  assert.ok(ticket.targetUserId > 0, '按账号直呼的被叫 userId 由服务端解析');
+  assert.ok(!/apiKey|apikey|x-api-key/i.test(ticket.webUrl), 'webUrl 不得携带密钥');
+  assert.ok(ticket.webUrl.includes('autocallUser=AGENT-T'));
+  const row = await db.prepare('SELECT target_user_id FROM duty_tickets WHERE ticket_hash IS NOT NULL').get();
+  assert.equal(Number(row.target_user_id), ticket.targetUserId, '票据落库记录被叫，浏览器无需再查目录');
+});
+
+test('call-service：relay 模式默认本地优先（账号在平台在线则平台闭环）', async (t) => {
+  const { openapi, hub } = await setup(t);
+  const gw = await openapi.upsertAccount({ account: 'GW-L', gateway: true });
+  await openapi.saveService({ serviceKey: 'hybrid-svc', mode: 'relay', endpoint: 'https://partner.example/cs' });
+  hub.findAllClientsByUserId = () => [{ socket: {}, state: 'idle', awake: true, roomId: null }];
+  hub.apiCall = () => ({ ok: true, callId: 'c-local' });
+  const res = await openapi.callService({ from: 'GW-L', serviceKey: 'hybrid-svc' });
+  assert.equal(res.mode, 'relay-local', '呼叫方在平台在线时由平台坐席接听');
+  assert.equal(res.callId, 'c-local');
+  assert.equal(res.webhookDelivered, undefined, '本地闭环不应再向服务方发 webhook');
+  assert.ok(gw.id > 0);
+});
+
+test('call-service：relay 模式本地无人时转服务方 webhook', async (t) => {
   const { openapi } = await setup(t);
   await openapi.upsertAccount({ account: 'GW-R', gateway: true });
   let received = null;
@@ -139,6 +184,13 @@ test('P29 静态约束：客服文案 / 第三方对接页 / 手机端 apps 判�
   assert(appJs.includes("nav === 'apps'"), '手机端 _syncMobileMain 必须含 apps 导航');
   assert(appJs.includes('_reportWidgetState'), '内嵌呼叫状态回报存在');
   assert(appJs.includes('cs-call-state'), '状态消息类型正确');
+  // P30：切离应用页必须收起 appsView，否则与聊天窗口重叠（用户截图问题）
+  assert(appJs.includes('_closeAppsPanel'), '应用页收起逻辑存在');
+  assert(appJs.includes('if (!isApps) this._closeAppsPanel();'), '非 apps 导航统一收起应用页');
+  assert(!appJs.includes('apiKey'), '浏览器侧不得再持有/读取 API 密钥');
+  // P30：应用页通话中切走不能断线（iframe 进 1px 浮层而不是卸载）
+  assert(appJs.includes('apps-frame-float'), '通话中切页需把 iframe 移入浮层');
+  assert(appJs.includes('_appsCallState'), '主界面需记录应用页通话状态');
 
   const gatewayAlarm = fs.readFileSync(path.resolve(root, '../mygateway/public/alarm.js'), 'utf8');
   assert(gatewayAlarm.includes('cs-call-state'), '网关接收状态回报');

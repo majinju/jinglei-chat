@@ -29,22 +29,77 @@
     try {
       const { services = [] } = await api('/api/services');
       if (!services.length) { box.textContent = '暂无服务，请联系管理员创建。'; return; }
-      box.innerHTML = '<table><thead><tr><th>服务标志</th><th>名称</th><th>模式</th><th>端点</th><th>状态</th></tr></thead><tbody>' +
+      box.innerHTML = '<table><thead><tr><th>服务标志</th><th>名称</th><th>模式</th><th>端点</th><th>本地优先</th><th>状态</th></tr></thead><tbody>' +
         services.map((s) => '<tr>' +
           '<td><code>' + esc(s.serviceKey) + '</code></td>' +
           '<td>' + esc(s.name) + '</td>' +
           '<td>' + esc(MODE_LABEL[s.mode] || s.mode) + '</td>' +
           '<td>' + (s.endpoint ? '<code>' + esc(s.endpoint) + '</code>' : '<span class="muted">—</span>') + '</td>' +
+          '<td>' + (s.mode === 'relay' ? (s.preferLocal ? '<span class="ok">开</span>' : '<span class="muted">关</span>') : '<span class="muted">—</span>') + '</td>' +
           '<td>' + (s.enabled ? '<span class="ok">启用</span>' : '<span class="muted">停用</span>') + '</td>' +
           '</tr>').join('') + '</tbody></table>';
+      fillProfileOptions(services);
     } catch (err) {
       box.textContent = '加载失败：' + (err.message || '未知错误');
+    }
+  }
+
+  /** 直连配置生成：下拉里只放 direct 服务 */
+  function fillProfileOptions(services) {
+    const select = $('#profileService');
+    if (!select) return;
+    const direct = services.filter((s) => s.mode === 'direct');
+    select.innerHTML = direct.length
+      ? '<option value="">选择直连服务…</option>' + direct.map((s) => '<option value="' + esc(s.serviceKey) + '">' + esc(s.name) + '（' + esc(s.serviceKey) + '）</option>').join('')
+      : '<option value="">暂无直连服务（请在服务注册表中选择 direct 模式）</option>';
+  }
+
+  async function generateProfile() {
+    const key = $('#profileService')?.value;
+    const out = $('#profileOut');
+    if (!key || !out) { msg('请先选择一个直连服务', true); return; }
+    msg('');
+    try {
+      const p = await api('/api/services/direct-profile?serviceKey=' + encodeURIComponent(key));
+      const lines = [
+        '# 网关 /opt/mygateway/.env（直连：平台不参与，平台停机也不影响通话）',
+        'CS_MODE=direct',
+        'CS_ENDPOINT=' + p.endpoint,
+        'CS_SERVICE_KEY=' + p.serviceKey,
+        'CS_KEY=<服务方颁发的接入密钥>',
+        '',
+        '# 服务方需实现：' + p.providerSpec.ticket.method + ' ' + p.endpoint + p.providerSpec.ticket.path,
+        '# 响应：{ webUrl: "<HTTPS 可嵌入通话页>", expiresIn: 90 }',
+        '',
+        '# 自检：',
+        p.selfTest,
+        '',
+        '# 嵌入要求：',
+        ...p.iframeRequirements.map((s) => '# - ' + s),
+      ];
+      out.textContent = lines.join('\n');
+      out.classList.remove('hidden');
+    } catch (err) {
+      out.classList.add('hidden');
+      msg('生成失败：' + (err.message || '未知错误'), true);
     }
   }
 
   $('#docLogout')?.addEventListener('click', async () => {
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
     location.href = '/';
+  });
+
+  $('#profileGen')?.addEventListener('click', () => { generateProfile(); });
+  $('#profileCopy')?.addEventListener('click', async () => {
+    const text = $('#profileOut')?.textContent || '';
+    if (!text) { msg('请先生成配置', true); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      msg('已复制到剪贴板');
+    } catch {
+      msg('复制失败，请手动选中复制', true);
+    }
   });
 
   (async function boot() {

@@ -39,6 +39,8 @@
     .kv { font-size: 13px; }
     .kv .k { display: inline-block; min-width: 116px; color: var(--muted); }
     .note { background: var(--accent-dim); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 9px 13px; font-size: 13px; margin: 10px 0; }
+    .profile-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+    .profile-bar select { flex: 1; min-width: 200px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); font-size: 13px; }
     .err { color: var(--danger); }
     .ok { color: var(--success); }
     @media (max-width: 720px) { .doc-shell { padding: 16px 12px 40px; } .kv .k { min-width: 92px; } }
@@ -71,15 +73,18 @@
           <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">客服坐席</span></div>
         </div>
         <div class="mode-card"><b>中转 relay</b>
-          <p class="muted">服务方在自建系统维护坐席与路由；本平台收到呼叫后向服务方 <code>endpoint</code> 推送 <code>call.incoming</code> webhook（含一次性票据），由服务方接听。本平台只做中转与媒体回落。</p>
-          <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">服务方系统</span></div>
+          <p class="muted">坐席可以在本平台，也可以在服务方自建系统：<strong>账号在哪上线就由哪边接听</strong>。本平台收到呼叫后，若呼叫方在本平台在线且能找到在岗坐席就就地闭环（<code>relay-local</code>）；否则向服务方 <code>endpoint</code> 推送 <code>call.incoming</code>（含一次性票据）。</p>
+          <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">本平台坐席 / 服务方系统</span></div>
         </div>
         <div class="mode-card"><b>直连 direct</b>
-          <p class="muted">网关与服务方系统按本规范直连，本平台不参与呼叫，仅提供账号目录与服务发现。适合自有值守系统的客户。</p>
+          <p class="muted"><strong>平台完全不参与</strong>：不签发票据、不查账号、不中转媒体、不落库。只在这里登记一个 <code>endpoint</code>，网关改一个服务端地址就直连服务方；<strong>平台停掉、断网、账号体系下线都不影响通话</strong>，服务方自行管理自己的账号与目录。</p>
           <div class="flow"><span class="node">网关</span>→<span class="node hi">服务方系统</span><span class="muted">（不经本平台）</span></div>
         </div>
       </div>
-      <div class="note">聊天平台是<strong>可插拔</strong>的：既可作为中间层（托管/中转），也可被绕过（直连）；可以在本平台值守，也可以在客户自研值守系统值守。服务方系统按同一份规范接入即可。</div>
+      <div class="note">聊天平台、网关、自研客服系统三者关系是<strong>同一套规则下的客户端</strong>：<br>
+        · 托管/中转：网关与自研系统都连本平台，只是「客服端」放在不同地方；<br>
+        · 直连：本平台的职能（账号、目录、路由、媒体）全部由服务方自行承担，网关侧只改服务端地址。<br>
+        这套协议是可插拔的：同一台网关可以在三种形态间切换，不需要改呼叫方代码。</div>
     </section>
 
     <section class="doc-card">
@@ -101,9 +106,14 @@
         <tr><td>account</td><td>string</td><td>登录账号，<code>^[A-Za-z0-9][A-Za-z0-9_@.-]{0,63}$</code></td></tr>
         <tr><td>name</td><td>string</td><td>显示名称，可选</td></tr>
         <tr><td>password</td><td>string</td><td>初始密码，可选；留空随机</td></tr>
-        <tr><td>gateway</td><td>bool</td><td>是否网关账号，可选</td></tr>
+        <tr><td>gateway</td><td>bool</td><td>是否设备/网关账号（允许用服务端密钥换票）</td></tr>
       </tbody></table>
       <p>账号查找：<code>GET /api/open/v1/account/lookup?account=&lt;账号&gt;</code> → <code>{ userId, account, name }</code>。</p>
+      <div class="note"><strong>关于 <code>account</code> 的安全边界（重要）：</strong><br>
+        · <code>account</code> 不是「调用方随便挑一个账号登录」，而是<strong>接入方自己那台设备的固定账号</strong>，必须在服务端配置里写死，绝不能由终端用户输入或从 URL 透传；<br>
+        · 服务端密钥（<code>x-api-key</code>）只是接入方凭据，<strong>默认只允许设备账号（<code>gateway:true</code>）换票</strong>；管理员账号、系统账号、普通真人账号一律 <code>403 FORBIDDEN_ACCOUNT</code>，避免拿到密钥就能冒名登录；<br>
+        · 确有自研平台需要以真人账号换票时，由运维显式开启 <code>OPEN_TICKET_ANY_ACCOUNT=1</code>（仍禁止管理员/系统账号）；<br>
+        · 票据兑换后的会话只代表该设备账号，权限与普通登录完全一致——所以不要给设备账号授管理员权限。</div>
     </section>
 
     <section class="doc-card">
@@ -111,27 +121,49 @@
       <h3>4.1 一次性票据 · POST /api/open/v1/ticket</h3>
       <p>REST 控制面与浏览器媒体面通过一次性票据关联：第三方服务端取票据，浏览器打开返回的 <code>webUrl</code> 自动登录并发起呼叫。票据 90 秒过期、一次性。</p>
       <table><thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead><tbody>
-        <tr><td>account</td><td>string</td><td>以哪个账号登录</td></tr>
+        <tr><td>account</td><td>string</td><td>设备账号：<strong>服务端固定配置</strong>，只允许设备账号，禁止管理员/系统/真人账号</td></tr>
         <tr><td>flag / serviceKey</td><td>string</td><td>登录后按服务标志呼叫，默认 <code>duty</code></td></tr>
-        <tr><td>callTarget</td><td>string</td><td>按账号直呼（与 flag 二选一）</td></tr>
+        <tr><td>callTarget</td><td>string</td><td>按账号直呼（与 flag 二选一）；被叫 userId 由服务端解析后写入票据</td></tr>
         <tr><td>video</td><td>bool</td><td>是否视频呼叫</td></tr>
       </tbody></table>
-      <p>返回 <code>{ ticket, expiresIn, webUrl }</code>。浏览器打开 <code>webUrl</code> → 兑换会话 → 按标志/账号自动呼叫 → WebRTC 接听。</p>
+      <p>返回 <code>{ ticket, expiresIn, webUrl, targetUserId }</code>。浏览器打开 <code>webUrl</code> → 兑换会话 → 按标志/账号自动呼叫 → WebRTC 接听。<strong>webUrl 里不含任何密钥</strong>，被叫信息通过票据传递。</p>
 
       <h3>4.2 服务端发起呼叫 · POST /api/open/v1/call</h3>
       <p>由服务端让呼叫方的一个在线终端向目标振铃。<code>flag</code>（按服务路由）与 <code>toAccount</code>（账号直呼）二选一；返回 <code>{ ok, callId, target }</code>。接听/挂断/音视频在被叫的 WebRTC 客户端完成。</p>
 
       <h3>4.3 按服务模式呼叫 · POST /api/open/v1/call-service</h3>
-      <p>与 4.2 相同，但先查服务注册表并按 <code>mode</code> 路由：</p>
+      <p>与 4.2 相同，但先查服务注册表并按 <code>mode</code> 路由。三种形态只是<strong>同一协议的三个开关</strong>，呼叫方代码不变：</p>
       <table><thead><tr><th>mode</th><th>行为</th><th>返回要点</th></tr></thead><tbody>
         <tr><td>hosted</td><td>平台托管坐席，走 4.2</td><td><code>mode:'hosted'</code> + callId</td></tr>
-        <tr><td>relay</td><td>向 endpoint 推 <code>call.incoming</code>，携带票据</td><td><code>webhookDelivered</code> + webUrl</td></tr>
-        <tr><td>direct</td><td>返回服务方 endpoint 与握手信息，平台不参与</td><td><code>endpoint</code> + handshake</td></tr>
+        <tr><td>relay</td><td>本地优先：呼叫方在本平台在线且本平台有在岗坐席 → 平台就地闭环（<code>relay-local</code>）；否则向 endpoint 推 <code>call.incoming</code></td><td><code>mode:'relay-local'|'relay'</code> + <code>webhookDelivered</code>/<code>webUrl</code></td></tr>
+        <tr><td>direct</td><td><strong>平台零参与</strong>：只返回静态直连配置（endpoint + 协议 + 网关环境变量），不签票、不查账号、不写库</td><td><code>platformInvolved:false</code> + <code>connect</code>/<code>gatewayEnv</code></td></tr>
       </tbody></table>
       <p>请求体：<code>{ from, serviceKey, video, callerName }</code>。错误码：<code>NO_SERVICE</code>（服务不存在/停用）、<code>CALLER_OFFLINE</code>、<code>NO_ONLINE_AGENT</code>。</p>
+      <p class="muted">三种模式对应的是「客服端放在哪」：<code>hosted</code> 客服端在本平台、<code>relay</code> 两边都可能（谁在线谁接）、<code>direct</code> 客服端完全在服务方。网关与自研平台都只是这套协议的客户端。</p>
+
+      <h3>4.6 直连规范 cs-direct/v1（平台零参与）</h3>
+      <p>直连时本平台<strong>不签发票据、不解析账号、不中转媒体、不写任何记录</strong>，因此平台停机/断网/账号下线都不影响通话。服务方自行实现下面两个端点，网关只把服务端地址指过去：</p>
+      <table><thead><tr><th>接口</th><th>方法与路径</th><th>请求</th><th>响应</th></tr></thead><tbody>
+        <tr><td>取通话页</td><td><code>POST {endpoint}/cs/v1/ticket</code></td><td>头 <code>x-cs-key</code>；体 <code>{caller, serviceKey, displayName, video}</code></td><td><code>{ webUrl, expiresIn }</code></td></tr>
+        <tr><td>健康检查</td><td><code>GET {endpoint}/cs/v1/health</code></td><td>—</td><td><code>{ ok:true, protocol:'cs-direct/v1' }</code></td></tr>
+      </tbody></table>
+      <p>对 <code>webUrl</code> 的硬性要求（否则网关大屏内嵌无法通话）：</p>
+      <ul>
+        <li>必须是 <strong>HTTPS</strong>（父页面即网关也应是 HTTPS，否则浏览器不给跨域 iframe 麦克风权限）；</li>
+        <li>响应头允许被网关 origin 嵌入（<code>Content-Security-Policy: frame-ancestors &lt;网关 origin&gt;</code>，且不能下发 <code>X-Frame-Options: DENY</code>）；</li>
+        <li>页面向父窗口回报状态：<code>postMessage({type:'cs-call-state',state:'calling'|'connected'|'idle'|'failed',durationSec})</code>；</li>
+        <li>父窗口发 <code>postMessage({type:'cs-hangup'})</code> 时挂断。</li>
+      </ul>
+      <p>网关侧配置（换地址即完成切换，无需平台配合）：</p>
+      <pre><code># /opt/mygateway/.env
+CS_MODE=direct
+CS_ENDPOINT=https://partner.example/cs   # 服务方系统地址
+CS_SERVICE_KEY=fire-alarm                # 服务方约定的服务标志
+CS_KEY=&lt;服务方颁发的接入密钥&gt;</code></pre>
+      <div class="note">直连与账号体系无关：网关编号只是 <code>caller</code> 字段里的一个标识，服务方想怎么认这个设备由它自己决定。本平台的账号目录、客服配置、服务注册表都不再参与链路。</div>
 
       <h3>4.4 中转模式回调约定（服务方实现）</h3>
-      <p>relay 模式下，本平台向服务方 <code>endpoint</code> POST JSON，若配置了回调令牌则带 <code>x-webth-signature: sha256=&lt;HMAC-SHA256(body)&gt;</code>。事件体：</p>
+      <p>relay 模式且「呼叫方不在本平台 / 本平台没有在岗坐席」时，本平台向服务方 <code>endpoint</code> POST JSON，若配置了回调令牌则带 <code>x-webth-signature: sha256=&lt;HMAC-SHA256(body)&gt;</code>。事件体：</p>
       <pre><code>{
   "event": "call.incoming", "serviceKey": "fire-alarm",
   "callId": "…", "from": "100000100008", "callerName": "网关 100000100008",
@@ -150,11 +182,20 @@
       <table><thead><tr><th>操作</th><th>方法与路径</th><th>Body / 参数</th></tr></thead><tbody>
         <tr><td>服务列表</td><td><code>GET /services</code></td><td>—</td></tr>
         <tr><td>单个服务</td><td><code>GET /service?serviceKey=</code></td><td>—</td></tr>
-        <tr><td>新建/更新</td><td><code>POST /service</code></td><td><code>{ serviceKey, name, mode, endpoint, callbackToken, enabled }</code></td></tr>
+        <tr><td>新建/更新</td><td><code>POST /service</code></td><td><code>{ serviceKey, name, mode, endpoint, callbackToken, enabled, preferLocal }</code></td></tr>
         <tr><td>删除</td><td><code>DELETE /service?serviceKey=</code></td><td>—</td></tr>
       </tbody></table>
-      <p><code>mode</code> 取 <code>hosted</code>/<code>relay</code>/<code>direct</code>；非托管模式必须提供 <code>endpoint</code>（http(s)）。当前服务列表：</p>
+      <p><code>mode</code> 取 <code>hosted</code>/<code>relay</code>/<code>direct</code>；非托管模式必须提供 <code>endpoint</code>（http(s)）。<code>preferLocal</code>（默认 <code>true</code>）只对 relay 生效：账号在本平台在线就本平台接，否则才转服务方。当前服务列表：</p>
       <div id="serviceList" class="muted">加载中…</div>
+
+      <h3>直连配置生成（管理员）</h3>
+      <p class="muted">选一个 <code>direct</code> 服务，生成可直接粘贴到网关的配置与自检命令。生成过程不触达服务方，纯静态；平台停机也能照常使用。</p>
+      <div class="profile-bar">
+        <select id="profileService"><option value="">选择直连服务…</option></select>
+        <button id="profileGen" class="doc-btn" type="button">生成配置</button>
+        <button id="profileCopy" class="doc-btn ghost" type="button">复制</button>
+      </div>
+      <pre id="profileOut" class="hidden"></pre>
 
       <h3>托管模式的坐席配置（兼容原客服配置接口）</h3>
       <table><thead><tr><th>操作</th><th>方法与路径</th><th>Body / 参数</th></tr></thead><tbody>
@@ -176,6 +217,7 @@
         <tr><td>OPEN_API_DISABLED</td><td>503</td><td>服务端未开启对接</td></tr>
         <tr><td>BAD_ACCOUNT / NO_USER</td><td>400</td><td>账号格式非法 / 不存在</td></tr>
         <tr><td>NO_SERVICE / BAD_MODE / NO_ENDPOINT</td><td>400</td><td>服务不存在 / 模式非法 / 缺少 endpoint</td></tr>
+        <tr><td>FORBIDDEN_ACCOUNT</td><td>400/403</td><td>该账号不允许换票（管理员/系统/非设备账号）</td></tr>
         <tr><td>BAD_TICKET / EXPIRED_TICKET</td><td>400</td><td>票据无效 / 过期</td></tr>
         <tr><td>CALLER_OFFLINE / NO_ONLINE_AGENT / TARGET_OFFLINE</td><td>400</td><td>主叫离线 / 无在线在岗坐席 / 被叫离线</td></tr>
       </tbody></table>

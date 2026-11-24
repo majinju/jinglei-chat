@@ -42,12 +42,13 @@ test('Open API：账号登记幂等 + 查找', async (t) => {
   await assert.rejects(() => openapi.lookupAccount('NOT-EXIST'), (e) => e.code === 'NO_USER');
 });
 
-test('Open API：票据可兑换为标准账号会话（含非网关账号）', async (t) => {
+test('Open API：设备账号票据可兑换为标准账号会话', async (t) => {
   const { openapi, duty } = await setup(t);
-  await openapi.upsertAccount({ account: 'AGENT-001', name: '坐席' });
+  await openapi.upsertAccount({ account: 'AGENT-001', name: '坐席', gateway: true });
   const issued = await openapi.issueTicket({ account: 'AGENT-001', flag: 'duty' });
   assert.match(issued.ticket, /^[a-f0-9]{48}$/);
   assert.ok(issued.webUrl.includes('ticket='));
+  assert.ok(!issued.webUrl.includes('apiKey'), '票据 URL 不得携带密钥');
   const exchanged = await duty.exchangeTicket(issued.ticket);
   assert.equal(exchanged.user.phone, 'AGENT-001');
   assert.ok(exchanged.session);
@@ -55,12 +56,15 @@ test('Open API：票据可兑换为标准账号会话（含非网关账号）', 
   await assert.rejects(() => duty.exchangeTicket(issued.ticket), (e) => e.code === 'BAD_TICKET');
 });
 
-test('Open API：按账号直呼票据带 autocallUser 参数', async (t) => {
+test('Open API：按账号直呼票据带 autocallUser 参数与被叫 userId', async (t) => {
   const { openapi } = await setup(t);
-  await openapi.upsertAccount({ account: 'CALLER-01' });
+  await openapi.upsertAccount({ account: 'CALLER-01', gateway: true });
+  await openapi.upsertAccount({ account: 'AGENT-X' });
   const issued = await openapi.issueTicket({ account: 'CALLER-01', callTarget: 'AGENT-X', video: true });
   assert.ok(issued.webUrl.includes('autocallUser=AGENT-X'));
   assert.ok(issued.webUrl.includes('video=1'));
+  assert.ok(issued.targetUserId > 0, '被叫 userId 由服务端解析后随票据返回');
+  assert.ok(!/apiKey/i.test(issued.webUrl), 'webUrl 不含密钥');
 });
 
 test('Open API：按标志呼叫经 duty 路由并调用信令层', async (t) => {

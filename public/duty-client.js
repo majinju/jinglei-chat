@@ -51,6 +51,8 @@
   }
 
   let pendingExchange = null;
+  /** 兑换结果里的呼叫目标（flag / 被叫 userId）；由服务端票据携带，不经过 URL 参数 */
+  let exchanged = null;
   function consumeTicket() {
     if (pendingExchange) return pendingExchange;
     pendingExchange = (async () => {
@@ -66,6 +68,7 @@
       if (!res.ok) throw new Error(data.message || data.error || '网关自动登录失败');
       // 跨站 iframe 拿不到 Cookie，用令牌接续身份（同源页面 Cookie 已生效，令牌只是兜底）
       installTokenBridge(data.session);
+      exchanged = { flag: data.flag || 'duty', targetUserId: Number(data.targetUserId) || 0 };
       url.searchParams.delete('ticket');
       history.replaceState(null, '', url.pathname + url.search + url.hash);
     })();
@@ -98,10 +101,12 @@
   window.webthDutyGateway = {
     consumeTicket,
     autoFlag: () => new URL(window.location.href).searchParams.get('autocall') || '',
-    // 第三方标准接入：按账号直呼 / 视频呼叫 / API 密钥（仅本页读取，不落存储）
+    // 第三方标准接入：按账号直呼（账号只是标识，真正的 userId 由服务端票据携带）
     autoUser: () => new URL(window.location.href).searchParams.get('autocallUser') || '',
     autoVideo: () => new URL(window.location.href).searchParams.get('video') || '',
-    apiKey: () => new URL(window.location.href).searchParams.get('apiKey') || '',
+    // 票据兑换后回填：内嵌组件据此知道自己要呼叫谁，浏览器侧不持有任何 API 密钥
+    exchanged: () => exchanged,
+    targetUserId: () => exchanged?.targetUserId || 0,
     // P29：网关内嵌呼叫组件模式，app.js 据此把通话状态回报父窗口
     widget: () => new URL(window.location.href).searchParams.get('widget') === '1',
     showError,
