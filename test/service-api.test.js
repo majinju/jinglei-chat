@@ -165,4 +165,9 @@ test('反向呼叫：呼叫方自身不在线时给出「打开工作台」的�
   assert.ok(uiSrc.includes("err.code === 'CALLER_OFFLINE'"), '界面要能识别该错误码');
   assert.ok(uiSrc.includes("text: '打开工作台'"), '界面要给出打开工作台的入口');
   assert.ok(uiSrc.includes('通话在客服工作台中进行'), '要说明通话发生在工作台，不在配置页');
+  // 先校验呼叫方自己，再校验网关：否则「自己没开工作台」会被「网关离线」掩盖
+  assert.ok(
+    apiSrc.indexOf('hub.callerClients(userId)') < apiSrc.indexOf('scope.target.id'),
+    '反向呼叫必须先判断呼叫方有没有在线终端',
+  );
 });
