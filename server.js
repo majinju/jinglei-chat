@@ -273,6 +273,7 @@ function createApp(options = {}) {
     let pathname;
     let clientKey = '';
     let notifyOnly = false;
+    let stToken = '';
     try {
       const url = new URL(req.url, 'http://localhost');
       pathname = url.pathname;
@@ -280,6 +281,8 @@ function createApp(options = {}) {
       // P22：原生后台信使的 WS 仅用于接收私聊消息弹通知，不承载 WebRTC 通话信令。
       // 打上标记后，呼叫路由会排除它，避免来电/offer 被这条无法处理信令的连接吞掉。
       notifyOnly = url.searchParams.get('notify') === '1';
+      // 跨站 iframe（网关大屏嵌入通话组件）拿不到第三方 Cookie，改由 URL 携带会话令牌
+      stToken = (url.searchParams.get('st') ?? '').slice(0, 200);
     } catch {
       socket.destroy();
       return;
@@ -296,7 +299,7 @@ function createApp(options = {}) {
     if (socket.destroyed) return;
     let userId = null;
     if (config.auth.enabled) {
-      const token = parseCookies(req.headers.cookie).session;
+      const token = parseCookies(req.headers.cookie).session || stToken;
       userId = await auth.resolveSession(token);
       if (!userId) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
@@ -305,7 +308,7 @@ function createApp(options = {}) {
       }
     } else {
       try {
-        const token = parseCookies(req.headers.cookie).session;
+        const token = parseCookies(req.headers.cookie).session || stToken;
         userId = (await auth.resolveSession(token)) || null;
       } catch { userId = null; }
     }

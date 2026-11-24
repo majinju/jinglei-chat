@@ -26,19 +26,50 @@
     box.textContent = message;
   }
 
-  async function consumeTicket() {
-    const url = new URL(window.location.href);
-    const ticket = url.searchParams.get('ticket');
-    if (!ticket) return;
-    const res = await fetch('/api/duty/gateway/exchange', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ticket }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || data.error || '网关自动登录失败');
-    url.searchParams.delete('ticket');
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  /**
+   * 跨站 iframe（网关大屏）里第三方 Cookie 会被浏览器拦掉，服务端因此同时返回 session 令牌：
+   * 后续 REST 用 `x-session-token` 头、WebSocket 用 `?st=` 携带，媒体/信令都不依赖 Cookie。
+   */
+  function installTokenBridge(token) {
+    if (!token) return;
+    window.__widgetSessionToken = token;
+    try { sessionStorage.setItem('webth_session_token', token); } catch { /* ignore */ }
+    const base = window.fetch ? window.fetch.bind(window) : null;
+    if (!base || window.__widgetFetchPatched) return;
+    window.__widgetFetchPatched = true;
+    window.fetch = function (input, init) {
+      const opts = init ? { ...init } : {};
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      const sameOrigin = !/^(https?:)?\/\//i.test(url) || url.startsWith(window.location.origin);
+      if (sameOrigin) {
+        const headers = new Headers(opts.headers || (typeof input !== 'string' ? input.headers : undefined) || {});
+        if (!headers.has('x-session-token')) headers.set('x-session-token', window.__widgetSessionToken);
+        opts.headers = headers;
+      }
+      return base(input, opts);
+    };
+  }
+
+  let pendingExchange = null;
+  function consumeTicket() {
+    if (pendingExchange) return pendingExchange;
+    pendingExchange = (async () => {
+      const url = new URL(window.location.href);
+      const ticket = url.searchParams.get('ticket');
+      if (!ticket) return;
+      const res = await fetch('/api/duty/gateway/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || '网关自动登录失败');
+      // 跨站 iframe 拿不到 Cookie，用令牌接续身份（同源页面 Cookie 已生效，令牌只是兜底）
+      installTokenBridge(data.session);
+      url.searchParams.delete('ticket');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    })();
+    return pendingExchange;
   }
 
   // P29：父窗口（网关大屏）点击通话中的按钮请求挂断
@@ -48,6 +79,12 @@
       try { vc?.endCall?.(true, 'hangup'); } catch { /* ignore */ }
     }
   });
+
+  // 刷新/重进（iframe 内重新加载）后从本标签页会话恢复令牌，避免退回登录页
+  try {
+    const saved = sessionStorage.getItem('webth_session_token');
+    if (saved) installTokenBridge(saved);
+  } catch { /* ignore */ }
 
   window.webthDutyGateway = {
     consumeTicket,

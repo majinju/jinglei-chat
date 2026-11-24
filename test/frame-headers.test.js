@@ -115,6 +115,16 @@ test('票据兑换：同时下发普通 Cookie 与分区 Cookie', async (t) => {
     body: JSON.stringify({ ticket }),
   });
   assert.equal(ex.status, 200);
+  const exBody = await ex.json();
+  assert.ok(exBody.session, '兑换接口必须返回 session 令牌（跨站 iframe 用请求头/WS 参数鉴权）');
+  assert.ok(exBody.user?.id, '兑换接口应返回用户信息');
+
+  // 用令牌代替 Cookie：/api/me 应能识别
+  const me = await fetch(`${base}/api/me`, { headers: { 'x-session-token': exBody.session } });
+  assert.equal(me.status, 200, 'x-session-token 头应可作为会话凭证');
+  const meBody = await me.json();
+  assert.equal(meBody.user?.phone || meBody.user?.id, exBody.user.phone || exBody.user.id);
+
   const setCookie = ex.headers.getSetCookie ? ex.headers.getSetCookie() : [ex.headers.get('set-cookie') || ''];
   const joined = setCookie.join(' | ');
   assert.match(joined, /session=/, '应下发 session');

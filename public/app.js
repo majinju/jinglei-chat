@@ -381,7 +381,9 @@ class VoiceClient {
     if (this.ws && this.ws.readyState !== WebSocket.CLOSED) return;
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const key = encodeURIComponent(this.clientKey);
-    const ws = new WebSocket(`${scheme}//${location.host}/ws?k=${key}`);
+    // 跨站 iframe（网关大屏嵌入通话组件）拿不到第三方 Cookie，握手改用会话令牌鉴权
+    const st = window.__widgetSessionToken ? `&st=${encodeURIComponent(window.__widgetSessionToken)}` : '';
+    const ws = new WebSocket(`${scheme}//${location.host}/ws?k=${key}${st}`);
     this.ws = ws;
     this.setStatus('offline');
 
