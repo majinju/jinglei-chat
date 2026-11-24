@@ -61,3 +61,64 @@ test('config 解析：FRAME_ANCESTORS 支持空格与逗号分隔', () => {
   delete process.env.FRAME_ANCESTORS;
   assert.deepEqual(cfg.server.frameAncestors, ['http://a:1', 'http://b:2', 'http://c:3']);
 });
+
+/**
+ * 跨站 iframe 的会话必须走「分区 Cookie（CHIPS）」：
+ * 普通 Cookie 是 SameSite=Lax，第三方上下文既不发也不存，网关 iframe 里会一直停在登录页。
+ * 这里用真实 HTTP 走一遍 登记账号 → 取票据 → 兑换，断言 Set-Cookie 同时下发两枚。
+ */
+test('票据兑换：同时下发普通 Cookie 与分区 Cookie', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'webth-p29-'));
+  process.env.DATA_DIR = dataDir;
+  process.env.DUTY_PROVISION_SECRET = 'test-frame-key-0123456789abcdef';
+  t.after(() => {
+    delete process.env.DATA_DIR;
+    delete process.env.DUTY_PROVISION_SECRET;
+    // Windows 上 SQLite 文件可能仍被占用，清理失败不算测试失败
+    try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+  reloadServerModule();
+  const { createApp } = require('../server');
+  const app = createApp({});
+  await new Promise((resolve, reject) => {
+    app.server.once('error', reject);
+    app.server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = app.server.address();
+  const base = `http://127.0.0.1:${port}`;
+  const key = process.env.DUTY_PROVISION_SECRET;
+  t.after(() => app.close());
+
+  const account = `P29-GW-${Date.now()}`;
+  const reg = await fetch(`${base}/api/open/v1/account`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ account, name: 'P29 测试网关', gateway: true }),
+  });
+  assert.equal(reg.status, 200, '账号登记应成功');
+
+  const tk = await fetch(`${base}/api/open/v1/ticket`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ account, flag: 'duty' }),
+  });
+  assert.equal(tk.status, 200);
+  const { ticket } = await tk.json();
+  assert.ok(ticket, '应返回票据');
+
+  const ex = await fetch(`${base}/api/duty/gateway/exchange`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ticket }),
+  });
+  assert.equal(ex.status, 200);
+  const setCookie = ex.headers.getSetCookie ? ex.headers.getSetCookie() : [ex.headers.get('set-cookie') || ''];
+  const joined = setCookie.join(' | ');
+  assert.match(joined, /session=/, '应下发 session');
+  assert.match(joined, /SameSite=Lax/, '应保留普通 Cookie');
+  assert.match(joined, /SameSite=None/, '应有跨站 Cookie');
+  assert.match(joined, /Partitioned/, '跨站 Cookie 必须是分区 Cookie（CHIPS）');
+});
