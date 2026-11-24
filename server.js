@@ -328,15 +328,20 @@ function createApp(options = {}) {
   };
   // 值守中心：按呼叫标志 + 呼叫方账号路由；服务端决定被叫，网关侧不配置值守账号
   hub.onDutyCall = async (client, flag) => {
-    const result = await duty.resolveTargets({ flag, callerUserId: client.userId });
-    if (!result.ok) return result;
-    const caller = await auth.getUserById(client.userId);
-    const started = hub.callDuty(client, result.targets, {
+    try {
+      const result = await duty.resolveTargets({ flag, callerUserId: client.userId });
+      if (!result.ok) return result;
+      const caller = await auth.getUserById(client.userId);
+      const started = hub.callDuty(client, result.targets, {
       dutyFlag: result.flag,
       callerName: caller?.name || caller?.phone || caller?.email || null,
     });
-    if (!started) return { ok: false, code: 'NO_ONLINE_AGENT', flag: result.flag };
-    return { ok: true, flag: result.flag, group: result.group };
+      if (!started) return { ok: false, code: 'NO_ONLINE_AGENT', flag: result.flag };
+      return { ok: true, flag: result.flag, group: result.group };
+    } catch (err) {
+      console.error('[值守中心] 呼叫处理异常', err);
+      throw err;
+    }
   };
   // P7：会议实际起止时间写库（首人入会 / 最后一人离会）
   hub.onRoomStart = (roomId) => {
