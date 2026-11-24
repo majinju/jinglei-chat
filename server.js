@@ -49,6 +49,19 @@ const ASSET_VERSION = (() => {
  * 内容安全策略：脚本/样式仍有内联片段，故保留 'unsafe-inline'；
  * 关键限制是 connect-src 只允许本站与 ws(s)，img/media 允许 data/blob（录像回放与本地预览）。
  */
+/**
+ * 允许被哪些外部源 iframe 嵌入（网关大屏承载通话组件走 `?widget=1`）。
+ * 默认空 = 仅同源；配置 FRAME_ANCESTORS（空格/逗号分隔）后放开对应源，
+ * 同时移除 X-Frame-Options（它的 SAMEORIGIN 会盖掉 CSP 白名单）。
+ */
+const FRAME_ANCESTORS = (() => {
+  try {
+    return loadConfig().server?.frameAncestors ?? [];
+  } catch {
+    return [];
+  }
+})();
+
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -59,7 +72,7 @@ const CSP = [
   "font-src 'self' data:",
   "object-src 'none'",
   "base-uri 'self'",
-  "frame-ancestors 'self'",
+  `frame-ancestors 'self'${FRAME_ANCESTORS.map((o) => ` ${o}`).join('')}`,
 ].join('; ');
 
 /** 应用显示名（config.app.name，HTML 中 __APP_NAME__ 占位符在响应时替换） */
@@ -137,7 +150,8 @@ function serveStatic(req, res) {
       Pragma: 'no-cache',
       Expires: '0',
       'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'SAMEORIGIN',
+      // 配置了外部嵌入白名单时不能再发 SAMEORIGIN（会与 CSP 冲突），交由 CSP frame-ancestors 控制
+      ...(FRAME_ANCESTORS.length ? {} : { 'X-Frame-Options': 'SAMEORIGIN' }),
       'Referrer-Policy': 'same-origin',
       ...(ext === '.html' ? { 'Content-Security-Policy': CSP } : {}),
     });
