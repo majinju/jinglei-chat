@@ -76,15 +76,15 @@
           <p class="muted">坐席可以在本平台，也可以在服务方自建系统：<strong>账号在哪上线就由哪边接听</strong>。本平台收到呼叫后，若呼叫方在本平台在线且能找到在岗坐席就就地闭环（<code>relay-local</code>）；否则向服务方 <code>endpoint</code> 推送 <code>call.incoming</code>（含一次性票据）。</p>
           <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">本平台坐席 / 服务方系统</span></div>
         </div>
-        <div class="mode-card"><b>直连 direct</b>
-          <p class="muted"><strong>平台完全不参与</strong>：不签发票据、不查账号、不中转媒体、不落库。只在这里登记一个 <code>endpoint</code>，网关改一个服务端地址就直连服务方；<strong>平台停掉、断网、账号体系下线都不影响通话</strong>，服务方自行管理自己的账号与目录。</p>
+        <div class="mode-card"><b>直连 direct</b><span class="tag">服务方接管</span>
+          <p class="muted"><strong>平台不在链路上</strong>：不签票、不查账号、不中转媒体、不落库。服务方按<strong>同一份规范</strong>（同一个 <code>POST /api/open/v1/ticket</code>、同样 <code>x-api-key</code> 鉴权）应答网关，网关只改服务端地址；<strong>平台停掉、断网、账号体系下线都不影响通话</strong>。</p>
           <div class="flow"><span class="node">网关</span>→<span class="node hi">服务方系统</span><span class="muted">（不经本平台）</span></div>
         </div>
       </div>
-      <div class="note">聊天平台、网关、自研客服系统三者关系是<strong>同一套规则下的客户端</strong>：<br>
-        · 托管/中转：网关与自研系统都连本平台，只是「客服端」放在不同地方；<br>
-        · 直连：本平台的职能（账号、目录、路由、媒体）全部由服务方自行承担，网关侧只改服务端地址。<br>
-        这套协议是可插拔的：同一台网关可以在三种形态间切换，不需要改呼叫方代码。</div>
+      <div class="note">三者关系只有一条：<strong>同一份协议，只有服务端不同</strong>。<br>
+        · 网关只认一个地址：<code>POST {服务端}/api/open/v1/ticket</code>，头 <code>x-api-key</code>，返回 <code>{ticket, webUrl}</code>；<br>
+        · 平台托管/中转时这个地址指向本平台；服务方接管时指向服务方系统——网关<strong>不改代码、不改报文、鉴权照旧</strong>；<br>
+        · 所以本平台是可插拔的：接上它只是换了个服务端，撤掉它也只是换回去。</div>
     </section>
 
     <section class="doc-card">
@@ -136,16 +136,27 @@
       <table><thead><tr><th>mode</th><th>行为</th><th>返回要点</th></tr></thead><tbody>
         <tr><td>hosted</td><td>平台托管坐席，走 4.2</td><td><code>mode:'hosted'</code> + callId</td></tr>
         <tr><td>relay</td><td>本地优先：呼叫方在本平台在线且本平台有在岗坐席 → 平台就地闭环（<code>relay-local</code>）；否则向 endpoint 推 <code>call.incoming</code></td><td><code>mode:'relay-local'|'relay'</code> + <code>webhookDelivered</code>/<code>webUrl</code></td></tr>
-        <tr><td>direct</td><td><strong>平台零参与</strong>：只返回静态直连配置（endpoint + 协议 + 网关环境变量），不签票、不查账号、不写库</td><td><code>platformInvolved:false</code> + <code>connect</code>/<code>gatewayEnv</code></td></tr>
+        <tr><td>direct</td><td><strong>平台不参与</strong>：不呼叫、不签票、不查账号、不写库，只回答「这个服务由哪台服务器提供」</td><td><code>{ ok:false, error:'EXTERNAL_SERVICE', serverUrl, platformInvolved:false }</code>——拿它当呼叫接口用会明确失败</td></tr>
       </tbody></table>
       <p>请求体：<code>{ from, serviceKey, video, callerName }</code>。错误码：<code>NO_SERVICE</code>（服务不存在/停用）、<code>CALLER_OFFLINE</code>、<code>NO_ONLINE_AGENT</code>。</p>
-      <p class="muted">三种模式对应的是「客服端放在哪」：<code>hosted</code> 客服端在本平台、<code>relay</code> 两边都可能（谁在线谁接）、<code>direct</code> 客服端完全在服务方。网关与自研平台都只是这套协议的客户端。</p>
+      <p class="muted">三种模式对应的是「客服端放在哪」：<code>hosted</code> 在本平台、<code>relay</code> 两边都可能（谁在线谁接）、<code>direct</code> 完全在服务方——后者平台不在链路上，本接口只能给出服务端地址，不会产生呼叫。</p>
 
-      <h3>4.6 直连规范 cs-direct/v1（平台零参与）</h3>
-      <p>直连时本平台<strong>不签发票据、不解析账号、不中转媒体、不写任何记录</strong>，因此平台停机/断网/账号下线都不影响通话。服务方自行实现下面两个端点，网关只把服务端地址指过去：</p>
-      <table><thead><tr><th>接口</th><th>方法与路径</th><th>请求</th><th>响应</th></tr></thead><tbody>
-        <tr><td>取通话页</td><td><code>POST {endpoint}/cs/v1/ticket</code></td><td>头 <code>x-cs-key</code>；体 <code>{caller, serviceKey, displayName, video}</code></td><td><code>{ webUrl, expiresIn }</code></td></tr>
-        <tr><td>健康检查</td><td><code>GET {endpoint}/cs/v1/health</code></td><td>—</td><td><code>{ ok:true, protocol:'cs-direct/v1' }</code></td></tr>
+      <h3>4.6 直连：服务方接管（平台零参与）</h3>
+      <p>直连<strong>不是另一套协议</strong>。服务方只要按本规范实现同一个取票接口，就能完整替代本平台；网关那边只改一个地址：</p>
+      <pre><code># /opt/mygateway/.env —— 只改这两行（服务方发新密钥就一起改）
+DUTY_SERVER=https://partner.example/cs        # 服务方系统地址
+DUTY_GATEWAY_TOKEN=&lt;服务方颁发的接入密钥&gt;
+CS_SERVICE_KEY=fire-alarm                     # 服务方约定的服务标志</code></pre>
+      <p>网关代码、报文、鉴权头全都不变，它照旧发这个请求（服务端换成了服务方）：</p>
+      <table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody>
+        <tr><td>请求</td><td><code>POST https://partner.example/cs/api/open/v1/ticket</code></td></tr>
+        <tr><td>鉴权</td><td><code>x-api-key: &lt;接入密钥&gt;</code>（与在本平台时完全一致）</td></tr>
+        <tr><td>请求体</td><td><code>{ account: "&lt;网关编号&gt;", flag: "fire-alarm", video: false }</code></td></tr>
+        <tr><td>响应</td><td><code>{ ticket, expiresIn, webUrl }</code>——<code>webUrl</code> 指向服务方自己的通话页</td></tr>
+      </tbody></table>
+      <p>服务方的最小实现清单就一个接口：</p>
+      <table><thead><tr><th>接口</th><th>方法与路径</th><th>说明</th></tr></thead><tbody>
+        <tr><td>取通话页</td><td><code>POST /api/open/v1/ticket</code></td><td>校验 <code>x-api-key</code>；<code>webUrl</code> 可自带票据（直接在地址里拼好），也可只返回 <code>ticket</code> 让网关追加</td></tr>
       </tbody></table>
       <p>对 <code>webUrl</code> 的硬性要求（否则网关大屏内嵌无法通话）：</p>
       <ul>
@@ -154,13 +165,7 @@
         <li>页面向父窗口回报状态：<code>postMessage({type:'cs-call-state',state:'calling'|'connected'|'idle'|'failed',durationSec})</code>；</li>
         <li>父窗口发 <code>postMessage({type:'cs-hangup'})</code> 时挂断。</li>
       </ul>
-      <p>网关侧配置（换地址即完成切换，无需平台配合）：</p>
-      <pre><code># /opt/mygateway/.env
-CS_MODE=direct
-CS_ENDPOINT=https://partner.example/cs   # 服务方系统地址
-CS_SERVICE_KEY=fire-alarm                # 服务方约定的服务标志
-CS_KEY=&lt;服务方颁发的接入密钥&gt;</code></pre>
-      <div class="note">直连与账号体系无关：网关编号只是 <code>caller</code> 字段里的一个标识，服务方想怎么认这个设备由它自己决定。本平台的账号目录、客服配置、服务注册表都不再参与链路。</div>
+      <div class="note">这条链路上本平台<strong>一次都不出现</strong>：不解析账号、不签票、不落库、不碰媒体。平台整个停机后网关照常呼叫成功——这就是「第三方值守系统按协议替代聊天平台」的形态。账号、坐席、路由、目录全部由服务方自行管理，网关编号只是报文里的一个设备标识。</div>
 
       <h3>4.4 中转模式回调约定（服务方实现）</h3>
       <p>relay 模式且「呼叫方不在本平台 / 本平台没有在岗坐席」时，本平台向服务方 <code>endpoint</code> POST JSON，若配置了回调令牌则带 <code>x-webth-signature: sha256=&lt;HMAC-SHA256(body)&gt;</code>。事件体：</p>
@@ -189,7 +194,7 @@ CS_KEY=&lt;服务方颁发的接入密钥&gt;</code></pre>
       <div id="serviceList" class="muted">加载中…</div>
 
       <h3>直连配置生成（管理员）</h3>
-      <p class="muted">选一个 <code>direct</code> 服务，生成可直接粘贴到网关的配置与自检命令。生成过程不触达服务方，纯静态；平台停机也能照常使用。</p>
+      <p class="muted">选一个 <code>direct</code> 服务，生成网关要改的那几行配置与自检命令。纯静态、不触达服务方；平台停机也能照常使用。</p>
       <div class="profile-bar">
         <select id="profileService"><option value="">选择直连服务…</option></select>
         <button id="profileGen" class="doc-btn" type="button">生成配置</button>
@@ -233,14 +238,16 @@ curl -s -X POST https://&lt;host&gt;/api/open/v1/ticket \
 # 2. 返回 {ticket, webUrl}；网关页面内嵌打开 webUrl（不弹新窗口）
 #    页面自动登录为网关账号并按 duty 标志呼叫，坐席端接听，WebRTC 通话。
 
-# 3. 直连/中转：先切换服务模式，再用 call-service
-curl -s -X POST https://&lt;host&gt;/api/open/v1/service \
-  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
-  -d '{"serviceKey":"fire-alarm","name":"火警值守","mode":"relay","endpoint":"https://partner.example/cs"}'
-
+# 3. 中转：平台仍是链路上的一环（账号在本平台在线就本平台接，否则转服务方）
 curl -s -X POST https://&lt;host&gt;/api/open/v1/call-service \
   -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
-  -d '{"from":"100000100008","serviceKey":"fire-alarm"}'</code></pre>
+  -d '{"from":"100000100008","serviceKey":"fire-alarm"}'
+
+# 4. 直连（服务方接管）：只登记服务端地址供查目录，网关改 DUTY_SERVER 即可；
+#    之后网关打的是 https://partner.example/cs/api/open/v1/ticket，本平台不再被请求
+curl -s -X POST https://&lt;host&gt;/api/open/v1/service \
+  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
+  -d '{"serviceKey":"fire-alarm","name":"火警值守","mode":"direct","endpoint":"https://partner.example/cs"}'</code></pre>
       <div class="note">网关侧「呼叫客服」按钮不再弹窗：点击后请求网关后端 <code>/api/duty/ticket</code> → 本规范票据接口 → 在按钮上展示「呼叫中 / 通话中 MM:SS」，媒体由隐藏 iframe 承载。</div>
 
       <h3>嵌入通话组件（iframe）的四个硬要求</h3>

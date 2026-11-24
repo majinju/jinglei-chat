@@ -44,7 +44,7 @@
     }
   }
 
-  /** 直连配置生成：下拉里只放 direct 服务 */
+  /** 直连接管信息：下拉里只放 direct 服务 */
   function fillProfileOptions(services) {
     const select = $('#profileService');
     if (!select) return;
@@ -61,21 +61,22 @@
     msg('');
     try {
       const p = await api('/api/services/direct-profile?serviceKey=' + encodeURIComponent(key));
+      // 只改服务端地址：接口路径、鉴权头、请求体与在本平台时完全一样
       const lines = [
-        '# 网关 /opt/mygateway/.env（直连：平台不参与，平台停机也不影响通话）',
-        'CS_MODE=direct',
-        'CS_ENDPOINT=' + p.endpoint,
+        '# 网关 /opt/mygateway/.env（只改这两行；服务方发新密钥就一起改）',
+        'DUTY_SERVER=' + p.serverUrl,
+        'DUTY_GATEWAY_TOKEN=<服务方颁发的接入密钥>',
         'CS_SERVICE_KEY=' + p.serviceKey,
-        'CS_KEY=<服务方颁发的接入密钥>',
         '',
-        '# 服务方需实现：' + p.providerSpec.ticket.method + ' ' + p.endpoint + p.providerSpec.ticket.path,
-        '# 响应：{ webUrl: "<HTTPS 可嵌入通话页>", expiresIn: 90 }',
+        '# 网关调用的接口（与在本平台时完全相同）：' + p.required[0].method + ' ' + p.serverUrl + p.required[0].path,
+        '# 鉴权：x-api-key；请求体：{ account, flag, video }',
+        '# 响应：{ ticket, expiresIn, webUrl }（webUrl 指向服务方自己的通话页，HTTPS）',
         '',
         '# 自检：',
         p.selfTest,
         '',
-        '# 嵌入要求：',
-        ...p.iframeRequirements.map((s) => '# - ' + s),
+        '# 通话页嵌入要求：',
+        ...p.pageRequirements.map((s) => '# - ' + s),
       ];
       out.textContent = lines.join('\n');
       out.classList.remove('hidden');

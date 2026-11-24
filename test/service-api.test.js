@@ -82,27 +82,35 @@ test('call-service：hosted 模式走平台坐席路由', async (t) => {
 
 test('call-service：direct 模式平台零参与（不签票/不查账号/不写库）', async (t) => {
   const { openapi, hub, db } = await setup(t);
-  await openapi.saveService({ serviceKey: 'direct-svc', mode: 'direct', endpoint: 'https://partner.example/direct' });
+  await openapi.saveService({ serviceKey: 'direct-svc', mode: 'direct', endpoint: 'https://partner.example/cs' });
   let called = false;
   hub.apiCall = () => { called = true; return { ok: true, callId: 'x' }; };
   const before = await db.prepare('SELECT COUNT(*) AS c FROM duty_tickets').get();
-  // 呼叫方账号在平台根本不存在，直连也必须能返回配置（平台不参与，自然不需要目录）
+  // 呼叫方账号在平台根本不存在，直连也必须能给出接管信息（平台不在链路里）
   const res = await openapi.callService({ from: 'NOT-EXIST', serviceKey: 'direct-svc' });
   assert.equal(res.mode, 'direct');
-  assert.equal(res.protocol, 'cs-direct/v1');
-  assert.equal(res.endpoint, 'https://partner.example/direct');
+  assert.equal(res.ok, false, '平台不参与，不能假装呼叫成功');
+  assert.equal(res.error, 'EXTERNAL_SERVICE');
+  assert.equal(res.serverUrl, 'https://partner.example/cs', '只告诉服务端在哪');
+  assert.equal(res.protocol, 'open/v1', '与平台同一份协议，不是另立一套');
   assert.equal(res.platformInvolved, false);
-  assert.equal(res.connect.path, '/cs/v1/ticket');
   assert.equal(res.ticket, undefined, '直连不签发票据');
-  assert.equal(res.handshake, undefined, '直连不再返回平台握手/票据');
   assert.equal(called, false, '直连模式平台不参与呼叫');
+  assert(/服务端地址/.test(res.message), '返回信息要说明网关只需改地址');
   const after = await db.prepare('SELECT COUNT(*) AS c FROM duty_tickets').get();
   assert.equal(after.c, before.c, '直连不写票据表');
 
+  // 接管信息：网关要改的只有地址（+对方发的密钥），接口与鉴权不变
   const profile = await openapi.directProfile('direct-svc');
-  assert.equal(profile.gatewayEnv.CS_MODE, 'direct');
-  assert.equal(profile.gatewayEnv.CS_ENDPOINT, 'https://partner.example/direct');
-  assert.ok(profile.selfTest.includes('/cs/v1/ticket'));
+  assert.equal(profile.protocol, 'open/v1');
+  assert.equal(profile.serverUrl, 'https://partner.example/cs');
+  assert.equal(profile.gatewayEnv.DUTY_SERVER, 'https://partner.example/cs');
+  assert.equal(profile.gatewayEnv.DUTY_GATEWAY_TOKEN, '<服务方颁发的接入密钥>');
+  assert.equal(profile.gatewayEnv.CS_MODE, undefined, '不再有模式开关');
+  assert.equal(profile.required[0].path, '/api/open/v1/ticket', '服务方实现平台的同一个接口');
+  assert.equal(profile.required[0].headers['x-api-key'], '<接入密钥>', '鉴权方式不变');
+  assert.ok(profile.selfTest.includes('/api/open/v1/ticket'));
+  assert(!profile.selfTest.includes('/cs/v1/'), '不再要求服务方实现私有接口');
   await assert.rejects(() => openapi.directProfile('duty'), (e) => e.code === 'BAD_MODE');
 });
 
