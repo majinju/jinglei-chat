@@ -4,23 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="app-name" content="__APP_NAME__">
-  <title>第三方对接 · __APP_NAME__</title>
+  <title>客服对接规范 · __APP_NAME__</title>
   <link rel="icon" href="/logo.svg">
   <link rel="stylesheet" href="/styles.css?v=__V__">
   <style>
     html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
     .doc-shell { max-width: 1040px; margin: 0 auto; padding: 26px 20px 64px; color: var(--text); line-height: 1.65; }
     .doc-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-    .doc-top h1 { font-size: 23px; margin: 0; flex: 1; }
+    .doc-top h1 { font-size: 22px; margin: 0; flex: 1; }
     .doc-top a, .doc-top button { font-size: 13px; }
-    .doc-sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+    .doc-sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
     .doc-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 7px 13px; cursor: pointer; font-size: 13px; }
     .doc-btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
     .doc-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 20px; margin-bottom: 16px; }
-    .doc-card h2 { font-size: 17px; margin: 0 0 10px; color: var(--text); border-left: 3px solid var(--accent); padding-left: 10px; }
-    .doc-card h3 { font-size: 14px; margin: 16px 0 6px; color: var(--text); }
-    .doc-card p { font-size: 13.5px; margin: 6px 0; color: var(--text); }
-    .doc-card ul, .doc-card ol { font-size: 13.5px; margin: 6px 0; padding-left: 22px; }
+    .doc-card h2 { font-size: 16px; margin: 0 0 10px; border-left: 3px solid var(--accent); padding-left: 10px; }
+    .doc-card h3 { font-size: 13.5px; margin: 16px 0 6px; }
+    .doc-card p, .doc-card li { font-size: 13.5px; }
+    .doc-card p { margin: 6px 0; }
+    .doc-card ul, .doc-card ol { margin: 6px 0; padding-left: 22px; }
     .muted { color: var(--muted); }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
     :not(pre) > code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
@@ -29,21 +30,34 @@
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 8px 0; }
     th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
     th { background: var(--surface-2); color: var(--muted); font-weight: 600; }
-    .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
-    .mode-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--surface-2); }
-    .mode-card b { color: var(--accent); font-size: 14px; }
-    .mode-card .tag { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); margin-left: 6px; }
-    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; margin: 6px 0; }
+    .note { background: var(--accent-dim); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 9px 13px; font-size: 13px; margin: 10px 0; }
+    .warn { background: rgba(230,160,40,.12); border-left: 3px solid #d99a20; border-radius: 0 6px 6px 0; padding: 9px 13px; font-size: 13px; margin: 10px 0; }
+
+    /* 三层模型：用缩进 + 左侧竖线表达层级，比表格直观 */
+    .layers { margin: 10px 0; }
+    .layer { display: flex; gap: 12px; align-items: flex-start; padding: 9px 0 9px 0; border-left: 2px solid var(--line-strong); margin-left: 8px; padding-left: 14px; }
+    .layer.l2 { margin-left: 34px; }
+    .layer.l3 { margin-left: 60px; }
+    .layer .badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); white-space: nowrap; }
+    .layer .t { flex: 1; }
+    .layer .t b { font-size: 13.5px; }
+    .layer .t span { display: block; color: var(--muted); font-size: 12.5px; }
+
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; margin: 8px 0; }
     .flow .node { background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px 9px; }
     .flow .node.hi { border-color: var(--accent); color: var(--accent); }
-    .kv { font-size: 13px; }
-    .kv .k { display: inline-block; min-width: 116px; color: var(--muted); }
-    .note { background: var(--accent-dim); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 9px 13px; font-size: 13px; margin: 10px 0; }
-    .profile-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
-    .profile-bar select { flex: 1; min-width: 200px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); font-size: 13px; }
-    .err { color: var(--danger); }
+    .flow .node.ext { border-color: #d99a20; color: #d99a20; }
+    .flow .arrow { color: var(--muted); }
+
+    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+    .toc a { font-size: 12.5px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; }
+    .toc a:hover { color: var(--accent); border-color: var(--accent); }
+
+    .dir-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    .dir-bar input { flex: 1; min-width: 180px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); font-size: 13px; }
     .ok { color: var(--success); }
-    @media (max-width: 720px) { .doc-shell { padding: 16px 12px 40px; } .kv .k { min-width: 92px; } }
+    .err { color: var(--danger); }
+    @media (max-width: 720px) { .doc-shell { padding: 16px 12px 40px; } .layer.l2, .layer.l3 { margin-left: 8px; } }
   </style>
 </head>
 <body>
@@ -51,223 +65,213 @@
 
   <div id="docShell" class="doc-shell hidden">
     <div class="doc-top">
-      <h1>第三方对接服务</h1>
+      <h1>客服对接规范</h1>
       <a class="doc-btn ghost" href="/">返回聊天</a>
       <button id="docLogout" class="doc-btn ghost" type="button">退出登录</button>
     </div>
-    <p class="doc-sub">聊天平台统一对外对接规范 · 一份协议、三种可切换接入形态 · 版本 v1</p>
+    <p class="doc-sub">一份协议、一个服务端地址 · 版本 v1 · 本平台只是这份规范的一个实现</p>
     <script>if (new URLSearchParams(location.search).get('embed') === '1') {
       document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.doc-top a[href="/"], #docLogout').forEach((el) => el.remove());
       });
     }</script>
 
-    <div id="docMsg" class="err" style="min-height:18px"></div>
+    <nav class="toc">
+      <a href="#p1">1 这是什么</a>
+      <a href="#p2">2 三层模型</a>
+      <a href="#p3">3 网关呼叫客服</a>
+      <a href="#p4">4 客服呼叫网关</a>
+      <a href="#p5">5 认证原则</a>
+      <a href="#p6">6 错误码</a>
+      <a href="#p7">7 三方各自要做什么</a>
+      <a href="#p8">8 当前服务单位</a>
+    </nav>
 
-    <section class="doc-card">
-      <h2>1. 这份规范解决什么</h2>
-      <p>本平台把「客服/值守」抽象成<strong>服务（service）</strong>：呼叫方只认一个服务标志（如 <code>duty</code>、<code>fire-alarm</code>），不关心背后坐席是谁、在哪里接听。同一套接口支持三种接入形态，<strong>切换只改服务配置，呼叫方代码不变</strong>：</p>
-      <div class="mode-grid">
-        <div class="mode-card"><b>托管 hosted</b><span class="tag">默认</span>
-          <p class="muted">坐席是本平台账号，服务关系与路由在本平台「客服」页配置，媒体由本平台 WebRTC 承载。网关大屏默认走此模式。</p>
-          <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">客服坐席</span></div>
+    <section class="doc-card" id="p1">
+      <h2>1 这是什么</h2>
+      <p>网关大屏上只有一个按钮，配置里也只有两项：<b>服务端地址</b> 和 <b>接入密钥</b>。它永远只发一个请求：</p>
+      <pre><code>POST {服务端地址}/api/open/v1/ticket
+  header  x-api-key: &lt;接入密钥&gt;
+  body    { "account": "&lt;网关编号&gt;", "flag": "&lt;服务标志&gt;", "video": false }
+  &lt;-      { "ticket": "...", "expiresIn": 90, "webUrl": "https://.../..." }</code></pre>
+      <p>这个「服务端」可以是本平台，也可以是客户自己的值守系统。<b>谁按这份规范应答，网关就听谁的</b>；网关不关心对方是谁、在哪、有几个坐席。</p>
+      <div class="note">
+        <b>所以这里没有「模式」可切换，只有地址不同。</b>把网关的 <code>DUTY_SERVER</code> 指向哪台服务器，链路就在哪里闭环：
+        指向本平台，呼叫由本平台的坐席接听；指向客户自建值守系统，本平台<b>完全不在链路上</b>——不签票、不查账号、不转发媒体，
+        平台停机、断网、账号体系下线都不影响通话。地址和密钥照旧要认证，换地址不免除认证。
+      </div>
+      <p class="muted">本页面讲的就是这份协议本身。下文的「本平台」只是它的参考实现，用于说明各字段的含义。</p>
+    </section>
+
+    <section class="doc-card" id="p2">
+      <h2>2 三层模型：服务单位 → 坐席 → 客服人员</h2>
+      <p>协议里只有一个入参 <code>flag</code>，它在服务端展开成三层。<b>被服务账号与坐席的绑定关系</b>就是双向路由的核心。</p>
+      <div class="layers">
+        <div class="layer">
+          <span class="badge">第一层</span>
+          <div class="t"><b>服务单位</b><span>一个消防值守中心，或类似的业务单位。对外就是服务标志 <code>flag</code>，写死在网关配置里。可以有上万个。</span></div>
         </div>
-        <div class="mode-card"><b>中转 relay</b>
-          <p class="muted">坐席可以在本平台，也可以在服务方自建系统：<strong>账号在哪上线就由哪边接听</strong>。本平台收到呼叫后，若呼叫方在本平台在线且能找到在岗坐席就就地闭环（<code>relay-local</code>）；否则向服务方 <code>endpoint</code> 推送 <code>call.incoming</code>（含一次性票据）。</p>
-          <div class="flow"><span class="node">网关</span>→<span class="node hi">本平台</span>→<span class="node">本平台坐席 / 服务方系统</span></div>
+        <div class="layer l2">
+          <span class="badge">第二层</span>
+          <div class="t"><b>坐席</b><span>单位下的一个岗位（席位）。一个坐席可容纳多人轮班，缺省叫 <code>default</code>。网关呼进来落到哪个坐席，由「设备绑定」决定，没绑定则用单位默认坐席。</span></div>
         </div>
-        <div class="mode-card"><b>直连 direct</b><span class="tag">服务方接管</span>
-          <p class="muted"><strong>平台不在链路上</strong>：不签票、不查账号、不中转媒体、不落库。服务方按<strong>同一份规范</strong>（同一个 <code>POST /api/open/v1/ticket</code>、同样 <code>x-api-key</code> 鉴权）应答网关，网关只改服务端地址；<strong>平台停掉、断网、账号体系下线都不影响通话</strong>。</p>
-          <div class="flow"><span class="node">网关</span>→<span class="node hi">服务方系统</span><span class="muted">（不经本平台）</span></div>
+        <div class="layer l3">
+          <span class="badge">第三层</span>
+          <div class="t"><b>客服人员</b><span>具体账号，挂在某个坐席上。是否接听由本人「上岗 / 下岗」决定；同一人可在多个坐席值班。</span></div>
         </div>
       </div>
-      <div class="note">三者关系只有一条：<strong>同一份协议，只有服务端不同</strong>。<br>
-        · 网关只认一个地址：<code>POST {服务端}/api/open/v1/ticket</code>，头 <code>x-api-key</code>，返回 <code>{ticket, webUrl}</code>；<br>
-        · 平台托管/中转时这个地址指向本平台；服务方接管时指向服务方系统——网关<strong>不改代码、不改报文、鉴权照旧</strong>；<br>
-        · 所以本平台是可插拔的：接上它只是换了个服务端，撤掉它也只是换回去。</div>
+      <table>
+        <thead><tr><th>层</th><th>本平台的叫法</th><th>作用</th><th>和网关的关系</th></tr></thead>
+        <tbody>
+          <tr><td>服务单位</td><td>服务标志 <code>flag</code></td><td>决定「这是哪个值守中心」</td><td>网关配置里唯一的业务标识</td></tr>
+          <tr><td>坐席</td><td>坐席 <code>seat</code></td><td>决定「谁来接」的岗位</td><td>一台网关绑定一个坐席；未绑定走默认坐席</td></tr>
+          <tr><td>客服人员</td><td>客服人员 <code>agent</code></td><td>真正按接听键的人</td><td>只能呼叫自己坐席所属单位的网关</td></tr>
+        </tbody>
+      </table>
+      <div class="note">三层之上没有第四层，也不需要：<b>单位 → 坐席 → 人</b>。第三方平台可以有自己的组织架构，但只要对外仍是这三层的语义，同一份协议就能互通。</div>
     </section>
 
-    <section class="doc-card">
-      <h2>2. 如何申请接入</h2>
-      <ol>
-        <li>联系平台管理员，登记接入方名称与用途，获取一对 <code>x-api-key</code>（服务端共享密钥）与网关编号（标准账号）。</li>
-        <li>管理员在服务端配置 <code>DUTY_PROVISION_SECRET</code>，并用《账号登记》接口幂等创建接入账号；网关编号即账号。</li>
-        <li>在《服务注册表》中确认或新建服务（默认已有 <code>duty</code> / 托管）。中转/直连模式需提供 <code>endpoint</code>，可设置回调令牌用于签名校验。</li>
-        <li>按第 4 节接口对接；<strong>密钥只能保存在服务端，禁止下发到浏览器</strong>。</li>
-      </ol>
-      <p class="muted">鉴权：所有 <code>/api/open/v1/*</code> 请求头带 <code>x-api-key: &lt;你的密钥&gt;</code>。密钥错误 <code>401 BAD_KEY</code>，未配置 <code>503 OPEN_API_DISABLED</code>。</p>
-    </section>
+    <section class="doc-card" id="p3">
+      <h2>3 网关呼叫客服（正向）</h2>
+      <div class="flow">
+        <span class="node">网关大屏</span><span class="arrow">→</span>
+        <span class="node hi">服务端 /api/open/v1/ticket</span><span class="arrow">→</span>
+        <span class="node">路由到坐席</span><span class="arrow">→</span>
+        <span class="node">在岗且在线的人振铃</span>
+      </div>
+      <h3>3.1 请求与响应</h3>
+      <table>
+        <thead><tr><th>项</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td>请求</td><td><code>POST /api/open/v1/ticket</code></td></tr>
+          <tr><td>鉴权</td><td><code>x-api-key: &lt;接入密钥&gt;</code>（服务端之间共享，不进浏览器）</td></tr>
+          <tr><td>请求体</td><td><code>{ account, flag, video }</code>——<code>account</code> 是网关编号，<code>flag</code> 是服务标志</td></tr>
+          <tr><td>成功响应</td><td><code>{ ticket, expiresIn, webUrl }</code>。浏览器打开 <code>webUrl</code>，票据兑换会话后自动按 <code>flag</code> 发起 WebRTC 呼叫</td></tr>
+        </tbody>
+      </table>
 
-    <section class="doc-card">
-      <h2>3. 账号体系</h2>
-      <p>所有账号（真人、网关编号、坐席工号）统一写入标准账号表，以手机号/编号字段作为登录账号，同一套 WebSocket 信令与 WebRTC 媒体。</p>
-      <h3>账号登记（幂等） · POST /api/open/v1/account</h3>
-      <table><thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead><tbody>
-        <tr><td>account</td><td>string</td><td>登录账号，<code>^[A-Za-z0-9][A-Za-z0-9_@.-]{0,63}$</code></td></tr>
-        <tr><td>name</td><td>string</td><td>显示名称，可选</td></tr>
-        <tr><td>password</td><td>string</td><td>初始密码，可选；留空随机</td></tr>
-        <tr><td>gateway</td><td>bool</td><td>是否设备/网关账号（允许用服务端密钥换票）</td></tr>
-      </tbody></table>
-      <p>账号查找：<code>GET /api/open/v1/account/lookup?account=&lt;账号&gt;</code> → <code>{ userId, account, name }</code>。</p>
-      <div class="note"><strong>关于 <code>account</code> 的安全边界（重要）：</strong><br>
-        · <code>account</code> 不是「调用方随便挑一个账号登录」，而是<strong>接入方自己那台设备的固定账号</strong>，必须在服务端配置里写死，绝不能由终端用户输入或从 URL 透传；<br>
-        · 服务端密钥（<code>x-api-key</code>）只是接入方凭据，<strong>默认只允许设备账号（<code>gateway:true</code>）换票</strong>；管理员账号、系统账号、普通真人账号一律 <code>403 FORBIDDEN_ACCOUNT</code>，避免拿到密钥就能冒名登录；<br>
-        · 确有自研平台需要以真人账号换票时，由运维显式开启 <code>OPEN_TICKET_ANY_ACCOUNT=1</code>（仍禁止管理员/系统账号）；<br>
-        · 票据兑换后的会话只代表该设备账号，权限与普通登录完全一致——所以不要给设备账号授管理员权限。</div>
-    </section>
-
-    <section class="doc-card">
-      <h2>4. 呼叫与媒体</h2>
-      <h3>4.1 一次性票据 · POST /api/open/v1/ticket</h3>
-      <p>REST 控制面与浏览器媒体面通过一次性票据关联：第三方服务端取票据，浏览器打开返回的 <code>webUrl</code> 自动登录并发起呼叫。票据 90 秒过期、一次性。</p>
-      <table><thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead><tbody>
-        <tr><td>account</td><td>string</td><td>设备账号：<strong>服务端固定配置</strong>，只允许设备账号，禁止管理员/系统/真人账号</td></tr>
-        <tr><td>flag / serviceKey</td><td>string</td><td>登录后按服务标志呼叫，默认 <code>duty</code></td></tr>
-        <tr><td>callTarget</td><td>string</td><td>按账号直呼（与 flag 二选一）；被叫 userId 由服务端解析后写入票据</td></tr>
-        <tr><td>video</td><td>bool</td><td>是否视频呼叫</td></tr>
-      </tbody></table>
-      <p>返回 <code>{ ticket, expiresIn, webUrl, targetUserId }</code>。浏览器打开 <code>webUrl</code> → 兑换会话 → 按标志/账号自动呼叫 → WebRTC 接听。<strong>webUrl 里不含任何密钥</strong>，被叫信息通过票据传递。</p>
-
-      <h3>4.2 服务端发起呼叫 · POST /api/open/v1/call</h3>
-      <p>由服务端让呼叫方的一个在线终端向目标振铃。<code>flag</code>（按服务路由）与 <code>toAccount</code>（账号直呼）二选一；返回 <code>{ ok, callId, target }</code>。接听/挂断/音视频在被叫的 WebRTC 客户端完成。</p>
-
-      <h3>4.3 按服务模式呼叫 · POST /api/open/v1/call-service</h3>
-      <p>与 4.2 相同，但先查服务注册表并按 <code>mode</code> 路由。三种形态只是<strong>同一协议的三个开关</strong>，呼叫方代码不变：</p>
-      <table><thead><tr><th>mode</th><th>行为</th><th>返回要点</th></tr></thead><tbody>
-        <tr><td>hosted</td><td>平台托管坐席，走 4.2</td><td><code>mode:'hosted'</code> + callId</td></tr>
-        <tr><td>relay</td><td>本地优先：呼叫方在本平台在线且本平台有在岗坐席 → 平台就地闭环（<code>relay-local</code>）；否则向 endpoint 推 <code>call.incoming</code></td><td><code>mode:'relay-local'|'relay'</code> + <code>webhookDelivered</code>/<code>webUrl</code></td></tr>
-        <tr><td>direct</td><td><strong>平台不参与</strong>：不呼叫、不签票、不查账号、不写库，只回答「这个服务由哪台服务器提供」</td><td><code>{ ok:false, error:'EXTERNAL_SERVICE', serverUrl, platformInvolved:false }</code>——拿它当呼叫接口用会明确失败</td></tr>
-      </tbody></table>
-      <p>请求体：<code>{ from, serviceKey, video, callerName }</code>。错误码：<code>NO_SERVICE</code>（服务不存在/停用）、<code>CALLER_OFFLINE</code>、<code>NO_ONLINE_AGENT</code>。</p>
-      <p class="muted">三种模式对应的是「客服端放在哪」：<code>hosted</code> 在本平台、<code>relay</code> 两边都可能（谁在线谁接）、<code>direct</code> 完全在服务方——后者平台不在链路上，本接口只能给出服务端地址，不会产生呼叫。</p>
-
-      <h3>4.6 直连：服务方接管（平台零参与）</h3>
-      <p>直连<strong>不是另一套协议</strong>。服务方只要按本规范实现同一个取票接口，就能完整替代本平台；网关那边只改一个地址：</p>
-      <pre><code># /opt/mygateway/.env —— 只改这两行（服务方发新密钥就一起改）
-DUTY_SERVER=https://partner.example/cs        # 服务方系统地址
-DUTY_GATEWAY_TOKEN=&lt;服务方颁发的接入密钥&gt;
-CS_SERVICE_KEY=fire-alarm                     # 服务方约定的服务标志</code></pre>
-      <p>网关代码、报文、鉴权头全都不变，它照旧发这个请求（服务端换成了服务方）：</p>
-      <table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody>
-        <tr><td>请求</td><td><code>POST https://partner.example/cs/api/open/v1/ticket</code></td></tr>
-        <tr><td>鉴权</td><td><code>x-api-key: &lt;接入密钥&gt;</code>（与在本平台时完全一致）</td></tr>
-        <tr><td>请求体</td><td><code>{ account: "&lt;网关编号&gt;", flag: "fire-alarm", video: false }</code></td></tr>
-        <tr><td>响应</td><td><code>{ ticket, expiresIn, webUrl }</code>——<code>webUrl</code> 指向服务方自己的通话页</td></tr>
-      </tbody></table>
-      <p>服务方的最小实现清单就一个接口：</p>
-      <table><thead><tr><th>接口</th><th>方法与路径</th><th>说明</th></tr></thead><tbody>
-        <tr><td>取通话页</td><td><code>POST /api/open/v1/ticket</code></td><td>校验 <code>x-api-key</code>；<code>webUrl</code> 可自带票据（直接在地址里拼好），也可只返回 <code>ticket</code> 让网关追加</td></tr>
-      </tbody></table>
-      <p>对 <code>webUrl</code> 的硬性要求（否则网关大屏内嵌无法通话）：</p>
-      <ul>
-        <li>必须是 <strong>HTTPS</strong>（父页面即网关也应是 HTTPS，否则浏览器不给跨域 iframe 麦克风权限）；</li>
-        <li>响应头允许被网关 origin 嵌入（<code>Content-Security-Policy: frame-ancestors &lt;网关 origin&gt;</code>，且不能下发 <code>X-Frame-Options: DENY</code>）；</li>
-        <li>页面向父窗口回报状态：<code>postMessage({type:'cs-call-state',state:'calling'|'connected'|'idle'|'failed',durationSec})</code>；</li>
-        <li>父窗口发 <code>postMessage({type:'cs-hangup'})</code> 时挂断。</li>
-      </ul>
-      <div class="note">这条链路上本平台<strong>一次都不出现</strong>：不解析账号、不签票、不落库、不碰媒体。平台整个停机后网关照常呼叫成功——这就是「第三方值守系统按协议替代聊天平台」的形态。账号、坐席、路由、目录全部由服务方自行管理，网关编号只是报文里的一个设备标识。</div>
-
-      <h3>4.4 中转模式回调约定（服务方实现）</h3>
-      <p>relay 模式且「呼叫方不在本平台 / 本平台没有在岗坐席」时，本平台向服务方 <code>endpoint</code> POST JSON，若配置了回调令牌则带 <code>x-webth-signature: sha256=&lt;HMAC-SHA256(body)&gt;</code>。事件体：</p>
-      <pre><code>{
-  "event": "call.incoming", "serviceKey": "fire-alarm",
-  "callId": "…", "from": "100000100008", "callerName": "网关 100000100008",
-  "video": false, "ticket": "&lt;48位票据&gt;",
-  "webUrl": "/?ticket=…&amp;autocall=fire-alarm", "expiresIn": 90, "timestamp": 1700000000000
+      <h3>3.2 没人在岗时必须当场失败（这条最容易做错）</h3>
+      <p>如果 <code>ticket</code> 先发出去、等浏览器进来再发现没人接，呼叫方就会一直停在「呼叫中」——这正是要避免的。<b>签票前必须完成路由预检</b>，没人能接就直接返回：</p>
+      <pre><code>HTTP/1.1 409 Conflict
+{
+  "error": "NO_ONLINE_AGENT",
+  "message": "坐席「default」当前没有人在岗，无人接听",
+  "unit": { "flag": "duty", "name": "客服中心" },
+  "seat": "default",
+  "onDutyCount": 0,
+  "onlineCount": 0
 }</code></pre>
-      <p class="muted">服务方可用 <code>ticket</code> 直接调 <code>/api/duty/gateway/exchange</code> 换会话，或用 <code>webUrl</code> 在坐席浏览器回落接听。</p>
-
-      <h3>4.5 通话记录 · GET /api/open/v1/records?account=&lt;账号&gt;&amp;limit=20</h3>
-      <p>返回 <code>{ userId, records: [...] }</code>，含时间、时长、是否接通。</p>
+      <p>呼叫方据此立刻复位按钮并提示「没有值守人员在线」，而不是空转。三种「暂时不能接」都用 409 表达：</p>
+      <table>
+        <thead><tr><th>error</th><th>含义</th><th>呼叫方应做什么</th></tr></thead>
+        <tbody>
+          <tr><td><code>NO_ONLINE_AGENT</code></td><td>坐席里没人上岗，或上岗的人都不在线</td><td>提示「暂无值守人员在线」，允许稍后重试</td></tr>
+          <tr><td><code>UNIT_DISABLED</code></td><td>服务单位已停用</td><td>提示「该值守中心已停用」</td></tr>
+          <tr><td><code>NO_UNIT</code></td><td>服务标志不存在</td><td>提示配置错误，不要重试</td></tr>
+        </tbody>
+      </table>
+      <div class="note"><b>预检与路由必须是同一套规则</b>：预检用的坐席解析（设备绑定 → 单位默认坐席）与真正路由时用的完全一致，否则会出现「预检说有人、呼叫时没人」。</div>
     </section>
 
-    <section class="doc-card">
-      <h2>5. 服务注册表（管理员/对接方）</h2>
-      <p>统一前缀 <code>/api/open/v1/service*</code>，共用 <code>x-api-key</code> 鉴权。默认服务 <code>duty</code>（托管，不可删除）。</p>
-      <table><thead><tr><th>操作</th><th>方法与路径</th><th>Body / 参数</th></tr></thead><tbody>
-        <tr><td>服务列表</td><td><code>GET /services</code></td><td>—</td></tr>
-        <tr><td>单个服务</td><td><code>GET /service?serviceKey=</code></td><td>—</td></tr>
-        <tr><td>新建/更新</td><td><code>POST /service</code></td><td><code>{ serviceKey, name, mode, endpoint, callbackToken, enabled, preferLocal }</code></td></tr>
-        <tr><td>删除</td><td><code>DELETE /service?serviceKey=</code></td><td>—</td></tr>
-      </tbody></table>
-      <p><code>mode</code> 取 <code>hosted</code>/<code>relay</code>/<code>direct</code>；非托管模式必须提供 <code>endpoint</code>（http(s)）。<code>preferLocal</code>（默认 <code>true</code>）只对 relay 生效：账号在本平台在线就本平台接，否则才转服务方。当前服务列表：</p>
-      <div id="serviceList" class="muted">加载中…</div>
-
-      <h3>直连配置生成（管理员）</h3>
-      <p class="muted">选一个 <code>direct</code> 服务，生成网关要改的那几行配置与自检命令。纯静态、不触达服务方；平台停机也能照常使用。</p>
-      <div class="profile-bar">
-        <select id="profileService"><option value="">选择直连服务…</option></select>
-        <button id="profileGen" class="doc-btn" type="button">生成配置</button>
-        <button id="profileCopy" class="doc-btn ghost" type="button">复制</button>
+    <section class="doc-card" id="p4">
+      <h2>4 客服呼叫网关（反向）</h2>
+      <p>值守人员看到报警后要能反叫回网关。这一侧<b>不使用接入密钥</b>，而是用客服自己的登录会话——因为要限制「谁只能呼谁」。</p>
+      <div class="flow">
+        <span class="node">客服登录会话</span><span class="arrow">→</span>
+        <span class="node hi">服务端校验坐席范围</span><span class="arrow">→</span>
+        <span class="node">该单位下的网关设备</span>
       </div>
-      <pre id="profileOut" class="hidden"></pre>
-
-      <h3>托管模式的坐席配置（兼容原客服配置接口）</h3>
-      <table><thead><tr><th>操作</th><th>方法与路径</th><th>Body / 参数</th></tr></thead><tbody>
-        <tr><td>读配置</td><td><code>GET /duty/config</code></td><td>—</td></tr>
-        <tr><td>保存标志</td><td><code>POST /duty/flag</code></td><td><code>{flag,name,defaultGroup,enabled}</code></td></tr>
-        <tr><td>新建/更新组</td><td><code>POST /duty/group</code></td><td><code>{flag,name,priority}</code></td></tr>
-        <tr><td>加入坐席</td><td><code>POST /duty/member</code></td><td><code>{flag,group,userId,priority?}</code></td></tr>
-        <tr><td>移除坐席</td><td><code>DELETE /duty/member?flag=&amp;group=&amp;userId=</code></td><td>—</td></tr>
-        <tr><td>呼叫方路由</td><td><code>POST /duty/caller</code></td><td><code>{flag,callerAccount,group}</code></td></tr>
-        <tr><td>上下岗</td><td><code>POST /duty/status</code></td><td><code>{account,flag,onDuty}</code></td></tr>
-      </tbody></table>
-      <p class="muted">路由优先级：呼叫方账号精确匹配组 → 默认组 → 组内在线在岗坐席全部振铃 → 首个接听者获得会话。</p>
+      <table>
+        <thead><tr><th>接口</th><th>方法</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>/api/duty/callable</code></td><td>GET</td><td>返回「我有权呼叫的网关」：只含我值班坐席所属单位下的设备，支持 <code>q</code>/<code>page</code>/<code>size</code></td></tr>
+          <tr><td><code>/api/duty/call-gateway</code></td><td>POST</td><td>body <code>{ account }</code>，服务端再次校验范围后向该网关振铃</td></tr>
+        </tbody>
+      </table>
+      <h3>范围怎么算的</h3>
+      <ol>
+        <li>取当前会话用户所在的坐席（可能多个）；</li>
+        <li>取这些坐席所属的服务单位；</li>
+        <li>目标网关必须登记在这些单位的设备表里 —— 否则 <code>403 OUT_OF_SCOPE</code>。</li>
+      </ol>
+      <div class="warn">范围只由服务端按会话计算。<b>接口不接受「用哪个账号呼叫」这类参数</b>：每个账号自己认证，认证后也只能是自己。传了别人的账号也只会被忽略或直接拒绝。</div>
     </section>
 
-    <section class="doc-card">
-      <h2>6. 错误码</h2>
-      <table><thead><tr><th>code</th><th>HTTP</th><th>含义</th></tr></thead><tbody>
-        <tr><td>BAD_KEY / NO_KEY</td><td>401</td><td>密钥无效 / 未配置</td></tr>
-        <tr><td>OPEN_API_DISABLED</td><td>503</td><td>服务端未开启对接</td></tr>
-        <tr><td>BAD_ACCOUNT / NO_USER</td><td>400</td><td>账号格式非法 / 不存在</td></tr>
-        <tr><td>NO_SERVICE / BAD_MODE / NO_ENDPOINT</td><td>400</td><td>服务不存在 / 模式非法 / 缺少 endpoint</td></tr>
-        <tr><td>FORBIDDEN_ACCOUNT</td><td>400/403</td><td>该账号不允许换票（管理员/系统/非设备账号）</td></tr>
-        <tr><td>BAD_TICKET / EXPIRED_TICKET</td><td>400</td><td>票据无效 / 过期</td></tr>
-        <tr><td>CALLER_OFFLINE / NO_ONLINE_AGENT / TARGET_OFFLINE</td><td>400</td><td>主叫离线 / 无在线在岗坐席 / 被叫离线</td></tr>
-      </tbody></table>
+    <section class="doc-card" id="p5">
+      <h2>5 认证原则</h2>
+      <table>
+        <thead><tr><th>方向</th><th>凭据</th><th>能做什么</th><th>不能做什么</th></tr></thead>
+        <tbody>
+          <tr><td>网关 → 服务端</td><td><code>x-api-key</code>（接入密钥）</td><td>只能为<b>自己这个设备账号</b>换取通话页</td><td>不能指定任意账号换票；管理员与系统账号一律拒绝</td></tr>
+          <tr><td>客服 → 服务端</td><td>登录会话（Cookie / 会话令牌）</td><td>只能呼叫自己坐席所属单位的网关</td><td>不能跨单位、不能冒用他人工号</td></tr>
+          <tr><td>浏览器 ↔ 通话页</td><td>一次性票据（90 秒、用后即焚）</td><td>兑换一次会话</td><td>不在 URL 里携带任何密钥</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">接入密钥是「接入方凭据」，不是「任意账号的登录凭据」。这一点在自研平台里同样要遵守，否则等于把全平台账号交出去。</p>
     </section>
 
-    <section class="doc-card">
-      <h2>7. 端到端示例（网关大屏呼叫客服，托管模式）</h2>
-      <pre><code># 1. 服务端：凭账号取一次性票据（密钥不出服务端）
-curl -s -X POST https://&lt;host&gt;/api/open/v1/ticket \
-  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
-  -d '{"account":"100000100008","flag":"duty"}'
+    <section class="doc-card" id="p6">
+      <h2>6 错误码</h2>
+      <table>
+        <thead><tr><th>HTTP</th><th>error</th><th>场景</th></tr></thead>
+        <tbody>
+          <tr><td>401</td><td><code>BAD_KEY</code> / <code>UNAUTHORIZED</code></td><td>接入密钥错误；或会话失效</td></tr>
+          <tr><td>403</td><td><code>OUT_OF_SCOPE</code> / <code>FORBIDDEN</code></td><td>网关不在你的服务范围；无管理员权限</td></tr>
+          <tr><td>404</td><td><code>NO_UNIT</code> / <code>NO_DEVICE</code> / <code>NO_SEAT</code></td><td>服务单位、网关设备或坐席不存在</td></tr>
+          <tr><td>409</td><td><code>NO_ONLINE_AGENT</code> / <code>UNIT_DISABLED</code> / <code>DEVICE_OFFLINE</code></td><td>暂时无人可接 / 单位停用 / 目标网关离线</td></tr>
+        </tbody>
+      </table>
+    </section>
 
-# 2. 返回 {ticket, webUrl}；网关页面内嵌打开 webUrl（不弹新窗口）
-#    页面自动登录为网关账号并按 duty 标志呼叫，坐席端接听，WebRTC 通话。
+    <section class="doc-card" id="p7">
+      <h2>7 三方各自要做什么</h2>
+      <table>
+        <thead><tr><th>角色</th><th>要做的事</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>网关</b></td>
+            <td>只填地址和密钥，永远只调 <code>POST {地址}/api/open/v1/ticket</code>。换服务方 = 改地址（对方发新密钥就一起改），代码不动、报文不动、鉴权不豁免。</td>
+          </tr>
+          <tr>
+            <td><b>第三方值守平台</b></td>
+            <td>实现同一个 <code>/api/open/v1/ticket</code>：校验 <code>x-api-key</code>，按 <code>flag</code> 找到自己的坐席，返回自己的 <b>HTTPS 通话页</b> <code>webUrl</code>。没有可接听的人就返回 409。它自己的账号、组织、坐席、媒体完全自管，本平台不参与也不知情。</td>
+          </tr>
+          <tr>
+            <td><b>本平台</b></td>
+            <td>这份规范的参考实现：提供三层配置、票据与通话页（<code>webUrl</code>）、反向呼叫。客户不接第三方时直接用它。</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>7.1 网关侧配置（只有这几行）</h3>
+      <pre><code># /opt/mygateway/.env
+DUTY_SERVER=https://trimdata.cn:2006   # 服务端地址：指向谁，就由谁服务
+DUTY_GATEWAY_TOKEN=&lt;接入密钥&gt;          # 仍走 x-api-key，换服务端也要认证
+DUTY_GATEWAY_NO=100000100008           # 网关编号，缺省取本机 SN
+CS_SERVICE_KEY=duty                    # 服务标志（= 服务单位）</code></pre>
+      <h3>7.2 自检</h3>
+      <pre><code>curl -s -X POST https://&lt;服务端&gt;/api/open/v1/ticket \
+  -H 'Content-Type: application/json' \
+  -H 'x-api-key: &lt;接入密钥&gt;' \
+  -d '{"account":"100000100008","flag":"duty"}'</code></pre>
+      <h3>7.3 通话页（webUrl）的硬要求</h3>
+      <ul>
+        <li>必须是 <b>HTTPS</b>：父页面（网关大屏）也是 HTTPS，否则浏览器不给跨域 iframe 麦克风权限；</li>
+        <li>响应头允许被网关 origin 嵌入：<code>Content-Security-Policy: frame-ancestors &lt;网关 origin&gt;</code>，不能下发 <code>X-Frame-Options: DENY</code>；</li>
+        <li>向父窗口回报状态：<code>postMessage({ type:'cs-call-state', state:'calling'|'connected'|'idle'|'failed', durationSec })</code>；</li>
+        <li>收到 <code>postMessage({ type:'cs-hangup' })</code> 时挂断。</li>
+      </ul>
+      <p class="muted">可只返回 <code>ticket</code> 让网关追加到地址上，也可把票据直接拼进 <code>webUrl</code> 自带；相对地址按服务端地址补全。</p>
+    </section>
 
-# 3. 中转：平台仍是链路上的一环（账号在本平台在线就本平台接，否则转服务方）
-curl -s -X POST https://&lt;host&gt;/api/open/v1/call-service \
-  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
-  -d '{"from":"100000100008","serviceKey":"fire-alarm"}'
-
-# 4. 直连（服务方接管）：只登记服务端地址供查目录，网关改 DUTY_SERVER 即可；
-#    之后网关打的是 https://partner.example/cs/api/open/v1/ticket，本平台不再被请求
-curl -s -X POST https://&lt;host&gt;/api/open/v1/service \
-  -H 'Content-Type: application/json' -H 'x-api-key: &lt;KEY&gt;' \
-  -d '{"serviceKey":"fire-alarm","name":"火警值守","mode":"direct","endpoint":"https://partner.example/cs"}'</code></pre>
-      <div class="note">网关侧「呼叫客服」按钮不再弹窗：点击后请求网关后端 <code>/api/duty/ticket</code> → 本规范票据接口 → 在按钮上展示「呼叫中 / 通话中 MM:SS」，媒体由隐藏 iframe 承载。</div>
-
-      <h3>嵌入通话组件（iframe）的四个硬要求</h3>
-      <pre><code>&lt;!-- 1) iframe 必须显式授权麦克风，否则跨源嵌入时 getUserMedia 被拒 --&gt;
-&lt;iframe src="https://&lt;host&gt;/?ticket=&lt;TICKET&gt;&amp;autocall=&lt;SERVICE_KEY&gt;&amp;widget=1"
-        allow="microphone; autoplay"&gt;&lt;/iframe&gt;
-
-# 2) 父页面必须是 HTTPS（或 localhost）：顶级页面为 HTTP 时，浏览器禁止跨域 iframe 使用麦克风，
-#    表现为「当前环境无法使用麦克风」，呼叫根本发不出去。自签证书亦可（终端信任即可）。
-#    例如网关在本机 8443 提供 HTTPS：https://10.9.0.8:8443/alarm.html
-
-# 3) 本平台必须把你的 origin 加入白名单（否则被 frame-ancestors 拒绝，页面显示「拒绝连接」）
-FRAME_ANCESTORS=https://10.9.0.8:8443
-
-# 4) iframe 必须留在视口内（可用 1px + 透明）：Chrome 会冻结移出视口的跨域 iframe，
-#    通话会莫名中断。父页面监听通话状态，自行渲染按钮（本平台不弹出任何窗口）
-window.addEventListener('message', (e) =&gt; {
-  // e.data = { type:'cs-call-state', state:'idle'|'calling'|'connected'|'failed', durationSec }
-});</code></pre>
-      <div class="note">父页面与 <code>&lt;host&gt;</code> 跨源时，媒体仍由 iframe 内的 https 文档采集（iframe 自身是安全上下文）；父页面只需 <code>allow="microphone"</code> + 白名单两件事。挂断：向 iframe 发 <code>postMessage({type:'cs-hangup'})</code>，或直接清空 <code>src</code>。</div>
+    <section class="doc-card" id="p8">
+      <h2>8 当前服务单位</h2>
+      <p class="muted">本平台已登记的服务单位（= 网关可用的服务标志）。这是本平台的实现细节，第三方平台不需要读它。</p>
+      <div class="dir-bar">
+        <input id="unitQ" placeholder="服务标志 / 名称">
+        <button id="unitSearch" class="doc-btn ghost" type="button">查询</button>
+      </div>
+      <div id="unitTable"><p class="muted">加载中…</p></div>
+      <div id="unitPager" class="muted" style="font-size:12px;margin-top:6px"></div>
     </section>
   </div>
 

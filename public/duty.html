@@ -4,42 +4,99 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="app-name" content="__APP_NAME__">
-  <title>客服中心 · __APP_NAME__</title>
+  <title>客服值守 · __APP_NAME__</title>
   <link rel="icon" href="/logo.svg">
   <link rel="stylesheet" href="/styles.css?v=__V__">
   <style>
     /* 配置页是独立文档：覆盖全局 html/body 的 overflow:hidden，保证内容多时可滚动 */
     html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
-    .duty-shell { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; color: var(--text); }
-    .duty-top { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-    .duty-top h1 { font-size: 22px; margin: 0; flex: 1; }
+    .duty-shell { max-width: 1280px; margin: 0 auto; padding: 24px 20px 60px; color: var(--text); }
+    .duty-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+    .duty-top h1 { font-size: 20px; margin: 0; }
+    .duty-sub { color: var(--muted); font-size: 12px; flex: 1; }
     .duty-top a, .duty-top button { font-size: 13px; }
-    .duty-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
-    .duty-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px; }
-    .duty-card h2 { font-size: 16px; margin: 0 0 14px; color: var(--text); }
-    .duty-card h3 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); }
-    .duty-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-    .duty-row label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 110px; }
-    .duty-row input, .duty-row select { background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 8px 10px; min-width: 0; width: 100%; font-size: 13px; }
-    .duty-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 8px 14px; cursor: pointer; font-size: 13px; }
+
+    /* 左侧子导航 + 右侧内容：配置项多，靠菜单分组而不是一张长表单 */
+    .duty-layout { display: grid; grid-template-columns: 172px 1fr; gap: 18px; margin-top: 16px; align-items: start; }
+    .duty-tabs { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 12px; }
+    .duty-tabs button {
+      text-align: left; background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 9px 12px; border-radius: var(--radius-sm); cursor: pointer; font-size: 13px;
+    }
+    .duty-tabs button:hover { background: var(--surface-2); color: var(--text); }
+    .duty-tabs button.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+    .duty-tabs .tabs-note { font-size: 11px; color: var(--muted); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--line); margin-top: 6px; }
+
+    .duty-pane { display: none; }
+    .duty-pane.active { display: block; }
+    .duty-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px; margin-bottom: 14px; }
+    .duty-card h2 { font-size: 15px; margin: 0 0 4px; }
+    .duty-card h3 { font-size: 13px; margin: 16px 0 8px; color: var(--muted); }
+    .duty-card .lead { color: var(--muted); font-size: 12px; margin: 0 0 12px; line-height: 1.6; }
+
+    .duty-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+    .duty-bar label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    .duty-bar input, .duty-bar select {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong);
+      border-radius: var(--radius-sm); padding: 7px 9px; font-size: 13px; min-width: 120px;
+    }
+    .duty-bar .grow { flex: 1; min-width: 180px; }
+    .duty-bar .grow input { width: 100%; }
+
+    .duty-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 7px 13px; cursor: pointer; font-size: 13px; white-space: nowrap; }
     .duty-btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
     .duty-btn.on { background: var(--success); color: #08210f; }
+    .duty-btn.sm { padding: 3px 9px; font-size: 12px; }
+    .duty-btn.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
     .duty-btn:disabled { opacity: .5; cursor: not-allowed; }
-    .duty-list { list-style: none; margin: 8px 0 0; padding: 0; }
-    .duty-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
-    .duty-list .spacer { flex: 1; }
-    .duty-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 11px; }
+
+    /* 表格：数据量大的列表必须能横向滚动，不挤压列 */
+    .duty-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+    table.duty-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 620px; }
+    .duty-table th, .duty-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .duty-table th { color: var(--muted); font-weight: 500; font-size: 12px; background: var(--surface-2); position: sticky; top: 0; }
+    .duty-table tr:last-child td { border-bottom: 0; }
+    .duty-table td.actions { text-align: right; }
+    .duty-table .empty { color: var(--muted); text-align: center; padding: 18px; }
+
+    .duty-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 11px; }
     .duty-tag.off { background: rgba(150,150,150,.15); color: var(--muted); }
-    .duty-tip { color: var(--muted); font-size: 12px; line-height: 1.7; }
-    .duty-msg { min-height: 20px; font-size: 13px; color: var(--danger); }
-    @media (max-width: 720px) { .duty-shell { padding: 16px 12px 40px; } }
+    .duty-tag.warn { background: rgba(230,160,40,.18); color: #d99a20; }
+    .duty-tag.ok { background: rgba(60,190,110,.18); color: var(--success); }
+    code.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+
+    .duty-pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+    .duty-pager .spacer { flex: 1; }
+    .duty-msg { min-height: 20px; font-size: 13px; color: var(--danger); margin: 8px 0 4px; }
+
+    .seat-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .seat-chip {
+      border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 8px 10px;
+      background: var(--surface-2); cursor: pointer; font-size: 12px; min-width: 132px;
+    }
+    .seat-chip.active { border-color: var(--accent); background: var(--accent-dim); }
+    .seat-chip b { display: block; font-size: 13px; margin-bottom: 2px; }
+    .seat-chip span { color: var(--muted); }
+
+    .my-seat { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--line); }
+    .my-seat:first-of-type { border-top: 0; }
+    .my-seat .name { font-size: 13px; }
+    .my-seat .spacer { flex: 1; }
+
+    @media (max-width: 860px) {
+      .duty-layout { grid-template-columns: 1fr; }
+      .duty-tabs { flex-direction: row; flex-wrap: wrap; position: static; }
+      .duty-tabs .tabs-note { display: none; }
+      .duty-shell { padding: 14px 12px 40px; }
+    }
   </style>
 </head>
 <body>
   <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
   <div id="appShell" class="duty-shell hidden">
     <div class="duty-top">
-      <h1>客服中心</h1>
+      <h1>客服值守</h1>
+      <span class="duty-sub">服务单位 → 坐席 → 客服人员</span>
       <a class="duty-btn ghost" href="/">返回聊天</a>
       <button id="dutyLogout" class="duty-btn ghost" type="button">退出登录</button>
     </div>
@@ -49,56 +106,111 @@
         document.querySelector('.duty-shell')?.classList.add('embedded');
       });
     }</script>
-    <style>.duty-shell.embedded { padding: 18px 18px 40px; }</style>
+    <style>.duty-shell.embedded { padding: 16px 18px 40px; }</style>
     <div id="dutyMsg" class="duty-msg"></div>
-    <div class="duty-grid">
-      <section class="duty-card">
-        <h2>我的客服状态</h2>
-        <div id="myDuty" class="duty-tip">加载中…</div>
-        <div id="dutyToggles" class="duty-row"></div>
-        <p class="duty-tip">上岗后，网关大屏发起的呼叫会路由到本标志下所有在线在岗坐席；下岗后不再振铃。</p>
-      </section>
-      <section class="duty-card" id="adminPanel">
-        <h2>呼叫标志与账号组</h2>
-        <div class="duty-row">
-          <label>呼叫标志<input id="flagName" placeholder="duty"></label>
-          <label>显示名称<input id="flagLabel" placeholder="客服中心"></label>
-          <label>默认组<input id="flagGroup" value="default"></label>
-        </div>
-        <div class="duty-row"><button id="saveFlag" class="duty-btn" type="button">保存标志</button></div>
-        <h3>已有标志</h3>
-        <ul id="flagList" class="duty-list"></ul>
-        <h3>新建账号组</h3>
-        <div class="duty-row">
-          <label>所属标志<select id="groupFlag"></select></label>
-          <label>组名<input id="groupName" placeholder="fire-group"></label>
-          <label>优先级<input id="groupPriority" type="number" value="0"></label>
-        </div>
-        <div class="duty-row"><button id="saveGroup" class="duty-btn" type="button">新建/更新组</button></div>
-      </section>
-      <section class="duty-card" id="memberPanel">
-        <h2>客服坐席</h2>
-        <div class="duty-row">
-          <label>标志<select id="memberFlag"></select></label>
-          <label>账号组<select id="memberGroup"></select></label>
-        </div>
-        <div class="duty-row">
-          <label>选择账号<select id="memberUser"></select></label>
-          <button id="addMember" class="duty-btn" type="button">加入组</button>
-        </div>
-        <ul id="memberList" class="duty-list"></ul>
-      </section>
-      <section class="duty-card" id="callerPanel">
-        <h2>按呼叫方路由</h2>
-        <p class="duty-tip">同一标志可根据网关编号（呼叫方账号）指定不同账号组；未配置的呼叫方走默认组。</p>
-        <div class="duty-row">
-          <label>标志<select id="callerFlag"></select></label>
-          <label>呼叫方账号<input id="callerAccount" placeholder="100000100001"></label>
-          <label>目标组<select id="callerGroup"></select></label>
-        </div>
-        <div class="duty-row"><button id="saveCaller" class="duty-btn" type="button">保存路由</button></div>
-        <ul id="callerList" class="duty-list"></ul>
-      </section>
+
+    <div class="duty-layout">
+      <nav class="duty-tabs" id="dutyTabs">
+        <button type="button" data-tab="mine" class="active">我的值班</button>
+        <button type="button" data-tab="units" id="tabUnits">服务单位</button>
+        <button type="button" data-tab="seats" id="tabSeats">坐席与人员</button>
+        <button type="button" data-tab="devices" id="tabDevices">设备接入</button>
+        <p class="tabs-note">服务单位 = 一个值守中心；坐席 = 一个岗位（可多人轮班）；客服人员 = 具体账号。</p>
+      </nav>
+
+      <div class="duty-body">
+        <!-- ① 我的值班 -->
+        <section class="duty-pane active" data-pane="mine">
+          <div class="duty-card">
+            <h2>我的坐席</h2>
+            <p class="lead">上岗后，该单位网关呼进来会振铃到我；下岗则不再接听。一个账号可以在多个坐席值班。</p>
+            <div id="mySeats"></div>
+          </div>
+          <div class="duty-card">
+            <h2>可呼叫的网关</h2>
+            <p class="lead">范围只限我值班的坐席所服务的单位，不能跨单位呼叫，也不能借用他人工号。</p>
+            <div class="duty-bar">
+              <label class="grow">搜索<input id="callQ" placeholder="网关编号 / 名称"></label>
+              <button id="callSearch" class="duty-btn ghost" type="button">查询</button>
+            </div>
+            <div class="duty-table-wrap"><table class="duty-table" id="callableTable"></table></div>
+            <div class="duty-pager" id="callablePager"></div>
+          </div>
+        </section>
+
+        <!-- ② 服务单位 -->
+        <section class="duty-pane" data-pane="units">
+          <div class="duty-card">
+            <h2>服务单位</h2>
+            <p class="lead">对外就是网关配置里的「服务标志」。一个单位对应一个消防值守中心（或类似业务）。</p>
+            <div class="duty-bar">
+              <label class="grow">搜索<input id="unitQ" placeholder="服务标志 / 名称"></label>
+              <button id="unitSearch" class="duty-btn ghost" type="button">查询</button>
+              <button id="unitNew" class="duty-btn" type="button">新建服务单位</button>
+            </div>
+            <div id="unitForm" class="duty-bar hidden">
+              <label>服务标志<input id="unitFlag" placeholder="fire-alarm"></label>
+              <label>名称<input id="unitName" placeholder="某消防值守中心"></label>
+              <label>默认坐席<input id="unitSeat" value="default"></label>
+              <button id="unitSave" class="duty-btn" type="button">保存</button>
+              <button id="unitCancel" class="duty-btn ghost" type="button">取消</button>
+            </div>
+            <div class="duty-table-wrap"><table class="duty-table" id="unitTable"></table></div>
+            <div class="duty-pager" id="unitPager"></div>
+          </div>
+        </section>
+
+        <!-- ③ 坐席与人员 -->
+        <section class="duty-pane" data-pane="seats">
+          <div class="duty-card">
+            <h2>选择服务单位</h2>
+            <div class="duty-bar">
+              <label class="grow">服务标志<input id="seatUnit" list="unitOptions" placeholder="输入或选择，如 duty"></label>
+              <datalist id="unitOptions"></datalist>
+              <button id="seatUnitLoad" class="duty-btn" type="button">加载</button>
+            </div>
+            <div id="seatSummary" class="lead">尚未选择服务单位</div>
+            <div id="seatList" class="seat-list"></div>
+            <div class="duty-bar" style="margin-top:10px">
+              <label>新坐席名<input id="seatName" placeholder="fire-seat"></label>
+              <label>优先级<input id="seatPriority" type="number" value="0" style="min-width:80px"></label>
+              <button id="seatSave" class="duty-btn" type="button">新建坐席</button>
+            </div>
+          </div>
+          <div class="duty-card">
+            <h2>坐席内客服人员 <span id="agentSeatName" class="duty-tag off">未选坐席</span></h2>
+            <p class="lead">同一坐席可多人轮班；是否接听由每个人自己的「上岗/下岗」决定。</p>
+            <div class="duty-bar">
+              <label class="grow">搜索<input id="agentQ" placeholder="姓名 / 手机 / 邮箱"></label>
+              <button id="agentSearch" class="duty-btn ghost" type="button">查询</button>
+              <label>添加人员<select id="agentUser" style="min-width:200px"></select></label>
+              <button id="agentAdd" class="duty-btn" type="button">加入坐席</button>
+            </div>
+            <div class="duty-table-wrap"><table class="duty-table" id="agentTable"></table></div>
+            <div class="duty-pager" id="agentPager"></div>
+          </div>
+        </section>
+
+        <!-- ④ 设备接入 -->
+        <section class="duty-pane" data-pane="devices">
+          <div class="duty-card">
+            <h2>服务单位下的网关</h2>
+            <p class="lead">绑定关系同时决定两件事：这台网关算哪个单位的，以及它呼进来落到哪个坐席（再用该坐席的默认值）。</p>
+            <div class="duty-bar">
+              <label>服务标志<input id="devUnit" list="unitOptions" placeholder="如 duty"></label>
+              <label class="grow">搜索<input id="devQ" placeholder="网关编号 / 名称"></label>
+              <button id="devSearch" class="duty-btn ghost" type="button">查询</button>
+            </div>
+            <div class="duty-bar">
+              <label>网关编号<input id="devAccount" placeholder="100000100008"></label>
+              <label>落坐席<input id="devSeat" value="default"></label>
+              <button id="devBind" class="duty-btn" type="button">绑定 / 更新</button>
+            </div>
+            <div class="duty-table-wrap"><table class="duty-table" id="devTable"></table></div>
+            <div class="duty-pager" id="devPager"></div>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
   <script src="/vendor/mediasoup-client.js?v=__V__"></script>

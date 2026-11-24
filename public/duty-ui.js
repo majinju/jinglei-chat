@@ -1,6 +1,13 @@
 'use strict';
 
-/** 客服中心配置页：服务标志、坐席账号组、坐席上岗、按呼叫方路由（仅管理员可改配置） */
+/**
+ * 客服值守配置页
+ * ------------------------------------------------------------------
+ * 三层：服务单位（一个值守中心）→ 坐席（一个岗位，可多人轮班）→ 客服人员（账号）。
+ * 列表全部走服务端分页 + 关键词查询，能承载上万服务单位；前端不缓存全量配置。
+ *
+ * 权限：管理员可改三层配置；普通客服只看到「我的值班 + 可呼叫网关」。
+ */
 (function () {
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
@@ -11,10 +18,16 @@
     if (!box) return;
     box.textContent = text || '';
     box.style.color = bad ? 'var(--danger)' : 'var(--success)';
+    if (text) setTimeout(() => { if (box.textContent === text) box.textContent = ''; }, 4000);
   };
 
-  let cfg = null;
-  let users = [];
+  const state = {
+    admin: false,
+    unit: '',         // 当前在「坐席与人员」里选中的服务单位
+    seat: '',         // 当前选中的坐席
+    pages: { units: 1, callable: 1, agents: 1, devices: 1 },
+    unitCache: [],    // 只是给 datalist 做候选，不参与渲染
+  };
 
   async function api(path, options = {}) {
     const res = await fetch(path, {
@@ -22,176 +35,388 @@
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || data.error || '操作失败');
+    if (!res.ok) {
+      const err = new Error(data.message || data.error || '操作失败');
+      err.code = data.error;
+      err.status = res.status;
+      throw err;
+    }
     return data;
   }
+  const qs = (obj) => '?' + new URLSearchParams(
+    Object.entries(obj).filter(([, v]) => v !== '' && v !== undefined && v !== null),
+  ).toString();
 
-  async function load() {
-    cfg = await api('/api/duty/config');
-    if (cfg.admin) {
-      try { users = (await api('/api/duty/users')).users || []; } catch { users = []; }
-    }
-    $('#adminPanel')?.classList.toggle('hidden', !cfg.admin);
-    $('#memberPanel')?.classList.toggle('hidden', !cfg.admin);
-    $('#callerPanel')?.classList.toggle('hidden', !cfg.admin);
-    renderMyDuty();
-    renderFlags();
-    renderMembers();
-    renderCallers();
-    fillSelects();
+  // ------------------------------------------------------------ 通用渲染
+
+  function pager(el, data, onGo) {
+    if (!el) return;
+    if (!data || data.pages <= 1) { el.innerHTML = data ? `<span>共 ${data.total} 条</span>` : ''; return; }
+    el.innerHTML = `<span>共 ${data.total} 条 · 第 ${data.page}/${data.pages} 页</span><span class="spacer"></span>`;
+    const prev = document.createElement('button');
+    prev.type = 'button'; prev.className = 'duty-btn ghost sm'; prev.textContent = '上一页';
+    prev.disabled = data.page <= 1;
+    prev.addEventListener('click', () => onGo(data.page - 1));
+    const next = document.createElement('button');
+    next.type = 'button'; next.className = 'duty-btn ghost sm'; next.textContent = '下一页';
+    next.disabled = data.page >= data.pages;
+    next.addEventListener('click', () => onGo(data.page + 1));
+    el.append(prev, next);
   }
 
-  function renderMyDuty() {
-    const box = $('#myDuty');
-    const toggles = $('#dutyToggles');
-    if (!box || !toggles) return;
-    const mine = cfg?.myDuty || [];
-    box.innerHTML = mine.length
-      ? mine.map((d) => `<div class="duty-row"><span class="duty-tag ${d.onDuty ? '' : 'off'}">${esc(d.flag)} / ${esc(d.group)}</span><span>${d.onDuty ? '上岗中' : '已下岗'}</span></div>`).join('')
-      : '<p>你目前不在任何客服坐席组中，请联系管理员加入。</p>';
-    toggles.replaceChildren();
-    for (const flag of [...new Set(mine.map((d) => d.flag))]) {
-      const on = mine.filter((d) => d.flag === flag).some((d) => d.onDuty);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `duty-btn ${on ? 'on' : ''}`;
-      btn.textContent = `${flag}：${on ? '下岗' : '上岗'}`;
-      btn.addEventListener('click', async () => {
+  function table(el, head, rows) {
+    if (!el) return;
+    if (!rows.length) {
+      el.innerHTML = `<tbody><tr><td class="empty" colspan="${head.length}">暂无数据</td></tr></tbody>`;
+      return;
+    }
+    el.innerHTML = `<thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${
+      rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')
+    }</tbody>`;
+  }
+
+  function bindRowButtons(el, attr, handler) {
+    el.querySelectorAll(`[${attr}]`).forEach((btn) => {
+      btn.addEventListener('click', () => handler(btn.dataset));
+    });
+  }
+
+  // ------------------------------------------------------------ ① 我的值班
+
+  async function loadMine() {
+    const cfg = await api('/api/duty/config');
+    state.admin = Boolean(cfg.admin);
+    ['#tabUnits', '#tabSeats', '#tabDevices'].forEach((id) => {
+      $(id)?.classList.toggle('hidden', !state.admin);
+    });
+
+    const box = $('#mySeats');
+    const units = cfg.myUnits || [];
+    if (!units.length) {
+      box.innerHTML = '<p class="lead">你还没有被安排到坐席。请联系管理员把账号加入某个服务单位的坐席。</p>';
+    } else {
+      box.innerHTML = units.map((u) => `
+        <div class="my-seat" data-unit="${esc(u.flag)}">
+          <span class="name"><b>${esc(u.name)}</b> <code class="mono">${esc(u.flag)}</code></span>
+          <span class="duty-tag ${u.onDuty ? 'ok' : 'off'}">${u.onDuty ? '上岗中' : '已下岗'}</span>
+          <span class="duty-tag off">${u.seats.map((s) => esc(s.name)).join('、')}</span>
+          <span class="spacer"></span>
+          <button class="duty-btn ${u.onDuty ? 'ghost' : 'on'} sm" type="button"
+            data-duty="${esc(u.flag)}" data-on="${u.onDuty ? 0 : 1}">${u.onDuty ? '下岗' : '上岗'}</button>
+        </div>`).join('');
+      bindRowButtons(box, 'data-duty', async (d) => {
         try {
           await api('/api/duty/duty-status', {
-            method: 'POST', body: JSON.stringify({ flag, onDuty: !on }),
+            method: 'POST', body: JSON.stringify({ unit: d.duty, onDuty: d.on === '1' }),
           });
-          msg(`${flag} 已${on ? '下岗' : '上岗'}`);
-          await load();
+          msg(d.on === '1' ? '已上岗，网关呼入会振铃到你' : '已下岗，不再接听');
+          await loadMine();
         } catch (err) { msg(err.message, true); }
       });
-      toggles.appendChild(btn);
+    }
+    await loadCallable(1);
+  }
+
+  async function loadCallable(page = 1) {
+    state.pages.callable = page;
+    const el = $('#callableTable');
+    try {
+      const data = await api('/api/duty/callable' + qs({ q: $('#callQ')?.value.trim() || '', page, size: 20 }));
+      if (!data.scoped) {
+        table(el, ['服务单位', '网关编号', '所属坐席', '操作'], []);
+        $('#callablePager').innerHTML = '<span>你还没有值班的坐席，暂无可呼叫的网关</span>';
+        return;
+      }
+      table(el, ['服务单位', '网关编号', '名称', '所属坐席', '操作'], data.devices.map((d) => [
+        `${esc(d.unitName)} <code class="mono">${esc(d.unit)}</code>`,
+        `<code class="mono">${esc(d.account)}</code>`,
+        esc(d.name || '—'),
+        esc(d.seat),
+        `<button class="duty-btn sm" type="button" data-call="${esc(d.account)}">呼叫</button>`,
+      ]));
+      bindRowButtons(el, 'data-call', async (d) => {
+        try {
+          msg(`正在呼叫网关 ${d.call}`);
+          await api('/api/duty/call-gateway', { method: 'POST', body: JSON.stringify({ account: d.call }) });
+          msg(`已向网关 ${d.call} 发起呼叫`);
+        } catch (err) { msg(err.message, true); }
+      });
+      pager($('#callablePager'), data, loadCallable);
+    } catch (err) {
+      table(el, ['服务单位', '网关编号'], []);
+      msg(err.message, true);
     }
   }
 
-  function renderFlags() {
-    const list = $('#flagList');
-    if (!list) return;
-    list.innerHTML = (cfg?.flags || []).map((f) => `
-      <li><span class="duty-tag ${f.enabled ? '' : 'off'}">${esc(f.flag)}</span>
-        <span>${esc(f.name || '未命名')}</span>
-        <span class="spacer"></span>
-        <span class="duty-tip">默认组 ${esc(f.default_group)}</span>
-        <button class="duty-btn ghost" type="button" data-toggle-flag="${esc(f.flag)}" data-enabled="${f.enabled ? 1 : 0}">${f.enabled ? '停用' : '启用'}</button>
-      </li>`).join('') || '<li class="duty-tip">暂无标志</li>';
-    list.querySelectorAll('[data-toggle-flag]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const f = cfg.flags.find((x) => x.flag === btn.dataset.toggleFlag);
+  // ------------------------------------------------------------ ② 服务单位
+
+  async function loadUnits(page = 1) {
+    state.pages.units = page;
+    const el = $('#unitTable');
+    try {
+      const data = await api('/api/duty/units' + qs({ q: $('#unitQ')?.value.trim() || '', page, size: 20 }));
+      table(el, ['服务标志', '名称', '坐席', '客服人数', '在岗', '设备', '状态', '操作'], data.units.map((u) => [
+        `<code class="mono">${esc(u.flag)}</code>`,
+        esc(u.name),
+        String(u.seats),
+        String(u.agents),
+        u.onDuty ? `<span class="duty-tag ok">${u.onDuty}</span>` : '<span class="duty-tag off">0</span>',
+        String(u.devices),
+        u.enabled ? '<span class="duty-tag ok">启用</span>' : '<span class="duty-tag off">停用</span>',
+        `<button class="duty-btn ghost sm" type="button" data-toggle="${esc(u.flag)}" data-enabled="${u.enabled ? 1 : 0}">${u.enabled ? '停用' : '启用'}</button>
+         <button class="duty-btn ghost sm" type="button" data-goto="${esc(u.flag)}">坐席</button>
+         <button class="duty-btn danger sm" type="button" data-del="${esc(u.flag)}">删除</button>`,
+      ]));
+      bindRowButtons(el, 'data-toggle', async (d) => {
+        const u = data.units.find((x) => x.flag === d.toggle);
         try {
-          await api('/api/duty/flag', {
+          await api('/api/duty/unit', {
             method: 'POST',
-            body: JSON.stringify({ flag: f.flag, name: f.name, defaultGroup: f.default_group, enabled: btn.dataset.enabled !== '1' }),
+            body: JSON.stringify({ flag: u.flag, name: u.name, defaultSeat: u.defaultSeat, enabled: d.enabled !== '1' }),
           });
-          await load();
+          msg(d.enabled === '1' ? '已停用：网关呼入会被直接拒绝' : '已启用');
+          await loadUnits(state.pages.units);
         } catch (err) { msg(err.message, true); }
       });
-    });
-  }
-
-  function renderMembers() {
-    const list = $('#memberList');
-    if (!list) return;
-    list.innerHTML = (cfg?.members || []).map((m) => `
-      <li><span class="duty-tag">${esc(m.flag)}</span><span>${esc(m.group_name)}</span>
-        <span>${esc(m.user_name || `#${m.user_id}`)}</span>
-        <span class="spacer"></span>
-        <span class="duty-tag ${m.onDuty ? '' : 'off'}">${m.onDuty ? '上岗' : '下岗'}</span>
-        <button class="duty-btn ghost" type="button" data-remove-member="${m.id}" data-flag="${esc(m.flag)}" data-group="${esc(m.group_name)}" data-user="${m.user_id}">移除</button>
-      </li>`).join('') || '<li class="duty-tip">暂无成员</li>';
-    list.querySelectorAll('[data-remove-member]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      bindRowButtons(el, 'data-goto', (d) => {
+        $('#seatUnit').value = d.goto;
+        switchTab('seats');
+        loadSeatUnit(d.goto);
+      });
+      bindRowButtons(el, 'data-del', async (d) => {
         try {
-          await api('/api/duty/member?' + new URLSearchParams({
-            flag: btn.dataset.flag, group: btn.dataset.group, userId: btn.dataset.user,
-          }), { method: 'DELETE' });
-          await load();
+          await api('/api/duty/unit' + qs({ flag: d.del }), { method: 'DELETE' });
+          msg('服务单位已删除');
+          await loadUnits(state.pages.units);
         } catch (err) { msg(err.message, true); }
       });
-    });
+      pager($('#unitPager'), data, loadUnits);
+      fillUnitOptions(data.units);
+    } catch (err) {
+      table(el, ['服务标志'], []);
+      msg(err.message, true);
+    }
   }
 
-  function renderCallers() {
-    const list = $('#callerList');
+  function fillUnitOptions(units) {
+    const list = $('#unitOptions');
     if (!list) return;
-    list.innerHTML = (cfg?.callers || []).map((c) => `
-      <li><span class="duty-tag">${esc(c.flag)}</span><span>${esc(c.caller_account)}</span>
-        <span>→ ${esc(c.group_name)}</span><span class="spacer"></span>
-        <button class="duty-btn ghost" type="button" data-remove-caller="${c.id}" data-flag="${esc(c.flag)}" data-account="${esc(c.caller_account)}">删除</button>
-      </li>`).join('') || '<li class="duty-tip">未配置，全部呼叫方走默认组</li>';
-    list.querySelectorAll('[data-remove-caller]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        try {
-          await api('/api/duty/caller?' + new URLSearchParams({
-            flag: btn.dataset.flag, callerAccount: btn.dataset.account,
-          }), { method: 'DELETE' });
-          await load();
-        } catch (err) { msg(err.message, true); }
-      });
-    });
+    for (const u of units) {
+      if (state.unitCache.some((x) => x.flag === u.flag)) continue;
+      state.unitCache.push(u);
+    }
+    list.innerHTML = state.unitCache.slice(0, 200)
+      .map((u) => `<option value="${esc(u.flag)}">${esc(u.name)}</option>`).join('');
   }
 
-  function fillSelects() {
-    const flags = [...new Set((cfg?.flags || []).map((f) => f.flag))];
-    for (const id of ['#groupFlag', '#memberFlag', '#callerFlag']) {
-      const sel = $(id);
-      if (!sel) continue;
-      sel.innerHTML = flags.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join('');
+  // ------------------------------------------------------------ ③ 坐席与人员
+
+  async function loadSeatUnit(flag) {
+    const key = String(flag || '').trim();
+    if (!key) { msg('请先填写服务标志', true); return; }
+    state.unit = key;
+    state.seat = '';
+    try {
+      const unit = await api('/api/duty/unit' + qs({ unit: key }));
+      $('#seatSummary').innerHTML = `<b>${esc(unit.name)}</b> <code class="mono">${esc(unit.flag)}</code>
+        · 默认坐席 <b>${esc(unit.defaultSeat)}</b> · 坐席 ${unit.seats.length} 个 · 设备 ${unit.deviceCount} 台
+        ${unit.enabled ? '' : '<span class="duty-tag off">已停用</span>'}`;
+      const box = $('#seatList');
+      box.innerHTML = unit.seats.map((s) => `
+        <div class="seat-chip ${s.name === state.seat ? 'active' : ''}" data-seat="${esc(s.name)}">
+          <b>${esc(s.name)}${s.isDefault ? ' · 默认' : ''}</b>
+          <span>${s.agents} 人 · 在岗 ${s.onDuty} · 在线 ${s.online}</span>
+        </div>`).join('') || '<p class="lead">还没有坐席，先在下面新建一个。</p>';
+      bindRowButtons(box, 'data-seat', (d) => selectSeat(d.seat));
+      // 默认选中第一个坐席，省一次点击
+      if (!state.seat && unit.seats.length) selectSeat(unit.seats[0].name);
+      else renderAgentsPlaceholder();
+      $('#devUnit').value = unit.flag;
+    } catch (err) {
+      msg(err.message, true);
+      $('#seatSummary').textContent = '加载失败：' + err.message;
     }
-    const flag = $('#memberFlag')?.value || flags[0];
-    const groups = (cfg?.groups || []).filter((g) => g.flag === flag).map((g) => g.name);
-    for (const id of ['#memberGroup', '#callerGroup']) {
-      const sel = $(id);
-      if (!sel) continue;
-      sel.innerHTML = groups.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  }
+
+  function renderAgentsPlaceholder() {
+    table($('#agentTable'), ['姓名', '账号', '状态'], []);
+    $('#agentPager').innerHTML = '';
+    $('#agentSeatName').textContent = '未选坐席';
+    $('#agentSeatName').className = 'duty-tag off';
+    $('#agentUser').innerHTML = '';
+  }
+
+  async function selectSeat(name) {
+    state.seat = name;
+    document.querySelectorAll('.seat-chip').forEach((el) => {
+      el.classList.toggle('active', el.dataset.seat === name);
+    });
+    $('#agentSeatName').textContent = name;
+    $('#agentSeatName').className = 'duty-tag';
+    await loadAgents(1);
+  }
+
+  async function loadAgents(page = 1) {
+    state.pages.agents = page;
+    if (!state.unit || !state.seat) return;
+    const el = $('#agentTable');
+    try {
+      const data = await api('/api/duty/agents' + qs({
+        unit: state.unit, seat: state.seat, q: $('#agentQ')?.value.trim() || '', page, size: 20,
+      }));
+      table(el, ['姓名', '账号', '值班状态', '在线', '操作'], data.agents.map((a) => [
+        esc(a.name),
+        `<code class="mono">${esc(a.phone || a.email || '#' + a.userId)}</code>`,
+        a.onDuty ? '<span class="duty-tag ok">上岗</span>' : '<span class="duty-tag off">下岗</span>',
+        a.online ? '<span class="duty-tag ok">在线</span>' : '<span class="duty-tag off">离线</span>',
+        `<button class="duty-btn danger sm" type="button" data-rm="${a.userId}">移除</button>`,
+      ]));
+      bindRowButtons(el, 'data-rm', async (d) => {
+        try {
+          await api('/api/duty/agent' + qs({ unit: state.unit, seat: state.seat, userId: d.rm }), { method: 'DELETE' });
+          msg('已从坐席移除');
+          await loadAgents(state.pages.agents);
+          await loadSeatUnit(state.unit);
+        } catch (err) { msg(err.message, true); }
+      });
+      pager($('#agentPager'), data, loadAgents);
+      await fillUserPicker();
+    } catch (err) {
+      table(el, ['姓名'], []);
+      msg(err.message, true);
     }
-    const userSel = $('#memberUser');
-    if (userSel) {
-      userSel.innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.name)}（${esc(u.phone || u.email || u.id)}）</option>`).join('');
+  }
+
+  async function fillUserPicker() {
+    const sel = $('#agentUser');
+    if (!sel) return;
+    try {
+      const { users = [] } = await api('/api/duty/users' + qs({ limit: 500 }));
+      sel.innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.name)}（${esc(u.phone || u.email || u.id)}）</option>`).join('');
+    } catch { sel.innerHTML = ''; }
+  }
+
+  // ------------------------------------------------------------ ④ 设备接入
+
+  async function loadDevices(page = 1) {
+    state.pages.devices = page;
+    const el = $('#devTable');
+    try {
+      const data = await api('/api/duty/devices' + qs({
+        unit: $('#devUnit')?.value.trim() || '', q: $('#devQ')?.value.trim() || '', page, size: 20,
+      }));
+      table(el, ['服务单位', '网关编号', '名称', '落坐席', '操作'], data.devices.map((d) => [
+        `<code class="mono">${esc(d.unit)}</code>`,
+        `<code class="mono">${esc(d.account)}</code>`,
+        esc(d.name || '—'),
+        esc(d.seat),
+        `<button class="duty-btn danger sm" type="button" data-unbind="${esc(d.account)}" data-unit="${esc(d.unit)}">解绑</button>`,
+      ]));
+      bindRowButtons(el, 'data-unbind', async (d) => {
+        try {
+          await api('/api/duty/device' + qs({ unit: d.unit, account: d.unbind }), { method: 'DELETE' });
+          msg('已解绑');
+          await loadDevices(state.pages.devices);
+        } catch (err) { msg(err.message, true); }
+      });
+      pager($('#devPager'), data, loadDevices);
+    } catch (err) {
+      table(el, ['服务单位'], []);
+      msg(err.message, true);
     }
+  }
+
+  // ------------------------------------------------------------ 交互
+
+  function switchTab(tab) {
+    document.querySelectorAll('#dutyTabs button[data-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    });
+    document.querySelectorAll('.duty-pane').forEach((p) => {
+      p.classList.toggle('active', p.dataset.pane === tab);
+    });
   }
 
   function bind() {
     $('#dutyLogout')?.addEventListener('click', () => window.jingleiChatAuth?.logout?.());
-    $('#memberFlag')?.addEventListener('change', fillSelects);
-    $('#saveFlag')?.addEventListener('click', async () => {
+    document.querySelectorAll('#dutyTabs button[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // 我的值班
+    $('#callSearch')?.addEventListener('click', () => loadCallable(1));
+    $('#callQ')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadCallable(1); });
+
+    // 服务单位
+    $('#unitSearch')?.addEventListener('click', () => loadUnits(1));
+    $('#unitQ')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadUnits(1); });
+    $('#unitNew')?.addEventListener('click', () => $('#unitForm')?.classList.toggle('hidden'));
+    $('#unitCancel')?.addEventListener('click', () => $('#unitForm')?.classList.add('hidden'));
+    $('#unitSave')?.addEventListener('click', async () => {
       try {
-        await api('/api/duty/flag', { method: 'POST', body: JSON.stringify({
-          flag: $('#flagName').value.trim(), name: $('#flagLabel').value.trim(),
-          defaultGroup: $('#flagGroup').value.trim() || 'default',
-        }) });
-        msg('标志已保存'); await load();
+        await api('/api/duty/unit', {
+          method: 'POST',
+          body: JSON.stringify({
+            flag: $('#unitFlag').value.trim(),
+            name: $('#unitName').value.trim(),
+            defaultSeat: $('#unitSeat').value.trim() || 'default',
+          }),
+        });
+        msg('服务单位已保存');
+        $('#unitForm')?.classList.add('hidden');
+        await loadUnits(1);
       } catch (err) { msg(err.message, true); }
     });
-    $('#saveGroup')?.addEventListener('click', async () => {
+
+    // 坐席与人员
+    $('#seatUnitLoad')?.addEventListener('click', () => loadSeatUnit($('#seatUnit').value));
+    $('#seatUnit')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadSeatUnit($('#seatUnit').value); });
+    $('#seatSave')?.addEventListener('click', async () => {
+      if (!state.unit) { msg('请先加载服务单位', true); return; }
       try {
-        await api('/api/duty/group', { method: 'POST', body: JSON.stringify({
-          flag: $('#groupFlag').value, name: $('#groupName').value.trim(),
-          priority: Number($('#groupPriority').value) || 0,
-        }) });
-        msg('账号组已保存'); await load();
+        await api('/api/duty/seat', {
+          method: 'POST',
+          body: JSON.stringify({
+            unit: state.unit, seat: $('#seatName').value.trim(),
+            priority: Number($('#seatPriority').value) || 0,
+          }),
+        });
+        msg('坐席已保存');
+        $('#seatName').value = '';
+        await loadSeatUnit(state.unit);
       } catch (err) { msg(err.message, true); }
     });
-    $('#addMember')?.addEventListener('click', async () => {
+    $('#agentSearch')?.addEventListener('click', () => loadAgents(1));
+    $('#agentQ')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadAgents(1); });
+    $('#agentAdd')?.addEventListener('click', async () => {
+      if (!state.unit || !state.seat) { msg('请先选择坐席', true); return; }
       try {
-        await api('/api/duty/member', { method: 'POST', body: JSON.stringify({
-          flag: $('#memberFlag').value, group: $('#memberGroup').value,
-          userId: Number($('#memberUser').value),
-        }) });
-        msg('成员已加入'); await load();
+        await api('/api/duty/agent', {
+          method: 'POST',
+          body: JSON.stringify({
+            unit: state.unit, seat: state.seat, userId: Number($('#agentUser').value),
+          }),
+        });
+        msg('已加入坐席');
+        await loadAgents(1);
+        await loadSeatUnit(state.unit);
       } catch (err) { msg(err.message, true); }
     });
-    $('#saveCaller')?.addEventListener('click', async () => {
+
+    // 设备接入
+    $('#devSearch')?.addEventListener('click', () => loadDevices(1));
+    $('#devQ')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadDevices(1); });
+    $('#devBind')?.addEventListener('click', async () => {
+      const unit = $('#devUnit').value.trim();
       try {
-        await api('/api/duty/caller', { method: 'POST', body: JSON.stringify({
-          flag: $('#callerFlag').value, callerAccount: $('#callerAccount').value.trim(),
-          group: $('#callerGroup').value,
-        }) });
-        msg('路由规则已保存'); await load();
+        await api('/api/duty/device', {
+          method: 'POST',
+          body: JSON.stringify({
+            unit, account: $('#devAccount').value.trim(), seat: $('#devSeat').value.trim() || 'default',
+          }),
+        });
+        msg('绑定成功：网关呼入将落到该坐席');
+        await loadDevices(1);
       } catch (err) { msg(err.message, true); }
     });
   }
@@ -203,7 +428,7 @@
     if (!result.allowed) return;
     $('#appShell')?.classList.remove('hidden');
     bind();
-    try { await load(); } catch (err) { msg(err.message, true); }
+    try { await loadMine(); } catch (err) { msg(err.message, true); }
   }
 
   boot();

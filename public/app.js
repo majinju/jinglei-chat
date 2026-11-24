@@ -563,6 +563,14 @@ class VoiceClient {
         this.dom.incomingBadge.classList.toggle('hidden', !this.wantVideo);
         this.setStatus('incoming', msg.from);
         this.dom.incomingFrom.textContent = this.peerName || msg.from;
+        // 网关大屏是无人值守设备：坐席反向呼叫时自动接听（人工点接听来不及）。
+        // 复用 acceptBtn 的事件处理，媒体不可用等分支与手动接听完全一致。
+        if (this.widgetMode) {
+          // setStatus('incoming') 已回报过一次（映射为 calling），这里只负责自动接听
+          setTimeout(() => {
+            if (this.state === 'incoming') this.dom.acceptBtn.click();
+          }, 300);
+        }
         break;
 
       case 'accepted':
@@ -2685,6 +2693,22 @@ class VoiceClient {
       if (this.dom.appsFrame?.contentWindow && e.source !== this.dom.appsFrame.contentWindow) return;
       this._appsCallState = e.data.state;
     });
+    // 网关内嵌组件（widget=1）由父窗口驱动：大屏按钮点一次就发一条 cs-call，
+    // 不必重载页面——常驻待命时它一直连着信令，随时能发起呼叫或被坐席呼叫。
+    if (this.widgetMode) {
+      window.addEventListener('message', (e) => {
+        const d = e.data || {};
+        if (d.type === 'cs-call') {
+          const flag = String(d.flag || '').trim();
+          if (!flag) return;
+          if (this.state !== 'idle') {
+            this.showToast('正在通话中，请先结束当前通话', 4000);
+            return;
+          }
+          this._dutyCall(flag);
+        }
+      });
+    }
 
     this.dom.acceptBtn.addEventListener('click', () => {
       if (this.state !== 'incoming') return;

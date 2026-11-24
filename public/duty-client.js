@@ -109,6 +109,8 @@
     targetUserId: () => exchanged?.targetUserId || 0,
     // P29：网关内嵌呼叫组件模式，app.js 据此把通话状态回报父窗口
     widget: () => new URL(window.location.href).searchParams.get('widget') === '1',
+    // P30：常驻待命模式（网关大屏保持在线，等坐席反叫），不自动发起呼叫
+    standby: () => new URL(window.location.href).searchParams.get('stay') === '1',
     showError,
   };
 })();
