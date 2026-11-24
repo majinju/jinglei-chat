@@ -48,13 +48,13 @@
   });
 
   (async function boot() {
+    window.Theme?.init?.();
     try {
-      const me = await api('/api/me');
-      if (!me.user) { location.href = '/'; return; }
+      const result = await window.jingleiChatAuth.bootstrap();
+      if (!result.allowed) return; // 未登录：auth-ui 渲染登录卡
       $('#docShell')?.classList.remove('hidden');
-      await loadServices();
+      try { await loadServices(); } catch { /* 文档正常展示，服务列表失败不影响阅读 */ }
     } catch {
-      // auth-ui.js 会渲染登录卡；这里只保证文档区隐藏
       $('#docShell')?.classList.add('hidden');
     }
   })();

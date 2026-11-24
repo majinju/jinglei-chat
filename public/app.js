@@ -2629,6 +2629,10 @@ class VoiceClient {
     document.querySelectorAll('.apps-nav-item').forEach((btn) => {
       btn.addEventListener('click', () => this._openApp(btn.dataset.app));
     });
+    // P29：手机端主区域内的应用切换条（.listpanel 在手机端被隐藏）
+    document.querySelectorAll('.apps-switch-item').forEach((btn) => {
+      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
+    });
     document.getElementById('appsRefresh')?.addEventListener('click', () => {
       if (this.dom.appsFrame?.src && this.dom.appsFrame.src !== 'about:blank') {
         this.dom.appsFrame.src = this.dom.appsFrame.src;
@@ -2856,6 +2860,10 @@ class VoiceClient {
     const name = app === 'users' ? 'users' : (app === 'openapi' ? 'openapi' : 'duty');
     this.activeApp = name;
     document.querySelectorAll('.apps-nav-item').forEach((b) => {
+      b.classList.toggle('active', b.dataset.app === name);
+    });
+    // P29：手机端主区域内的应用切换条与左侧二级菜单保持同步
+    document.querySelectorAll('.apps-switch-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.app === name);
     });
     const title = name === 'users' ? '用户管理' : (name === 'openapi' ? '第三方对接' : '客服中心');
@@ -3161,8 +3169,11 @@ class VoiceClient {
     }
     // 应用菜单：「用户管理」仅管理员可见（以服务端判定为准）
     fetch('/api/duty/config').then((r) => r.ok ? r.json() : null).then((cfg) => {
+      const admin = Boolean(cfg && cfg.admin);
       const btn = document.getElementById('appUsers');
-      if (btn) btn.classList.toggle('hidden', !(cfg && cfg.admin));
+      if (btn) btn.classList.toggle('hidden', !admin);
+      const sw = document.getElementById('appsSwitchUsers');
+      if (sw) sw.classList.toggle('hidden', !admin);
     }).catch(() => {});
   } else {
     // 开发模式（未开启鉴权）下没有账号信息

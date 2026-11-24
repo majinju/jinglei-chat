@@ -1563,4 +1563,12 @@ body {
   padding: 12px 18px; border-bottom: 1px solid var(--line); flex: none;
 }
 .apps-view-head h2 { margin: 0; font-size: 16px; flex: 1; }
+/* P29：手机端应用切换条（桌面端 listpanel 已有二级菜单，隐藏此条） */
+.apps-switch { display: none; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
+.apps-switch-item {
+  flex: 0 0 auto; padding: 7px 14px; border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--surface-2); color: var(--text); font-size: 13px; cursor: pointer;
+}
+.apps-switch-item.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+@media (max-width: 920px) { .apps-switch { display: flex; } }
 .apps-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
