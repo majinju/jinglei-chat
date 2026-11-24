@@ -64,6 +64,27 @@ public class JingleiNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
+    /**
+     * P27：返回真实系统栏高度（CSS px）。Android 16 edge-to-edge 下
+     * WebView 的 env(safe-area-inset-*) 在部分机型（vivo）恒为 0，必须原生兜底。
+     */
+    @PluginMethod
+    public void getSafeInsets(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("top", pxToDp(dimenPixelSize("status_bar_height")));
+        ret.put("bottom", pxToDp(dimenPixelSize("navigation_bar_height")));
+        call.resolve(ret);
+    }
+
+    private int dimenPixelSize(String name) {
+        int id = getContext().getResources().getIdentifier(name, "dimen", "android");
+        return id > 0 ? getContext().getResources().getDimensionPixelSize(id) : 0;
+    }
+
+    private double pxToDp(int px) {
+        return px / getContext().getResources().getDisplayMetrics().density;
+    }
+
     /** Capacitor 内置 checkPermissions 的别名，方便 JS 侧统一调用。 */
     @PluginMethod
     public void getPermissions(PluginCall call) {

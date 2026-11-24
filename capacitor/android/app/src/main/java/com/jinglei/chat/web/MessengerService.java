@@ -40,7 +40,8 @@ public class MessengerService extends Service {
     static final String PREF_ENABLED = "enabled";
     static final String PREF_CLIENT_KEY = "clientKey";
 
-    private static final String SVC_CHANNEL = "jinglei_messenger_svc";
+    // P27：换 ID 让旧设备的 LOW 通道升级为 MIN（Android 不允许直接改已有通道的重要级别）
+    private static final String SVC_CHANNEL = "jinglei_messenger_svc_min";
     private static final String MSG_CHANNEL = "jinglei_messages";
     private static final int SVC_NOTIF_ID = 1001;
 
@@ -120,8 +121,10 @@ public class MessengerService extends Service {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
-        NotificationChannel svc = new NotificationChannel(SVC_CHANNEL, "后台消息守护", NotificationManager.IMPORTANCE_LOW);
-        svc.setDescription("保持消息实时可达");
+        // P27：降到 MIN，尽量不占状态栏/不发声；前台服务必须有通知，完全隐藏在国产 ROM 上不可靠。
+        try { manager.deleteNotificationChannel("jinglei_messenger_svc"); } catch (Exception ignored) {}
+        NotificationChannel svc = new NotificationChannel(SVC_CHANNEL, "后台消息守护", NotificationManager.IMPORTANCE_MIN);
+        svc.setDescription("保持消息实时可达（可在设置中关闭）");
         manager.createNotificationChannel(svc);
         NotificationChannel msg = new NotificationChannel(MSG_CHANNEL, "静雷聊天消息", NotificationManager.IMPORTANCE_HIGH);
         msg.setDescription("新消息、好友申请与来电提醒");
@@ -141,7 +144,9 @@ public class MessengerService extends Service {
             .setContentText("消息守护运行中")
             .setContentIntent(pi)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build();
     }
 
@@ -240,7 +245,9 @@ public class MessengerService extends Service {
         int id = 3000 + Math.abs(callId.hashCode()) % 100000;
 
         Intent open = new Intent(this, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        // P27：来电通知直接把 App 拉到前台，让 WebView 的接听弹窗像微信一样自动出现；
+        // 用户不必先展开通知栏再点一下（那几秒足够主叫超时判离线）。
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         open.putExtra("jinglei_notification", true);
         open.putExtra("jinglei_title", title);
         open.putExtra("jinglei_body", body);
@@ -259,6 +266,8 @@ public class MessengerService extends Service {
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .build();
@@ -313,12 +322,21 @@ public class MessengerService extends Service {
         } catch (SecurityException ignored) {}
     }
 
-    /** 由插件调用：保存配置并启动服务。 */
+    /** 由插件调用：保存配置并启动服务。配置未变时绝不重建 WS，否则会打断代振铃中的来电。 */
     static void start(Context ctx, String cookie, int selfId, String contacts, String clientKey) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String key = clientKey == null ? "" : clientKey;
+        boolean sameConnection = running
+            && cookie.equals(sp.getString(PREF_COOKIE, ""))
+            && selfId == sp.getInt(PREF_SELF_ID, 0)
+            && key.equals(sp.getString(PREF_CLIENT_KEY, ""));
         sp.edit().putString(PREF_COOKIE, cookie).putInt(PREF_SELF_ID, selfId)
-            .putString(PREF_CONTACTS, contacts).putString(PREF_CLIENT_KEY, clientKey == null ? "" : clientKey)
+            .putString(PREF_CONTACTS, contacts).putString(PREF_CLIENT_KEY, key)
             .putBoolean(PREF_ENABLED, true).apply();
+        if (sameConnection) {
+            Log.d(TAG, "startMessenger: 配置未变，复用现有 WS");
+            return;
+        }
         Intent i = new Intent(ctx, MessengerService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
         else ctx.startService(i);

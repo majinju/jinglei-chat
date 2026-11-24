@@ -618,6 +618,13 @@
             </div>
             <button id="nativePermBtn" class="btn btn-ghost btn-sm hidden" type="button">授权</button>
           </div>
+          <div class="settings-row" id="guardianRow">
+            <div>
+              <div class="settings-row-title">后台守护（常驻通知）</div>
+              <div class="settings-note" id="guardianNote">关闭后通知栏不再常驻，但系统可能冻结后台连接，消息与来电会延迟或漏掉。</div>
+            </div>
+            <button id="guardianToggle" class="btn btn-ghost btn-sm hidden" type="button">开启</button>
+          </div>
           <div class="settings-row">
             <div>
               <div class="settings-row-title">聊天记录与文件本地缓存</div>
@@ -635,7 +642,7 @@
       <!-- 录音录像记录 -->
       <section class="settings-pane hidden" data-settings-pane="records">
         <h3 class="settings-pane-title">录音录像记录</h3>
-        <p class="settings-note">私聊通话录音与会议录制统一记录，按时间、对象或会议号搜索，可播放、下载或批量下载。</p>
+        <p class="settings-note">仅显示已成功保存的录音/录像文件；普通通话历史见私聊会话。可按时间、对象或会议号搜索，并播放、下载或批量下载。</p>
         <div class="records-search">
           <input id="recordSearch" placeholder="搜索对象或会议号" autocomplete="off">
           <button id="recordRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>

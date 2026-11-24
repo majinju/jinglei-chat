@@ -667,3 +667,51 @@ test('P22：振铃中某一终端断开不误挂主叫，全部终端不可达�
   assert.equal(caller.last('hangup')?.reason, 'peer-left');
   assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
 });
+
+// ============ P27：后台来电通知竞态修复 ============
+test('P27：后台信使断开不清掉来电，重连后接管并重新提醒', async () => {
+  const hub = new SignalingHub({ notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  const callId = messenger.last('incoming').callId;
+
+  hub.detach(messenger);
+  assert.equal(caller.last('hangup'), undefined, '信使 WS 短暂断开不能立刻挂断主叫');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+
+  const messenger2 = new FakeSocket();
+  hub.attach(messenger2, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  assert.equal(messenger2.last('incoming')?.callId, callId, '新 WS 应接管并重新弹出同一来电');
+  assert.equal(messenger2.last('incoming')?.video, true);
+  assert.equal(caller.last('hangup'), undefined);
+
+  const back = new FakeSocket();
+  hub.attach(back, { clientKey: 'android-key', userId: 22 });
+  assert.equal(back.last('incoming')?.handedOff, true, '回前台后来电应转交 WebView');
+  assert.equal(caller.last('calling')?.to, back.last('welcome').id);
+  hub.handle(back, JSON.stringify({ type: 'accept' }));
+  assert.ok(caller.last('accepted'), '转交后仍可正常接听');
+});
+
+test('P27：后台信使振铃宽限期到期才通知主叫未接听', async () => {
+  let clock = 1_700_000_000_000;
+  const hub = new SignalingHub({ now: () => clock, notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  hub.detach(messenger);
+
+  clock += 4000;
+  hub.sweep();
+  assert.equal(caller.last('hangup'), undefined, '宽限期内不应挂断');
+
+  clock += 2000;
+  hub.sweep();
+  assert.equal(caller.last('hangup')?.reason, 'no-answer');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.IDLE);
+});

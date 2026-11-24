@@ -9,6 +9,7 @@ const {
   sendFriendRequest, acceptFriendRequest, blockFriend, listFriends, friendStatus,
   createContactGroup, listContactGroups, addFriendToGroup,
   findUsersByQuery,
+  addCallRecord, listCallRecords, countCallRecords,
 } = require('../lib/db');
 
 function fresh(t) {
@@ -93,4 +94,22 @@ test('db-chat: 按手机/邮箱/姓名搜索用户', async (t) => {
   assert.equal((await findUsersByQuery(db, 'searchme')).length, 1);
   assert.equal((await findUsersByQuery(db, '小明')).length, 1);
   assert.equal((await findUsersByQuery(db, '不存在')).length, 0);
+});
+
+test('db-chat: 录音录像列表只返回有文件的记录，过滤无文件的通话历史', async (t) => {
+  const db = fresh(t);
+  const u = await mkUser(db, '13700009991', 'rec@x.cn', '录音用户');
+  // 通话历史：call-end 写入，没有文件
+  await addCallRecord(db, { userId: u.id, scope: 'dm', peerId: 2, kind: 'video', startedAt: 1000, durationSec: 30 });
+  // 真实录音：上传后带文件路径
+  await addCallRecord(db, {
+    userId: u.id, scope: 'dm', peerId: 2, kind: 'voice',
+    startedAt: 2000, durationSec: 5, filePath: '/data/recordings/test.webm',
+  });
+
+  assert.equal(await countCallRecords(db, u.id), 1);
+  const rows = await listCallRecords(db, u.id);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].hasFile, true);
+  assert.equal(rows[0].filePath, '/data/recordings/test.webm');
 });

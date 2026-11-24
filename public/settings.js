@@ -250,6 +250,7 @@
       ? '摄像头/麦克风权限、系统通知、本地文件存储已启用；Web 功能与浏览器完全一致。'
       : '网页版功能完整可用；安装安卓客户端可使用摄像头/麦克风授权、系统通知与本地文件存储。';
     permBtn?.classList.toggle('hidden', !bridge?.isNative);
+    renderGuardian();
     if (statsEl && window.JingleiLocal?.stats) {
       try {
         const s = await window.JingleiLocal.stats();
@@ -310,6 +311,37 @@
     renderNotify(); setHint('已开启消息通知', 'ok');
     pushNotify(APP_NAME, '消息通知已开启');
   }
+  // ---------- P27：后台守护开关（微信靠厂商系统推送，本应用没有该通道，只能靠前台服务长连接）----------
+  const GUARDIAN_KEY = 'jinglei-chat-guardian';
+  function guardianEnabled() { try { return localStorage.getItem(GUARDIAN_KEY) !== '0'; } catch { return true; } }
+  function renderGuardian() {
+    const btn = $('guardianToggle');
+    if (!btn) return;
+    const bridge = window.JingleiNativeBridge;
+    btn.classList.toggle('hidden', !bridge?.isNative);
+    const on = guardianEnabled();
+    btn.textContent = on ? '已开启' : '已关闭';
+    btn.classList.toggle('on', on);
+    const note = $('guardianNote');
+    if (note) note.textContent = on
+      ? '保持后台长连接，消息和来电及时到达；系统通知栏会显示一条低优先级常驻通知。'
+      : '已关闭：通知栏不再常驻，但系统可能冻结后台连接，消息与来电延迟或漏掉。';
+  }
+  async function toggleGuardian() {
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative) return;
+    const enable = !guardianEnabled();
+    try { localStorage.setItem(GUARDIAN_KEY, enable ? '1' : '0'); } catch { /* ignore */ }
+    if (enable) {
+      window.dispatchEvent(new CustomEvent('jinglei-guardian-change', { detail: { enabled: true } }));
+      setHint('后台守护已开启，消息和来电恢复实时提醒', 'ok');
+    } else {
+      await bridge.stopMessenger?.();
+      setHint('后台守护已关闭；后台消息和来电可能延迟', 'warn');
+    }
+    renderGuardian();
+  }
+
   /**
    * P10：返回是否真的弹出了系统通知，调用方据此决定是否回退到页面提示，
    * 避免「同一条消息同时弹系统通知 + 系统提示」。
@@ -499,6 +531,7 @@
     $('recordBatchDownload')?.addEventListener('click', batchDownload);
     $('exportChatBtn')?.addEventListener('click', exportChat);
     $('notifyToggle')?.addEventListener('click', toggleNotify);
+    $('guardianToggle')?.addEventListener('click', toggleGuardian);
     $('nativePermBtn')?.addEventListener('click', requestNativePermissions);
     $('localClearBtn')?.addEventListener('click', clearLocalStore);
     // 退出

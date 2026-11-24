@@ -43,6 +43,7 @@ const HANGUP_TEXT = {
   'signal-lost': '对方信令中断，通话已结束',
   stale: '对方通话已结束',
   'answered-elsewhere': '对方已在其他设备接听',
+  'no-answer': '对方未接听来电',
   failed: '对方通话失败',
 };
 
@@ -489,15 +490,18 @@ class VoiceClient {
         this.callId = msg.callId || null;
         this.serverCallState = 'calling';
         this.setStatus('calling', msg.to);
-        this._startRingTimeout();
         // P26：后台信使代振铃转交 WebView 时会补发一条 calling 更新目标编号，
-        // 不应重复弹后台提示。
+        // 不应重复弹后台提示，也不要重置振铃计时（否则用户永远等不到超时）。
         if (!msg.peerChanged) {
+          this.viaNotify = msg.viaNotify === true;
+          this._startRingTimeout(this.viaNotify);
           if (msg.viaNotify) {
-            this.showToast('对方在后台，已推送来电提醒，请稍候', 4000);
+            this.showToast('已唤起对方来电提醒，请稍候接听', 5000);
           } else if (msg.targetAwake === false) {
             this.showToast('对方当前处于后台/休眠状态，可能无法及时接听');
           }
+        } else {
+          this._startRingTimeout(this.viaNotify, true);
         }
         break;
 
@@ -1115,6 +1119,7 @@ class VoiceClient {
     this.dom.bgHint.classList.add('hidden');
     this._releaseWakeLock();
     this._clearRingTimeout();
+    this.viaNotify = false;
     this._clearConnectTimeout();
     this._stopTimer();
   }
@@ -2757,15 +2762,17 @@ class VoiceClient {
     this.send({ type: 'call-friend', userId, video: this.wantVideo });
   }
 
-  _startRingTimeout() {
+  _startRingTimeout(viaNotify = false, keepExisting = false) {
+    if (keepExisting && this.ringTimeoutId) return;
     this._clearRingTimeout();
     this.ringTimeoutId = setTimeout(() => {
       if (this.state !== 'calling') return;
       // P9：此前只弹提示不挂断，主叫永远停在 calling、服务端 client.state 残留 CALLING，
       // 导致后续所有呼叫都被「你当前正在通话中」拒绝、对方也收不到来电。超时必须真正收尾。
+      // P27：后台信使代振铃时留足 95s，与服务端 90s 宽限期对齐，避免用户正要点通知就被判离线。
       this.showToast('对方暂无应答，已自动取消', 3500);
       this.endCall(true, 'timeout');
-    }, 30_000);
+    }, viaNotify ? 95_000 : 30_000);
   }
 
   _clearRingTimeout() {
@@ -2926,6 +2933,18 @@ class VoiceClient {
   // 主题：首屏已由内联脚本预应用，这里统一 meta 与默认值
   window.Theme?.init?.();
 
+  // P27：vivo/Android 16 的 env(safe-area-inset-top) 在 WebView 里可能恒为 0，
+  // 直接用原生 WindowInsets 的真实状态栏高度写入 CSS 变量，所有全屏面板统一消费。
+  try {
+    const bridge = window.JingleiNativeBridge;
+    if (bridge?.isNative && bridge.getSafeInsets) {
+      const insets = await bridge.getSafeInsets();
+      const root = document.documentElement;
+      if (Number(insets?.top) > 0) root.style.setProperty('--safe-top', `${Number(insets.top)}px`);
+      if (Number(insets?.bottom) > 0) root.style.setProperty('--safe-bottom', `${Number(insets.bottom)}px`);
+    }
+  } catch { /* 浏览器端或旧壳不支持时继续用 env() */ }
+
   // P22：通知点击回跳——尽早注册监听并暂存，避免冷启动时事件早于主程序就绪而丢失。
   window.__pendingNotificationPeer = null;
   window.__pendingCallTap = null;
@@ -2997,6 +3016,8 @@ class VoiceClient {
   const startNativeMessenger = () => {
     const bridge = window.JingleiNativeBridge;
     if (!bridge?.isNative || !user?.id) return;
+    // P27：用户可在设置里关闭后台守护；关闭后不再启动前台服务/常驻通知。
+    try { if (localStorage.getItem('jinglei-chat-guardian') === '0') return; } catch { /* ignore */ }
     const friends = client.chat?.getState?.()?.friends || [];
     const contacts = {};
     friends.forEach((f) => { if (f?.id != null) contacts[f.id] = f.remark || f.name || String(f.id); });
@@ -3006,6 +3027,9 @@ class VoiceClient {
     // 好友列表拉到后再同步一次联系人名，让后台通知显示正确昵称
     window.addEventListener('jinglei-chat:friends', startNativeMessenger);
     setTimeout(startNativeMessenger, 1500);
+    window.addEventListener('jinglei-guardian-change', (e) => {
+      if (e.detail?.enabled) startNativeMessenger();
+    });
   }
 
   // 供自动化测试读取内部状态

@@ -244,6 +244,19 @@
     call('JingleiNative', 'setAppForeground', { foreground: Boolean(foreground) }).catch(() => {});
   }
 
+  /** P27：从原生读取真实状态栏/导航栏高度，写入 CSS 变量，避免 edge-to-edge 下页面顶到状态栏。 */
+  function getSafeInsets() {
+    if (!isNative) return Promise.resolve({ top: 0, bottom: 0 });
+    return call('JingleiNative', 'getSafeInsets', {}).catch(() => ({ top: 0, bottom: 0 }));
+  }
+  if (isNative) {
+    getSafeInsets().then((insets) => {
+      const root = document.documentElement;
+      if (Number(insets?.top) > 0) root.style.setProperty('--safe-top', `${Number(insets.top)}px`);
+      if (Number(insets?.bottom) > 0) root.style.setProperty('--safe-bottom', `${Number(insets.bottom)}px`);
+    });
+  }
+
   window.JingleiNativeBridge = {
     get isNative() { return detectNative(); },
     get platform() { return detectNative() ? (currentCap()?.getPlatform?.() || 'android') : 'web'; },
@@ -270,5 +283,6 @@
     startMessenger,
     stopMessenger,
     setAppForeground,
+    getSafeInsets,
   };
 })();
