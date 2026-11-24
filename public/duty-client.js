@@ -80,6 +80,11 @@
     }
   });
 
+  // 票据兑换的 Promise 暴露给 app.js：WS 首连要等令牌就绪，否则会被 401 拒绝
+  window.__widgetAuthPromise = consumeTicket().catch((err) => {
+    showError(err.message || '网关自动登录失败');
+  });
+
   // 刷新/重进（iframe 内重新加载）后从本标签页会话恢复令牌，避免退回登录页
   try {
     const saved = sessionStorage.getItem('webth_session_token');

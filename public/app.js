@@ -379,6 +379,14 @@ class VoiceClient {
   connect() {
     // 防止重复连接：已有连接在建立中或已连接时直接返回
     if (this.ws && this.ws.readyState !== WebSocket.CLOSED) return;
+    // 内嵌通话组件：票据兑换还没拿到会话令牌时先等它，否则首次握手会因无 Cookie/无令牌 401
+    if (!window.__widgetSessionToken && window.__widgetAuthPromise && !this._awaitAuth) {
+      this._awaitAuth = true;
+      window.__widgetAuthPromise
+        .catch(() => {})
+        .then(() => { this._awaitAuth = false; setTimeout(() => this.connect(), 60); });
+      return;
+    }
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const key = encodeURIComponent(this.clientKey);
     // 跨站 iframe（网关大屏嵌入通话组件）拿不到第三方 Cookie，握手改用会话令牌鉴权
@@ -3011,6 +3019,9 @@ class VoiceClient {
     if (!this.widgetMode || window.parent === window) return;
     const map = { calling: 'calling', connecting: 'calling', connected: 'connected', idle: 'idle', incoming: 'calling' };
     const mapped = map[state] || state;
+    // 启动阶段的状态（offline/idle）不能回报：父窗口刚点了「呼叫」，会被误判成通话结束
+    if (mapped === 'calling' || mapped === 'connected') this._widgetHadCall = true;
+    if (mapped === 'idle' && !this._widgetHadCall) return;
     let durationSec = 0;
     if (mapped === 'connected' && this.startedAt) {
       durationSec = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
