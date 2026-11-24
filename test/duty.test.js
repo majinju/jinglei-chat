@@ -265,3 +265,27 @@ test('客服：duty-call 复用现有呼叫状态机', async (t) => {
   assert.equal(rows.length, 1, '网关呼叫非好友也应写通话记录');
   assert.equal(rows[0].peer_id, 1);
 });
+
+test('客服：无人接听的原因要说清楚——「没人值班」和「值班但都离线」不是一回事', async (t) => {
+  const { duty, clients } = await setup(t);
+
+  // 种子：管理员在 duty/default 值班，但没有在线终端
+  const offDuty = await duty.resolveTargets({ flag: 'duty' });
+  assert.equal(offDuty.ok, false);
+  assert.equal(offDuty.code, 'NO_ONLINE_AGENT');
+  assert.match(offDuty.message, /值班但都不在线/, '有人在岗只是不在线，要说「值班但都不在线」');
+
+  // 全员下岗：这时候连值班的人都没有
+  await duty.setMyDuty(1, { unit: 'duty', onDuty: false });
+  const nobody = await duty.resolveTargets({ flag: 'duty' });
+  assert.equal(nobody.ok, false);
+  assert.match(nobody.message, /当前没有人在岗/, '一个人都没值班，要说「没有人在岗」');
+  assert.notEqual(nobody.message, offDuty.message, '两种原因不能共用一句话');
+
+  // 有在线终端才真能呼出去
+  clients.set(1, [agentClient()]);
+  await duty.setMyDuty(1, { unit: 'duty', onDuty: true });
+  const ok = await duty.resolveTargets({ flag: 'duty' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.targets.length, 1);
+});
