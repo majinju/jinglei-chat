@@ -728,9 +728,10 @@ test('反向呼叫（apiCall）：坐席终端休眠（页签切后台）仍可�
   hub.handle(agent, JSON.stringify({ type: 'sleep' }));
   assert.equal(hub.clients.get(agent).awake, false, '前置条件：坐席终端已休眠');
 
-  const out = hub.apiCall(11, hub.findAllClientsByUserId(22));
+  const out = hub.apiCall(11, hub.findAllClientsByUserId(22), { meta: { targetName: '网关 100000100008' } });
   assert.equal(out.ok, true, '休眠只是不在前台，WS 还在，呼叫必须照常发起');
   assert.equal(agent.last('calling').to, gatewayId);
+  assert.equal(agent.last('calling').toName, '网关 100000100008', '设备账号不是好友，名称由服务端下发');
   assert.equal(gateway.last('incoming').from, agent.last('welcome').id);
 
   // 坐席确实没有任何在线终端时才算离线

@@ -529,6 +529,8 @@ class VoiceClient {
         this.peerId = msg.to;
         this.peerUserId = msg.toUserId || null;
         this.callId = msg.callId || null;
+        // 反向呼叫网关：对端是设备账号、不在好友列表里，名称由服务端下发
+        this.peerName = msg.toName || this._resolveUserName(msg.toUserId) || null;
         this.ringCount = msg.ringCount || 1;
         this.serverCallState = 'calling';
         this.setStatus('calling', msg.to);
