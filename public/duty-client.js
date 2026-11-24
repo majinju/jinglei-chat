@@ -80,10 +80,14 @@
     }
   });
 
-  // 票据兑换的 Promise 暴露给 app.js：WS 首连要等令牌就绪，否则会被 401 拒绝
-  window.__widgetAuthPromise = consumeTicket().catch((err) => {
-    showError(err.message || '网关自动登录失败');
-  });
+  // 票据兑换的 Promise 暴露给 app.js：WS 首连要等令牌就绪，否则会被 401 拒绝。
+  // 只有「带票据 / 内嵌组件」的入口才需要这层等待，普通登录页不能因此卡住连接。
+  const bootParams = new URL(window.location.href).searchParams;
+  if (bootParams.get('ticket') || bootParams.get('widget') === '1') {
+    window.__widgetAuthPromise = consumeTicket().catch((err) => {
+      showError(err.message || '网关自动登录失败');
+    });
+  }
 
   // 刷新/重进（iframe 内重新加载）后从本标签页会话恢复令牌，避免退回登录页
   try {
