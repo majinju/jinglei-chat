@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="blue">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="app-name" content="__APP_NAME__">
+  <title>用户管理 · __APP_NAME__</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/styles.css?v=__V__">
+  <style>
+    html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
+    .ua-shell { max-width: 1080px; margin: 0 auto; padding: 20px 18px 50px; color: var(--text); }
+    .ua-shell.embedded { padding: 14px 16px 40px; }
+    .ua-top { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .ua-top h1 { font-size: 20px; margin: 0; flex: 1; }
+    .ua-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px; margin-bottom: 14px; }
+    .ua-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 8px; }
+    .ua-row label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 120px; }
+    .ua-row input, .ua-row select { background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 8px 10px; min-width: 0; width: 100%; font-size: 13px; }
+    .ua-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 8px 14px; cursor: pointer; font-size: 13px; }
+    .ua-btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
+    .ua-btn.danger { background: var(--danger); color: #fff; }
+    .ua-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .ua-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .ua-table th, .ua-table td { padding: 8px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .ua-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .ua-tag { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 11px; margin-right: 4px; }
+    .ua-tag.gray { background: rgba(150,150,150,.15); color: var(--muted); }
+    .ua-msg { min-height: 20px; font-size: 13px; margin: 6px 0; }
+    .ua-pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+    .ua-pager .spacer { flex: 1; }
+    .ua-wrap { overflow-x: auto; }
+    @media (max-width: 720px) { .ua-shell { padding: 14px 10px 40px; } }
+  </style>
+</head>
+<body>
+  <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
+  <div id="appShell" class="ua-shell hidden">
+    <div class="ua-top">
+      <h1>用户管理</h1>
+      <button id="uaLogout" class="ua-btn ghost" type="button">退出登录</button>
+    </div>
+    <div id="uaMsg" class="ua-msg"></div>
+    <section class="ua-card">
+      <h2 style="font-size:15px;margin:0 0 10px">新增 / 编辑用户</h2>
+      <div class="ua-row">
+        <label>账号（手机号/编号）<input id="uaAccount" placeholder="如 19900000001"></label>
+        <label>姓名<input id="uaName" placeholder="用户姓名"></label>
+        <label>邮箱<input id="uaEmail" placeholder="user@example.com"></label>
+        <label>密码（新增必填，编辑留空不改）<input id="uaPassword" type="password" placeholder="至少 6 位"></label>
+        <button id="uaSave" class="ua-btn" type="button">保存</button>
+        <button id="uaReset" class="ua-btn ghost" type="button">清空</button>
+      </div>
+      <p class="hint">编辑时请先点击列表中的「编辑」；账号为登录标识，创建后不可修改。</p>
+    </section>
+    <section class="ua-card">
+      <div class="ua-row">
+        <label style="max-width:320px">搜索（账号 / 姓名 / 邮箱）<input id="uaSearch" placeholder="输入关键字"></label>
+        <button id="uaQuery" class="ua-btn ghost" type="button">搜索</button>
+      </div>
+      <div class="ua-wrap">
+        <table class="ua-table">
+          <thead><tr><th>ID</th><th>账号</th><th>姓名</th><th>邮箱</th><th>属性</th><th>操作</th></tr></thead>
+          <tbody id="uaBody"><tr><td colspan="6">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="ua-pager">
+        <span id="uaTotal"></span><span class="spacer"></span>
+        <button id="uaPrev" class="ua-btn ghost" type="button">上一页</button>
+        <span id="uaPage">1</span>
+        <button id="uaNext" class="ua-btn ghost" type="button">下一页</button>
+      </div>
+    </section>
+  </div>
+  <script src="/theme.js?v=__V__"></script>
+  <script src="/auth-ui.js?v=__V__"></script>
+  <script src="/user-admin-ui.js?v=__V__"></script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="blue">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="app-name" content="__APP_NAME__">
+  <title>值守中心 · __APP_NAME__</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/styles.css?v=__V__">
+  <style>
+    /* 配置页是独立文档：覆盖全局 html/body 的 overflow:hidden，保证内容多时可滚动 */
+    html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
+    .duty-shell { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; color: var(--text); }
+    .duty-top { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+    .duty-top h1 { font-size: 22px; margin: 0; flex: 1; }
+    .duty-top a, .duty-top button { font-size: 13px; }
+    .duty-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+    .duty-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px; }
+    .duty-card h2 { font-size: 16px; margin: 0 0 14px; color: var(--text); }
+    .duty-card h3 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); }
+    .duty-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+    .duty-row label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 110px; }
+    .duty-row input, .duty-row select { background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 8px 10px; min-width: 0; width: 100%; font-size: 13px; }
+    .duty-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 8px 14px; cursor: pointer; font-size: 13px; }
+    .duty-btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
+    .duty-btn.on { background: var(--success); color: #08210f; }
+    .duty-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .duty-list { list-style: none; margin: 8px 0 0; padding: 0; }
+    .duty-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+    .duty-list .spacer { flex: 1; }
+    .duty-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 11px; }
+    .duty-tag.off { background: rgba(150,150,150,.15); color: var(--muted); }
+    .duty-tip { color: var(--muted); font-size: 12px; line-height: 1.7; }
+    .duty-msg { min-height: 20px; font-size: 13px; color: var(--danger); }
+    @media (max-width: 720px) { .duty-shell { padding: 16px 12px 40px; } }
+  </style>
+</head>
+<body>
+  <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
+  <div id="appShell" class="duty-shell hidden">
+    <div class="duty-top">
+      <h1>值守中心</h1>
+      <a class="duty-btn ghost" href="/">返回聊天</a>
+      <button id="dutyLogout" class="duty-btn ghost" type="button">退出登录</button>
+    </div>
+    <script>if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('.duty-top a[href="/"], #dutyLogout').forEach((el) => el.remove());
+        document.querySelector('.duty-shell')?.classList.add('embedded');
+      });
+    }</script>
+    <style>.duty-shell.embedded { padding: 18px 18px 40px; }</style>
+    <div id="dutyMsg" class="duty-msg"></div>
+    <div class="duty-grid">
+      <section class="duty-card">
+        <h2>我的值守状态</h2>
+        <div id="myDuty" class="duty-tip">加载中…</div>
+        <div id="dutyToggles" class="duty-row"></div>
+        <p class="duty-tip">上岗后，网关大屏发起的呼叫会路由到本标志下所有在线在岗账号；下岗后不再振铃。</p>
+      </section>
+      <section class="duty-card" id="adminPanel">
+        <h2>呼叫标志与账号组</h2>
+        <div class="duty-row">
+          <label>呼叫标志<input id="flagName" placeholder="duty"></label>
+          <label>显示名称<input id="flagLabel" placeholder="值守中心"></label>
+          <label>默认组<input id="flagGroup" value="default"></label>
+        </div>
+        <div class="duty-row"><button id="saveFlag" class="duty-btn" type="button">保存标志</button></div>
+        <h3>已有标志</h3>
+        <ul id="flagList" class="duty-list"></ul>
+        <h3>新建账号组</h3>
+        <div class="duty-row">
+          <label>所属标志<select id="groupFlag"></select></label>
+          <label>组名<input id="groupName" placeholder="fire-group"></label>
+          <label>优先级<input id="groupPriority" type="number" value="0"></label>
+        </div>
+        <div class="duty-row"><button id="saveGroup" class="duty-btn" type="button">新建/更新组</button></div>
+      </section>
+      <section class="duty-card" id="memberPanel">
+        <h2>值守成员</h2>
+        <div class="duty-row">
+          <label>标志<select id="memberFlag"></select></label>
+          <label>账号组<select id="memberGroup"></select></label>
+        </div>
+        <div class="duty-row">
+          <label>选择账号<select id="memberUser"></select></label>
+          <button id="addMember" class="duty-btn" type="button">加入组</button>
+        </div>
+        <ul id="memberList" class="duty-list"></ul>
+      </section>
+      <section class="duty-card" id="callerPanel">
+        <h2>按呼叫方路由</h2>
+        <p class="duty-tip">同一标志可根据网关编号（呼叫方账号）指定不同账号组；未配置的呼叫方走默认组。</p>
+        <div class="duty-row">
+          <label>标志<select id="callerFlag"></select></label>
+          <label>呼叫方账号<input id="callerAccount" placeholder="100000100001"></label>
+          <label>目标组<select id="callerGroup"></select></label>
+        </div>
+        <div class="duty-row"><button id="saveCaller" class="duty-btn" type="button">保存路由</button></div>
+        <ul id="callerList" class="duty-list"></ul>
+      </section>
+    </div>
+  </div>
+  <script src="/vendor/mediasoup-client.js?v=__V__"></script>
+  <script src="/theme.js?v=__V__"></script>
+  <script src="/auth-ui.js?v=__V__"></script>
+  <script src="/duty-ui.js?v=__V__"></script>
+</body>
+</html>

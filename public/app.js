@@ -148,6 +148,11 @@ class VoiceClient {
       navContacts: document.getElementById('navContacts'),
       navMoments: document.getElementById('navMoments'),
       navMeet: document.getElementById('navMeet'),
+      navApps: document.getElementById('navApps'),
+      viewApps: document.getElementById('viewApps'),
+      appsView: document.getElementById('appsView'),
+      appsFrame: document.getElementById('appsFrame'),
+      appsViewTitle: document.getElementById('appsViewTitle'),
       tabCall: document.getElementById('tabCall'),
       panelCall: document.getElementById('panelCall'),
       viewChatList: document.getElementById('viewChatList'),
@@ -205,6 +210,12 @@ class VoiceClient {
     this._initiator = false;
     this._failedWhileHidden = false;
     this._recoverTimer = null;
+    // ---- 值守中心：网关/第三方页面带 ?autocall=<标志> 打开时，连接就绪后自动发起呼叫 ----
+    this.autoDutyFlag = window.webthDutyGateway?.autoFlag?.() || '';
+    // 第三方标准接入：?autocallUser=<账号> 连接就绪后按账号直呼
+    this.autoCallUser = window.webthDutyGateway?.autoUser?.() || '';
+    this.autoCallVideo = window.webthDutyGateway?.autoVideo?.() === '1';
+    this.autoDutyStarted = false;
 
     // ---- 多人会议 ----
     /** @type {MeetingSession|null} 会议会话（与 1:1 通话互斥） */
@@ -481,6 +492,20 @@ class VoiceClient {
         if (msg.resumed) this.showToast('已恢复连接');
         // P6：连接建立后补拉好友/申请/会话列表（构造期 WS 未开时的兜底）
         this.chat?.refresh?.();
+        if (!this.autoDutyStarted && this.state === 'idle' && !this.pc) {
+          if (this.autoDutyFlag) {
+            this.autoDutyStarted = true;
+            setTimeout(() => this._dutyCall(this.autoDutyFlag), 300);
+          } else if (this.autoCallUser) {
+            this.autoDutyStarted = true;
+            setTimeout(() => this._callByAccount(this.autoCallUser, this.autoCallVideo), 300);
+          }
+        }
+        break;
+
+      case 'duty-unavailable':
+        this.showToast(msg.message || '当前没有在线在岗的值守人员', 4000);
+        this.endCall(true, 'duty-unavailable');
         break;
 
       case 'calling':
@@ -503,7 +528,9 @@ class VoiceClient {
         this.serverCallState = 'ringing';
         this.peerUserId = msg.fromUserId || null;
         // 来电方显示账号姓名（从好友列表解析），未知则回退终端编号
-        this.peerName = this._resolveUserName(msg.fromUserId) || null;
+        // 值守呼叫：网关账号不是好友，使用服务端下发的名称（如「网关 100000100001」）
+        this.dutyFlag = msg.dutyFlag || null;
+        this.peerName = msg.callerName || this._resolveUserName(msg.fromUserId) || null;
         // 对端是否发起的是视频通话：来电弹窗给出标识，接听即视为同意开启视频
         this.wantVideo = Boolean(msg.video);
         this.dom.incomingBadge.classList.toggle('hidden', !this.wantVideo);
@@ -1342,6 +1369,7 @@ class VoiceClient {
     const isContacts = name === 'contacts';
     const isMeet = name === 'meet';
     const isMoments = name === 'moments';
+    const isApps = name === 'apps';
     // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
     if (!isContacts && this._addFriendOpen) {
       this._addFriendOpen = false;
@@ -1352,11 +1380,13 @@ class VoiceClient {
     this.dom.navContacts.classList.toggle('active', isContacts);
     this.dom.navMeet.classList.toggle('active', isMeet);
     this.dom.navMoments?.classList.toggle('active', isMoments);
+    this.dom.navApps?.classList.toggle('active', isApps);
     // 聊聊：列表栏收起，主区域全宽展示动态流
     this.dom.appShell?.classList.toggle('moments-mode', isMoments);
     this.dom.viewChatList.classList.toggle('hidden', !isChat);
     this.dom.viewContacts.classList.toggle('hidden', !isContacts);
     this.dom.viewMeet.classList.toggle('hidden', !isMeet);
+    this.dom.viewApps?.classList.toggle('hidden', !isApps);
     // 主区域：聊天视图显示窗口/空态；会议视图显示舞台/空态；通讯录不占用主区域
     if (isChat) {
       const dmOpen = this.chat?.getState().currentDm;
@@ -1380,13 +1410,28 @@ class VoiceClient {
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
       this.dom.momentsView?.classList.remove('hidden');
+      this.dom.appsView?.classList.add('hidden');
       this.moments?.load();
+    } else if (isApps) {
+      this.dom.chatWindow.classList.add('hidden');
+      this.dom.chatEmpty.classList.add('hidden');
+      this.dom.meetStage.classList.add('hidden');
+      this.dom.meetEmpty.classList.add('hidden');
+      this.dom.momentsView?.classList.add('hidden');
+      this.dom.contactsEmpty?.classList.add('hidden');
+      this.dom.appsView?.classList.remove('hidden');
+      this._openApp(this.activeApp || 'duty');
     } else {
       this.dom.chatWindow.classList.add('hidden');
       this.dom.chatEmpty.classList.add('hidden');
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
       this.dom.momentsView?.classList.add('hidden');
+      this.dom.appsView?.classList.add('hidden');
+      // 离开应用页时卸载 iframe，避免配置页脚本与音频在后台继续运行
+      if (this.dom.appsFrame && this.dom.appsFrame.src && this.dom.appsFrame.src !== 'about:blank') {
+        this.dom.appsFrame.src = 'about:blank';
+      }
     }
     this.dom.contactsPanel.classList.toggle('hidden', !(isContacts && this._addFriendOpen));
     // 通讯录不占用主区域内容，给一块说明空态，避免大屏右侧大片留白
@@ -2546,6 +2591,15 @@ class VoiceClient {
     this.dom.navChat.addEventListener('click', () => this._switchNav('chat'));
     this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
     this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
+    this.dom.navApps?.addEventListener('click', () => this._switchNav('apps'));
+    document.querySelectorAll('.apps-nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
+    });
+    document.getElementById('appsRefresh')?.addEventListener('click', () => {
+      if (this.dom.appsFrame?.src && this.dom.appsFrame.src !== 'about:blank') {
+        this.dom.appsFrame.src = this.dom.appsFrame.src;
+      }
+    });
     // 移动端聊聊全屏页的返回按钮
     document.getElementById('momentsBack')?.addEventListener('click', () => this._switchNav('chat'));
     this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
@@ -2737,6 +2791,83 @@ class VoiceClient {
     this.send({ type: 'call-friend', userId, video: this.wantVideo });
   }
 
+  /**
+   * 第三方标准接入：按对方账号（手机号/编号/邮箱）直呼。
+   * 先通过 REST 查账号对应的 userId，再走既有 call-friend 信令。
+   */
+  async _callByAccount(account, video = false) {
+    const acc = String(account || '').trim();
+    if (!acc) return;
+    try {
+      const res = await fetch(`/api/open/v1/account/lookup?account=${encodeURIComponent(acc)}`, {
+        headers: { 'x-api-key': window.webthDutyGateway?.apiKey?.() || '' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.userId) {
+        this.showToast(data.message || `账号 ${acc} 不存在或未接入`, 4000);
+        return;
+      }
+      this.wantVideo = Boolean(video);
+      this._callFriend(Number(data.userId), video);
+    } catch (err) {
+      this.showToast('按账号呼叫失败：' + (err.message || '网络错误'), 4000);
+    }
+  }
+
+  /**
+   * 打开「应用」下的二级应用：值守中心 / 用户管理。
+   * 用 iframe 内嵌独立配置页，避免弹新标签；src 只在需要时设置。
+   */
+  _openApp(app) {
+    const name = app === 'users' ? 'users' : 'duty';
+    this.activeApp = name;
+    document.querySelectorAll('.apps-nav-item').forEach((b) => {
+      b.classList.toggle('active', b.dataset.app === name);
+    });
+    const title = name === 'users' ? '用户管理' : '值守中心';
+    if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
+    if (!this.dom.appsFrame) return;
+    const url = name === 'users' ? '/user-admin.html?embed=1' : '/duty.html?embed=1';
+    if (!this.dom.appsFrame.src.endsWith(url)) {
+      this.dom.appsFrame.src = url;
+    }
+  }
+
+  /**
+   * 值守中心呼叫：只发送呼叫标志，被叫由服务端依据标志/呼叫方账号/在岗状态路由。
+   * 网关侧不保存值守账号，也不允许指定被叫账号。
+   */
+  _dutyCall(flag) {
+    const flagName = String(flag || 'duty').slice(0, 32);
+    const pcDead = !this.pc || ['closed', 'failed'].includes(this.pc.connectionState);
+    if (['calling', 'connecting', 'incoming'].includes(this.state) && pcDead) {
+      this.sendQuiet({ type: 'reset-call' });
+      this.endCall(false);
+    }
+    if (this.state !== 'idle' || this.pc) {
+      this.showToast('请先结束当前通话');
+      return;
+    }
+    if (this.meetingActive) {
+      this.showToast('会议中无法发起呼叫，请先离开会议');
+      return;
+    }
+    if (!this.mediaOk) {
+      this.showToast('当前环境无法使用麦克风，无法发起通话。请改用 HTTPS 访问。', 5000);
+      this._checkMediaSupport();
+      return;
+    }
+    this._unlockAudio();
+    this.wantVideo = false;
+    this.callStartedAt = Date.now();
+    this.dutyFlag = flagName;
+    if (this.serverCallState && this.serverCallState !== 'idle') {
+      this.sendQuiet({ type: 'reset-call' });
+      this.serverCallState = 'idle';
+    }
+    this.send({ type: 'duty-call', flag: flagName });
+  }
+
   _startRingTimeout() {
     this._clearRingTimeout();
     this.ringTimeoutId = setTimeout(() => {
@@ -2918,6 +3049,11 @@ class VoiceClient {
       const account = user.phone || user.email || '';
       myAccount.textContent = account ? `${user.name || '用户'}（${account}）` : (user.name || '用户');
     }
+    // 应用菜单：「用户管理」仅管理员可见（以服务端判定为准）
+    fetch('/api/duty/config').then((r) => r.ok ? r.json() : null).then((cfg) => {
+      const btn = document.getElementById('appUsers');
+      if (btn) btn.classList.toggle('hidden', !(cfg && cfg.admin));
+    }).catch(() => {});
   } else {
     // 开发模式（未开启鉴权）下没有账号信息
     const myAccount = document.getElementById('myAccount');

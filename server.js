@@ -16,7 +16,9 @@ const { createSqliteDriver } = require('./lib/driver');
 const { createMailer } = require('./lib/services/mail');
 const { createAuthService } = require('./lib/services/auth');
 const { createApiHandler, parseCookies } = require('./lib/services/api');
+const { createOpenApiService } = require('./lib/services/openapi');
 const { createChatService } = require('./lib/services/chat');
+const { createDutyService } = require('./lib/services/duty');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -215,9 +217,21 @@ function createApp(options = {}) {
   });
   // API 需要判断"内存房间里是否还有人"：数据库状态被误置 ended 时，
   // 只要房间仍有成员就应允许加入（P13 会议误结束修复）。
+  // 值守中心：呼叫标志/账号组配置与网关自动登录均由聊天系统侧管理
+  const duty = createDutyService({ db, auth, config, hub, onLog: options.onLog });
+  ready.then(() => duty.seedDefaults()).catch((err) => {
+    console.error('[值守中心] 默认配置初始化失败：', err?.message || err);
+  });
+
+  // 第三方标准接入服务：与 webth 共用账号体系、值守路由与信令层
+  const openapi = createOpenApiService({ db, auth, duty, config, hub });
+
   apiHandler = createApiHandler({
     config,
     auth,
+    duty,
+    openapi,
+    hub,
     isRoomLive: (roomId) => Boolean(hub.rooms.get(roomId)?.members?.size),
   });
   // SFU 模式：mediasoup worker 是独立进程，默认不启动以免影响单元测试；
@@ -290,6 +304,18 @@ function createApp(options = {}) {
   hub.onUserOnline = (userId) => {
     chatService.notifyOnline(userId).catch((err) => console.error('[聊天] 上线补推失败', err));
   };
+  // 值守中心：按呼叫标志 + 呼叫方账号路由；服务端决定被叫，网关侧不配置值守账号
+  hub.onDutyCall = async (client, flag) => {
+    const result = await duty.resolveTargets({ flag, callerUserId: client.userId });
+    if (!result.ok) return result;
+    const caller = await auth.getUserById(client.userId);
+    const started = hub.callDuty(client, result.targets, {
+      dutyFlag: result.flag,
+      callerName: caller?.name || caller?.phone || caller?.email || null,
+    });
+    if (!started) return { ok: false, code: 'NO_ONLINE_AGENT', flag: result.flag };
+    return { ok: true, flag: result.flag, group: result.group };
+  };
   // P7：会议实际起止时间写库（首人入会 / 最后一人离会）
   hub.onRoomStart = (roomId) => {
     startMeeting(db, roomId).catch((err) => console.error('[会议] 开始写库失败', err));
@@ -330,7 +356,7 @@ function createApp(options = {}) {
     if (!config.__db) { try { await db.close(); } catch { /* 已关闭时忽略 */ } }
   }
 
-  return { server, wss, hub, close, auth, apiHandler, chatService, db, ready };
+  return { server, wss, hub, close, auth, apiHandler, chatService, duty, openapi, db, ready };
 }
 
 function printAddresses(port, config) {

@@ -1533,3 +1533,27 @@ body {
   .call-layer .call-actions { bottom: calc(20px + env(safe-area-inset-bottom)); }
   .call-layer .local-video { right: 12px; bottom: calc(112px + env(safe-area-inset-bottom)); }
 }
+
+/* ===== 应用：一级菜单承载值守中心 / 用户管理 ===== */
+.apps-nav { display: flex; flex-direction: column; gap: 4px; padding: 6px; }
+.apps-nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 12px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); cursor: pointer; font-size: 14px; text-align: left;
+}
+.apps-nav-item:hover { background: var(--surface-2); }
+.apps-nav-item.active { background: var(--accent-dim); color: var(--accent); }
+.apps-nav-ico { display: flex; flex: none; }
+.apps-nav-txt { flex: 1; }
+.apps-nav-badge {
+  font-size: 10px; padding: 2px 6px; border-radius: 999px;
+  background: var(--accent-dim); color: var(--accent);
+}
+.apps-nav-hint { padding: 4px 12px; }
+.apps-view { display: flex; flex-direction: column; height: 100%; min-height: 0; width: 100%; }
+.apps-view-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 18px; border-bottom: 1px solid var(--line); flex: none;
+}
+.apps-view-head h2 { margin: 0; font-size: 16px; flex: 1; }
+.apps-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
