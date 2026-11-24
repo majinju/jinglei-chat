@@ -1572,3 +1572,9 @@ body {
 .apps-switch-item.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 @media (max-width: 920px) { .apps-switch { display: flex; } }
 .apps-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
+/* 通话中切离应用页：iframe 挪到视口内 1px 透明层继续承载媒体
+   （display:none / 移出视口会让浏览器冻结跨源 iframe，通话中断） */
+.apps-frame.apps-frame-float {
+  position: fixed; left: 0; top: 0; width: 1px; height: 1px;
+  opacity: 0.01; border: 0; pointer-events: none; z-index: -1;
+}

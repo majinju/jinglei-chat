@@ -236,6 +236,8 @@ class VoiceClient {
     this.activeNav = 'chat';
     /** 添加好友页是否展开 */
     this._addFriendOpen = false;
+    /** 应用页 iframe 回报的通话状态（calling/connected/…），决定切页时能否卸载 iframe */
+    this._appsCallState = '';
     /** 当前正在共享屏幕的成员编号（自己或对方），null 表示无人共享 */
     this.sharerId = null;
 
@@ -1429,6 +1431,9 @@ class VoiceClient {
     this.dom.viewContacts.classList.toggle('hidden', !isContacts);
     this.dom.viewMeet.classList.toggle('hidden', !isMeet);
     this.dom.viewApps?.classList.toggle('hidden', !isApps);
+    // 应用页（客服/第三方对接/用户管理）占满主区域：离开 apps 必须收起并卸载 iframe，
+    // 否则会与聊天窗口/会议舞台叠加（切回聊天时右侧残留用户管理页）。
+    if (!isApps) this._closeAppsPanel();
     // 主区域：聊天视图显示窗口/空态；会议视图显示舞台/空态；通讯录不占用主区域
     if (isChat) {
       const dmOpen = this.chat?.getState().currentDm;
@@ -1452,7 +1457,6 @@ class VoiceClient {
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
       this.dom.momentsView?.classList.remove('hidden');
-      this.dom.appsView?.classList.add('hidden');
       this.moments?.load();
     } else if (isApps) {
       this.dom.chatWindow.classList.add('hidden');
@@ -1469,11 +1473,6 @@ class VoiceClient {
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
       this.dom.momentsView?.classList.add('hidden');
-      this.dom.appsView?.classList.add('hidden');
-      // 离开应用页时卸载 iframe，避免配置页脚本与音频在后台继续运行
-      if (this.dom.appsFrame && this.dom.appsFrame.src && this.dom.appsFrame.src !== 'about:blank') {
-        this.dom.appsFrame.src = 'about:blank';
-      }
     }
     this.dom.contactsPanel.classList.toggle('hidden', !(isContacts && this._addFriendOpen));
     // 通讯录不占用主区域内容，给一块说明空态，避免大屏右侧大片留白
@@ -1481,6 +1480,29 @@ class VoiceClient {
     this._syncMobileMain();
     // 会议菜单收起只影响会议视图：切到聊天/通讯录必须把列表列还原
     this._syncMeetFocus();
+  }
+
+  /**
+   * 收起应用页（客服 / 第三方对接 / 用户管理）。
+   *
+   * 这三块都渲染在同一个 `#appsView` 容器里（iframe 内嵌独立页面），
+   * 它铺满主区域。任何切到聊天/会议/通讯录/动态的导航都必须收起它，
+   * 否则两个视图会同时占位、右侧出现重叠。顺带卸载 iframe，
+   * 避免配置页脚本与音频在后台继续运行。
+   */
+  _closeAppsPanel() {
+    this.dom.appsView?.classList.add('hidden');
+    const frame = this.dom.appsFrame;
+    if (!frame) return;
+    // 通话中（应用页里正与客服通话）不能卸载 iframe，也不能让它被 display:none 冻结：
+    // 挪到视口内的 1px 透明浮层继续承载媒体，通话不中断，界面看不到。
+    const busy = ['calling', 'connecting', 'connected', 'incoming'].includes(this._appsCallState);
+    if (busy) {
+      frame.classList.add('apps-frame-float');
+      if (frame.parentElement !== document.body) document.body.appendChild(frame);
+      return;
+    }
+    if (frame.src && frame.src !== 'about:blank') frame.src = 'about:blank';
   }
 
   /**
@@ -2657,6 +2679,12 @@ class VoiceClient {
     this._switchNav('chat'); // 初始化默认视图（聊天）
     // 视口宽度变化（旋转屏幕 / 拖动窗口）时重新判定移动端单栏覆盖
     window.addEventListener('resize', () => this._syncMobileMain());
+    // 应用页（客服中心）iframe 回报通话状态：切页时据此决定能否卸载 iframe
+    window.addEventListener('message', (e) => {
+      if (!e?.data || e.data.type !== 'cs-call-state') return;
+      if (this.dom.appsFrame?.contentWindow && e.source !== this.dom.appsFrame.contentWindow) return;
+      this._appsCallState = e.data.state;
+    });
 
     this.dom.acceptBtn.addEventListener('click', () => {
       if (this.state !== 'incoming') return;
@@ -2840,26 +2868,25 @@ class VoiceClient {
   }
 
   /**
-   * 第三方标准接入：按对方账号（手机号/编号/邮箱）直呼。
-   * 先通过 REST 查账号对应的 userId，再走既有 call-friend 信令。
+   * 第三方标准接入：按对方账号直呼。
+   *
+   * 被叫 userId 由服务端签发票据时解析并随兑换结果返回，
+   * 浏览器既不查账号目录、也不持有 API 密钥（页面 URL 里更不会出现密钥）。
    */
   async _callByAccount(account, video = false) {
     const acc = String(account || '').trim();
     if (!acc) return;
-    try {
-      const res = await fetch(`/api/open/v1/account/lookup?account=${encodeURIComponent(acc)}`, {
-        headers: { 'x-api-key': window.webthDutyGateway?.apiKey?.() || '' },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.userId) {
-        this.showToast(data.message || `账号 ${acc} 不存在或未接入`, 4000);
-        return;
-      }
-      this.wantVideo = Boolean(video);
-      this._callFriend(Number(data.userId), video);
-    } catch (err) {
-      this.showToast('按账号呼叫失败：' + (err.message || '网络错误'), 4000);
+    let userId = Number(window.webthDutyGateway?.targetUserId?.()) || 0;
+    if (!userId && window.__widgetAuthPromise) {
+      try { await window.__widgetAuthPromise; } catch { /* 兑换失败已提示 */ }
+      userId = Number(window.webthDutyGateway?.targetUserId?.()) || 0;
     }
+    if (!userId) {
+      this.showToast(`账号 ${acc} 未就绪，请稍后重试`, 4000);
+      return;
+    }
+    this.wantVideo = Boolean(video);
+    this._callFriend(userId, video);
   }
 
   /**
@@ -2879,9 +2906,15 @@ class VoiceClient {
     const title = name === 'users' ? '用户管理' : (name === 'openapi' ? '第三方对接' : '客服中心');
     if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
     if (!this.dom.appsFrame) return;
+    // 通话中被移出到浮层的 iframe，进入应用页时放回容器并恢复样式
+    const frame = this.dom.appsFrame;
+    if (frame.parentElement !== this.dom.appsView && this.dom.appsView) {
+      frame.classList.remove('apps-frame-float');
+      this.dom.appsView.appendChild(frame);
+    }
     const url = name === 'users' ? '/user-admin.html?embed=1' : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1');
-    if (!this.dom.appsFrame.src.endsWith(url)) {
-      this.dom.appsFrame.src = url;
+    if (!frame.src.endsWith(url)) {
+      frame.src = url;
     }
   }
 
@@ -3016,7 +3049,10 @@ class VoiceClient {
    * 消息类型 cs-call-state：{state:'calling'|'connected'|'idle'|'failed', durationSec, reason}
    */
   _reportWidgetState(state, extra = {}) {
-    if (!this.widgetMode || window.parent === window) return;
+    // 处在 iframe 内（网关内嵌组件 / 应用页内嵌客服页）时都要把通话状态告诉父窗口：
+    // 网关据此渲染呼叫按钮；主界面据此判断切页时能否安全卸载应用 iframe。
+    if (window.parent === window) return;
+    this._lastCallState = state;
     const map = { calling: 'calling', connecting: 'calling', connected: 'connected', idle: 'idle', incoming: 'calling' };
     const mapped = map[state] || state;
     // 启动阶段的状态（offline/idle）不能回报：父窗口刚点了「呼叫」，会被误判成通话结束
