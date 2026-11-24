@@ -201,15 +201,20 @@ curl -s -X POST https://&lt;host&gt;/api/open/v1/call-service \
   -d '{"from":"100000100008","serviceKey":"fire-alarm"}'</code></pre>
       <div class="note">网关侧「呼叫客服」按钮不再弹窗：点击后请求网关后端 <code>/api/duty/ticket</code> → 本规范票据接口 → 在按钮上展示「呼叫中 / 通话中 MM:SS」，媒体由隐藏 iframe 承载。</div>
 
-      <h3>嵌入通话组件（iframe）的三个硬要求</h3>
+      <h3>嵌入通话组件（iframe）的四个硬要求</h3>
       <pre><code>&lt;!-- 1) iframe 必须显式授权麦克风，否则跨源嵌入时 getUserMedia 被拒 --&gt;
 &lt;iframe src="https://&lt;host&gt;/?ticket=&lt;TICKET&gt;&amp;autocall=&lt;SERVICE_KEY&gt;&amp;widget=1"
         allow="microphone; autoplay"&gt;&lt;/iframe&gt;
 
-# 2) 本平台必须把你的 origin 加入白名单（否则被 frame-ancestors 拒绝，页面显示「拒绝连接」）
-FRAME_ANCESTORS=http://10.9.0.8:8081 http://10.9.0.18:8081
+# 2) 父页面必须是 HTTPS（或 localhost）：顶级页面为 HTTP 时，浏览器禁止跨域 iframe 使用麦克风，
+#    表现为「当前环境无法使用麦克风」，呼叫根本发不出去。自签证书亦可（终端信任即可）。
+#    例如网关在本机 8443 提供 HTTPS：https://10.9.0.8:8443/alarm.html
 
-# 3) 父页面监听通话状态，自行渲染按钮（本平台不弹出任何窗口）
+# 3) 本平台必须把你的 origin 加入白名单（否则被 frame-ancestors 拒绝，页面显示「拒绝连接」）
+FRAME_ANCESTORS=https://10.9.0.8:8443
+
+# 4) iframe 必须留在视口内（可用 1px + 透明）：Chrome 会冻结移出视口的跨域 iframe，
+#    通话会莫名中断。父页面监听通话状态，自行渲染按钮（本平台不弹出任何窗口）
 window.addEventListener('message', (e) =&gt; {
   // e.data = { type:'cs-call-state', state:'idle'|'calling'|'connected'|'failed', durationSec }
 });</code></pre>
