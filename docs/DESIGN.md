@@ -302,3 +302,15 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 - 稳定性：用 `wsGeneration` 隔离旧 WS 的关闭回调，避免重复 `startMessenger` 造成「建连-关闭-重连」风暴打断振铃。
 
 **验收**：`test/p26-background-call.js` 真机 **9/9**（后台呼叫不报离线→原生来电通知→回前台 incoming→双方 `pc=connected`→挂断回 idle）；`test/signaling.test.js` 新增 4 个 P26 用例（不顶替编号、后台上报、代振铃转交、转交后可接听）；`npm test` 113 项 89 pass / 0 fail / 24 skip。回归：P25 11/11、P23 7/7。
+
+### P27：用户反馈四项收尾（来电全屏提醒 / 安全区 / 空录音记录 / 常驻通知）
+1. **后台来电"通知刚出来就显示离线"**：生产日志显示原生后台信使 WS 会因重复 `startMessenger` 或网络抖动断开；旧逻辑在振铃终端断开时立刻给主叫发 `hangup(peer-left)`。修复：
+   - `MessengerService.start()` 在配置未变时复用现有 WS，杜绝重复建连打断来电；
+   - 信令层为后台信使代振铃增加 90s 宽限期：WS 断开不再立即挂主叫，新 WS 带相同 `clientKey` 重连时接管原 `callId` 并重新弹来电通知；到期才发 `hangup(no-answer)`；
+   - 主叫端 `viaNotify` 呼叫振铃超时由 30s 延长到 95s，并将 `peerChanged` 更新与首次 `calling` 区分，避免二次计时重置；
+   - 来电通知改用 `setFullScreenIntent` + `FLAG_ACTIVITY_NEW_TASK`，像微信一样直接把 App 拉到前台显示接听弹窗，不再要求用户先展开通知栏点击。
+2. **聊聊/设置页顶部仍与状态栏重合**：`env(safe-area-inset-top)` 在 vivo 的 WebView 中可能恒为 0。新增原生 `getSafeInsets()`，用 Android `status_bar_height`/`navigation_bar_height` 资源换算为 CSS px，在 `native-bridge.js` 启动即写入 `--safe-top/--safe-bottom`；所有全屏面板的 padding/top 统一改为 `var(--safe-*, env(...))`，`moments-view` 的 `top:0` 也改用该变量。
+3. **录音录像记录基本都是空文件**：核查生产库发现 `call_records` 里大量 `kind=video` 且 `file_path=NULL` 的记录，来自 `call-end` 写入的**通话历史**；它们与真实录音共用一张表，导致记录页展示大量无文件的空条目。修复：`_callRecordWhere` 统一过滤 `file_path IS NOT NULL AND <> ''`，计数与列表一致；界面文案明确"仅显示已成功保存的文件，通话历史见私聊会话"。通话历史本身仍保留在私聊消息中。
+4. **常驻通知与微信的差异**：微信有厂商系统推送/白名单通道，普通应用在国内 ROM 上无法用轻量方式保证后台实时可达，前台服务通知是 Android 的硬性要求。优化：守护通道改为 `IMPORTANCE_MIN`（换 channel id 以便老设备升级）、通知 `PRIORITY_MIN` 且不显示时间；同时在"设置 - 原生能力"新增**后台守护开关**，用户可主动关闭常驻通知（关闭后消息/来电可能延迟或漏掉，界面有明确说明）。
+
+**验证**：`npm test` 116 项 → 92 pass / 0 fail / 24 skip；新增 P27 信令 2 例（信使断开不清来电、重连接管、宽限期到期未接听）与 DB 1 例（过滤无文件通话记录）；`test/p24-web2web-misc.js` 修正断言：同账号多个终端同时振铃时，拒绝其中一端后主叫继续振铃属正确行为。生产 HEAD `def3c0e`，HTTPS 200，静态资源已包含 P27 改动。

@@ -488,6 +488,7 @@ class VoiceClient {
         this.peerId = msg.to;
         this.peerUserId = msg.toUserId || null;
         this.callId = msg.callId || null;
+        this.ringCount = msg.ringCount || 1;
         this.serverCallState = 'calling';
         this.setStatus('calling', msg.to);
         // P26：后台信使代振铃转交 WebView 时会补发一条 calling 更新目标编号，

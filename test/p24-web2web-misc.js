@@ -25,6 +25,7 @@ const state = (p) => p.evaluate(() => ({
   state: window.__voiceClient?.state,
   toast: document.getElementById('toast')?.textContent || '',
   badge: document.getElementById('navChatBadge')?.textContent || '',
+  ringCount: window.__voiceClient?.ringCount || 1,
 }));
 
 (async () => {
@@ -84,11 +85,16 @@ const state = (p) => p.evaluate(() => ({
     const canReject = await B.locator('#rejectBtn').isVisible().catch(() => false);
     rec('B 收到来电可拒接', canReject);
     if (canReject) {
+      const aRinging = await state(A);
       await B.locator('#rejectBtn').click();
       await sleep(1200);
       const aAfter = await state(A);
       const bAfter = await state(B);
-      rec('拒接后 A 回到 idle', aAfter.state === 'idle', `state=${aAfter.state} toast=${aAfter.toast}`);
+      // 同一账号还有其他终端（如真机 App）在振铃时，拒接其中一端后主叫继续振铃是正确行为。
+      const shouldStayCalling = (aRinging.ringCount || 1) > 1;
+      const aOk = shouldStayCalling ? aAfter.state === 'calling' : aAfter.state === 'idle';
+      rec('拒接后 A 状态符合振铃终端数', aOk,
+        `ringCount=${aRinging.ringCount} state=${aAfter.state} toast=${aAfter.toast}`);
       rec('拒接后 B 回到 idle', bAfter.state === 'idle', `state=${bAfter.state}`);
     }
 
