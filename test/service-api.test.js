@@ -49,10 +49,10 @@ async function setup(t) {
 test('换票：没人在岗时当场失败，且不落地票据', async (t) => {
   const { openapi, duty, db } = await setup(t);
   await openapi.upsertAccount({ account: 'GW-1', gateway: true });
-  await duty.setMyDuty(1, { unit: 'duty', onDuty: true }); // 在岗但不在线
+  await duty.setMyDuty(1, { unit: 'default', onDuty: true }); // 在岗但不在线
   const before = await db.prepare('SELECT COUNT(*) AS c FROM duty_tickets').get();
   await assert.rejects(
-    () => openapi.issueTicket({ account: 'GW-1', flag: 'duty' }),
+    () => openapi.issueTicket({ account: 'GW-1', flag: 'default' }),
     (e) => e.code === 'NO_ONLINE_AGENT' && /不在线|没有人在岗/.test(e.message),
   );
   const after = await db.prepare('SELECT COUNT(*) AS c FROM duty_tickets').get();
@@ -63,10 +63,10 @@ test('换票：有人在岗在线才发 webUrl', async (t) => {
   const { openapi, clients } = await setup(t);
   await openapi.upsertAccount({ account: 'GW-2', gateway: true });
   clients.set(1, [onlineClient()]);
-  const res = await openapi.issueTicket({ account: 'GW-2', flag: 'duty' });
+  const res = await openapi.issueTicket({ account: 'GW-2', flag: 'default' });
   assert.match(res.ticket, /^[a-f0-9]{48}$/);
   assert.ok(res.webUrl.includes('ticket='));
-  assert.ok(res.webUrl.includes('autocall=duty'));
+  assert.ok(res.webUrl.includes('autocall=default'));
   assert.ok(!/apiKey/i.test(res.webUrl), 'webUrl 不得携带密钥');
 });
 
@@ -74,13 +74,13 @@ test('换票：接入密钥不能用来登录管理员或真人账号', async (t
   const { openapi, clients } = await setup(t);
   clients.set(1, [onlineClient()]);
   await assert.rejects(
-    () => openapi.issueTicket({ account: '13800000000', flag: 'duty' }),
+    () => openapi.issueTicket({ account: '13800000000', flag: 'default' }),
     (e) => e.code === 'FORBIDDEN_ACCOUNT',
   );
   // 真人账号（非设备）同样不行，除非运维显式放开 OPEN_TICKET_ANY_ACCOUNT
   await openapi.upsertAccount({ account: 'HUMAN-1', name: '真人' });
   await assert.rejects(
-    () => openapi.issueTicket({ account: 'HUMAN-1', flag: 'duty' }),
+    () => openapi.issueTicket({ account: 'HUMAN-1', flag: 'default' }),
     (e) => e.code === 'FORBIDDEN_ACCOUNT',
   );
 });
@@ -88,14 +88,14 @@ test('换票：接入密钥不能用来登录管理员或真人账号', async (t
 test('按标志呼叫：路由到坐席并交给信令层', async (t) => {
   const { openapi, duty, hub, clients } = await setup(t);
   await openapi.upsertAccount({ account: 'GW-3', gateway: true });
-  await duty.addAgent({ unit: 'duty', seat: 'default', userId: 1 });
+  await duty.addAgent({ unit: 'default', seat: 'default', userId: 1 });
   clients.set(1, [onlineClient()]);
   let captured = null;
   hub.apiCall = (from, targets, opts) => {
     captured = { from, count: targets.length, opts };
     return { ok: true, callId: 'call-xyz' };
   };
-  const res = await openapi.call({ from: 'GW-3', flag: 'duty' });
+  const res = await openapi.call({ from: 'GW-3', flag: 'default' });
   assert.equal(res.ok, true);
   assert.equal(res.callId, 'call-xyz');
   assert.equal(captured.count, 1);
@@ -108,7 +108,7 @@ test('按标志呼叫：无人可接时明确报错，不返回假成功', async
   await openapi.upsertAccount({ account: 'GW-4', gateway: true });
   clients.set(1, []);
   await assert.rejects(
-    () => openapi.call({ from: 'GW-4', flag: 'duty' }),
+    () => openapi.call({ from: 'GW-4', flag: 'default' }),
     (e) => e.code === 'NO_ONLINE_AGENT',
   );
 });
@@ -152,6 +152,12 @@ test('协议收口：界面与代码里不再有「模式」概念', () => {
   const dutySrc = fs.readFileSync(path.join(root, 'lib/services/duty.js'), 'utf8');
   assert(!dutySrc.includes("ESCAPE '\\'"), "LIKE 转义符必须用 '!' 而不是反斜杠（MySQL 会语法错误）");
   assert(dutySrc.includes("ESCAPE '!'"), 'LIKE 转义符统一用 !');
+
+  // 三层只是本平台实现，不是协议门槛；反叫范围是坐席不是单位
+  assert.ok(openapiHtml.includes('不是协议的要求'), '规范页必须说明三层不是协议强制');
+  assert.ok(!openapiHtml.includes('所属单位的网关'), '规范页不能再说「所属单位的网关」（应是坐席绑定）');
+  assert.ok(openapiHtml.includes('绑在我的某个坐席上'), '反叫范围要写成坐席级');
+  assert.ok(openapiHtml.includes('仅管理员可见'), '规范页要标明可见范围');
 });
 
 test('反向呼叫：呼叫方自身不在线时给出「打开工作台」的明确指引，不混成「网关忙」', () => {

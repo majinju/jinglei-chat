@@ -202,10 +202,31 @@ function createApp(options = {}) {
   // 最终 HTTP handler：/api/* 交给 API，其余走静态
   // apiHandler 在 hub 创建后赋值（见下方），requestHandler 只在请求到来时才引用它。
   let apiHandler;
+  // 对接规范页（/openapi.html）只给管理员：这是对第三方的承诺，普通客服看到只会更困惑。
+  // 页面是静态文件，鉴权必须在服务端做——只靠前端隐藏入口挡不住直接敲地址。
+  const ADMIN_PAGES = new Set(['/openapi.html']);
+  const guardAdminPage = async (pathname, req, res) => {
+    if (!ADMIN_PAGES.has(pathname)) return false;
+    if (!config.auth.enabled) return false; // 开发模式（未开鉴权）直接放行
+    const token = parseCookies(req.headers.cookie).session;
+    const userId = token ? await auth.resolveSession(token) : 0;
+    if (!userId) {
+      res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }).end();
+      return true;
+    }
+    if (!(await duty.isAdmin(userId))) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+        .end('403 仅管理员可以查看对接规范');
+      return true;
+    }
+    return false;
+  };
   const requestHandler = (req, res) => {
     let pathname;
     try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { pathname = ''; }
-    ready.then(() => apiHandler(req, res, pathname)).then((handled) => {
+    ready.then(() => guardAdminPage(pathname, req, res))
+      .then((blocked) => (blocked ? true : apiHandler(req, res, pathname)))
+      .then((handled) => {
       if (!handled) staticHandler(req, res);
     }).catch((err) => {
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('API error: ' + err.message);

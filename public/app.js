@@ -3242,13 +3242,18 @@ class VoiceClient {
       const account = user.phone || user.email || '';
       myAccount.textContent = account ? `${user.name || '用户'}（${account}）` : (user.name || '用户');
     }
-    // 应用菜单：「用户管理」仅管理员可见（以服务端判定为准）
+    // 应用菜单：「用户管理」「第三方对接」仅管理员可见（以服务端判定为准）
     fetch('/api/duty/config').then((r) => r.ok ? r.json() : null).then((cfg) => {
       const admin = Boolean(cfg && cfg.admin);
       const btn = document.getElementById('appUsers');
       if (btn) btn.classList.toggle('hidden', !admin);
       const sw = document.getElementById('appsSwitchUsers');
       if (sw) sw.classList.toggle('hidden', !admin);
+      // 对接规范是对第三方的承诺，只给管理员看；普通客服不需要也不该看到
+      const apiBtn = document.getElementById('appOpenapi');
+      if (apiBtn) apiBtn.classList.toggle('hidden', !admin);
+      const apiSw = document.querySelector('#appsSwitch [data-app="openapi"]');
+      if (apiSw) apiSw.classList.toggle('hidden', !admin);
     }).catch(() => {});
   } else {
     // 开发模式（未开启鉴权）下没有账号信息

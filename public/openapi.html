@@ -69,7 +69,7 @@
       <a class="doc-btn ghost" href="/">返回聊天</a>
       <button id="docLogout" class="doc-btn ghost" type="button">退出登录</button>
     </div>
-    <p class="doc-sub">一份协议、一个服务端地址 · 版本 v1 · 本平台只是这份规范的一个实现</p>
+    <p class="doc-sub">一份协议、一个服务端地址 · 版本 v1 · 本平台只是这份规范的一个实现 · 仅管理员可见</p>
     <script>if (new URLSearchParams(location.search).get('embed') === '1') {
       document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.doc-top a[href="/"], #docLogout').forEach((el) => el.remove());
@@ -78,7 +78,7 @@
 
     <nav class="toc">
       <a href="#p1">1 这是什么</a>
-      <a href="#p2">2 三层模型</a>
+      <a href="#p2">2 三层模型（本平台实现）</a>
       <a href="#p3">3 网关呼叫客服</a>
       <a href="#p4">4 客服呼叫网关</a>
       <a href="#p5">5 认证原则</a>
@@ -105,7 +105,7 @@
 
     <section class="doc-card" id="p2">
       <h2>2 三层模型：服务单位 → 坐席 → 客服人员</h2>
-      <p>协议里只有一个入参 <code>flag</code>，它在服务端展开成三层。<b>被服务账号与坐席的绑定关系</b>就是双向路由的核心。</p>
+      <p>协议里只有一个入参 <code>flag</code>，本平台把它展开成三层。<b>被服务账号与坐席的绑定关系</b>就是双向路由的核心。下面这套拆法是本平台的实现，读协议的人可以不这么拆，见本章末尾的说明。</p>
       <div class="layers">
         <div class="layer">
           <span class="badge">第一层</span>
@@ -125,10 +125,10 @@
         <tbody>
           <tr><td>服务单位</td><td>服务标志 <code>flag</code></td><td>决定「这是哪个值守中心」</td><td>网关配置里唯一的业务标识</td></tr>
           <tr><td>坐席</td><td>坐席 <code>seat</code></td><td>决定「谁来接」的岗位</td><td>一台网关绑定一个坐席；未绑定走默认坐席</td></tr>
-          <tr><td>客服人员</td><td>客服人员 <code>agent</code></td><td>真正按接听键的人</td><td>只能呼叫自己坐席所属单位的网关</td></tr>
+          <tr><td>客服人员</td><td>客服人员 <code>agent</code></td><td>真正按接听键的人</td><td>只能呼叫自己坐席绑定的网关</td></tr>
         </tbody>
       </table>
-      <div class="note">三层之上没有第四层，也不需要：<b>单位 → 坐席 → 人</b>。第三方平台可以有自己的组织架构，但只要对外仍是这三层的语义，同一份协议就能互通。</div>
+      <div class="note"><b>这三层是本平台的实现，不是协议的要求。</b>协议只看两件事：拿到 <code>flag</code> 能否判定「有人能接」，以及返回的 <code>webUrl</code> 能否打通。第三方平台可以只有「值班组 + 值班员」两层，也可以按技能、按地域、按班次路由——只要没人时回 409、有人时返回通话页，协议就成立了。三层不是门槛，只是本平台把「谁接」这件事拆得比较细。</div>
     </section>
 
     <section class="doc-card" id="p3">
@@ -156,7 +156,7 @@
 {
   "error": "NO_ONLINE_AGENT",
   "message": "坐席「default」当前没有人在岗，无人接听",
-  "unit": { "flag": "duty", "name": "客服中心" },
+  "unit": { "flag": "default", "name": "默认值守中心" },
   "seat": "default",
   "onDutyCount": 0,
   "onlineCount": 0
@@ -184,15 +184,16 @@
       <table>
         <thead><tr><th>接口</th><th>方法</th><th>说明</th></tr></thead>
         <tbody>
-          <tr><td><code>/api/duty/callable</code></td><td>GET</td><td>返回「我有权呼叫的网关」：只含我值班坐席所属单位下的设备，支持 <code>q</code>/<code>page</code>/<code>size</code></td></tr>
+          <tr><td><code>/api/duty/callable</code></td><td>GET</td><td>返回「我有权呼叫的网关」：只含<b>我所在坐席绑定</b>的设备（同单位其他坐席的不算），支持 <code>q</code>/<code>page</code>/<code>size</code></td></tr>
           <tr><td><code>/api/duty/call-gateway</code></td><td>POST</td><td>body <code>{ account }</code>，服务端再次校验范围后向该网关振铃</td></tr>
         </tbody>
       </table>
       <h3>范围怎么算的</h3>
+      <p>范围是<b>坐席</b>，不是服务单位。同一个单位下常有多个坐席（白天 / 夜间 / 消防 / 安防），各自管辖不同设备；按单位放行等于让 A 坐席能呼 B 坐席管辖的网关。</p>
       <ol>
         <li>取当前会话用户所在的坐席（可能多个）；</li>
-        <li>取这些坐席所属的服务单位；</li>
-        <li>目标网关必须登记在这些单位的设备表里 —— 否则 <code>403 OUT_OF_SCOPE</code>。</li>
+        <li>每个坐席下有一份绑定的设备清单（设备 → 坐席）；</li>
+        <li>目标网关必须绑在我的某个坐席上 —— 否则 <code>403 OUT_OF_SCOPE</code>。</li>
       </ol>
       <div class="warn">范围只由服务端按会话计算。<b>接口不接受「用哪个账号呼叫」这类参数</b>：每个账号自己认证，认证后也只能是自己。传了别人的账号也只会被忽略或直接拒绝。</div>
     </section>
@@ -203,7 +204,7 @@
         <thead><tr><th>方向</th><th>凭据</th><th>能做什么</th><th>不能做什么</th></tr></thead>
         <tbody>
           <tr><td>网关 → 服务端</td><td><code>x-api-key</code>（接入密钥）</td><td>只能为<b>自己这个设备账号</b>换取通话页</td><td>不能指定任意账号换票；管理员与系统账号一律拒绝</td></tr>
-          <tr><td>客服 → 服务端</td><td>登录会话（Cookie / 会话令牌）</td><td>只能呼叫自己坐席所属单位的网关</td><td>不能跨单位、不能冒用他人工号</td></tr>
+          <tr><td>客服 → 服务端</td><td>登录会话（Cookie / 会话令牌）</td><td>只能呼叫自己所在坐席绑定的网关</td><td>不能跨坐席、不能冒用他人工号</td></tr>
           <tr><td>浏览器 ↔ 通话页</td><td>一次性票据（90 秒、用后即焚）</td><td>兑换一次会话</td><td>不在 URL 里携带任何密钥</td></tr>
         </tbody>
       </table>
@@ -243,17 +244,19 @@
         </tbody>
       </table>
       <h3>7.1 网关侧配置（只有这几行）</h3>
+      <p class="muted">四项都是配置项，代码里没有任何「模式」分支：地址和标志改掉，网关就跟着换了服务方。</p>
       <pre><code># /opt/mygateway/.env
 DUTY_SERVER=https://trimdata.cn:2006   # 服务端地址：指向谁，就由谁服务
+DUTY_FLAG=default                      # 服务标志：默认 default，接第三方时填对方给的名字
 DUTY_GATEWAY_TOKEN=&lt;接入密钥&gt;          # 仍走 x-api-key，换服务端也要认证
-DUTY_GATEWAY_NO=100000100008           # 网关编号，缺省取本机 SN
-CS_SERVICE_KEY=duty                    # 服务标志（= 服务单位）</code></pre>
+DUTY_GATEWAY_NO=100000100008           # 网关编号，缺省取本机 SN</code></pre>
       <h3>7.2 自检</h3>
       <pre><code>curl -s -X POST https://&lt;服务端&gt;/api/open/v1/ticket \
   -H 'Content-Type: application/json' \
   -H 'x-api-key: &lt;接入密钥&gt;' \
-  -d '{"account":"100000100008","flag":"duty"}'</code></pre>
-      <h3>7.3 通话页（webUrl）的硬要求</h3>
+  -d '{"account":"100000100008","flag":"default"}'</code></pre>
+      <h3>7.3 通话页（webUrl）的最小契约</h3>
+      <p>这里只约束<b>页面与网关大屏之间怎么通信</b>，不约束界面长什么样。按钮文案、来电提示、通话计时、挂断后怎么复位，是各网关管理系统自己的事，本文档不涉及。</p>
       <ul>
         <li>必须是 <b>HTTPS</b>：父页面（网关大屏）也是 HTTPS，否则浏览器不给跨域 iframe 麦克风权限；</li>
         <li>响应头允许被网关 origin 嵌入：<code>Content-Security-Policy: frame-ancestors &lt;网关 origin&gt;</code>，不能下发 <code>X-Frame-Options: DENY</code>；</li>
@@ -261,6 +264,7 @@ CS_SERVICE_KEY=duty                    # 服务标志（= 服务单位）</code>
         <li>收到 <code>postMessage({ type:'cs-hangup' })</code> 时挂断。</li>
       </ul>
       <p class="muted">可只返回 <code>ticket</code> 让网关追加到地址上，也可把票据直接拼进 <code>webUrl</code> 自带；相对地址按服务端地址补全。</p>
+      <div class="note">网关大屏需要跑在<b>安全上下文</b>里（HTTPS，且证书被大屏浏览器信任），否则浏览器不会把麦克风交给跨域 iframe。这一条属于网关部署要求，写在本平台的部署文档里，不属于对第三方的协议约束。</div>
     </section>
 
     <section class="doc-card" id="p8">

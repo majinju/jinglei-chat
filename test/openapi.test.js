@@ -52,7 +52,7 @@ test('Open API：设备账号票据可兑换为标准账号会话', async (t) =>
   await openapi.upsertAccount({ account: 'AGENT-001', name: '坐席', gateway: true });
   // 签票前会做路由预检：种子管理员在 duty/default 值班，这里让他在线
   clients.set(1, online());
-  const issued = await openapi.issueTicket({ account: 'AGENT-001', flag: 'duty' });
+  const issued = await openapi.issueTicket({ account: 'AGENT-001', flag: 'default' });
   assert.match(issued.ticket, /^[a-f0-9]{48}$/);
   assert.ok(issued.webUrl.includes('ticket='));
   assert.ok(!issued.webUrl.includes('apiKey'), '票据 URL 不得携带密钥');
@@ -77,7 +77,7 @@ test('Open API：按账号直呼票据带 autocallUser 参数与被叫 userId', 
 test('Open API：按标志呼叫经 duty 路由并调用信令层', async (t) => {
   const { openapi, duty, hub } = await setup(t);
   await openapi.upsertAccount({ account: 'GW-CALLER', gateway: true });
-  await duty.addAgent({ unit: 'duty', seat: 'default', userId: 1 });
+  await duty.addAgent({ unit: 'default', seat: 'default', userId: 1 });
   let captured = null;
   hub.apiCall = (from, targets, opts) => {
     captured = { from, targets: targets.length, opts };
@@ -86,7 +86,7 @@ test('Open API：按标志呼叫经 duty 路由并调用信令层', async (t) =>
   // 让可能被叫的账号存在（此处以管理员为在岗成员，findAllClientsByUserId 可能为空，
   // 但 resolveTargets 会返回空 targets；因此直接验证按账号分支）
   hub.findAllClientsByUserId = () => [{ socket: {}, state: 'idle', awake: true, roomId: null }];
-  const res = await openapi.call({ from: 'GW-CALLER', flag: 'duty' });
+  const res = await openapi.call({ from: 'GW-CALLER', flag: 'default' });
   assert.equal(res.ok, true);
   assert.equal(res.callId, 'call-xyz');
   assert.equal(captured.opts.meta.viaOpenApi, true);
@@ -96,11 +96,11 @@ test('Open API：设置账号值守状态', async (t) => {
   const { openapi, duty } = await setup(t);
   await openapi.upsertAccount({ account: 'AGENT-DUTY' });
   const u = await openapi.lookupAccount('AGENT-DUTY');
-  await duty.addAgent({ unit: 'duty', seat: 'default', userId: u.userId });
-  const r = await duty.setMyDuty(u.userId, { unit: 'duty', onDuty: false });
+  await duty.addAgent({ unit: 'default', seat: 'default', userId: u.userId });
+  const r = await duty.setMyDuty(u.userId, { unit: 'default', onDuty: false });
   assert.equal(r.ok, true);
   const cfg = await duty.listConfig(u.userId);
-  const mine = cfg.myUnits.find((d) => d.flag === 'duty');
+  const mine = cfg.myUnits.find((d) => d.flag === 'default');
   assert.equal(mine.onDuty, false);
   assert.equal(mine.seats.length, 1);
 });

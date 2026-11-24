@@ -127,8 +127,8 @@
             <div id="mySeats"></div>
           </div>
           <div class="duty-card">
-            <h2>可呼叫的网关</h2>
-            <p class="lead">范围只限我值班的坐席所服务的单位，不能跨单位呼叫，也不能借用他人工号。</p>
+            <h2>本坐席可呼叫的网关</h2>
+            <p class="lead">范围只限我在岗坐席所绑定的网关。同单位其他坐席的设备也不在范围内，更不能借用他人工号。</p>
             <div class="duty-bar">
               <label class="grow">搜索<input id="callQ" placeholder="网关编号 / 名称"></label>
               <button id="callSearch" class="duty-btn ghost" type="button">查询</button>
@@ -165,7 +165,7 @@
           <div class="duty-card">
             <h2>选择服务单位</h2>
             <div class="duty-bar">
-              <label class="grow">服务标志<input id="seatUnit" list="unitOptions" placeholder="输入或选择，如 duty"></label>
+              <label class="grow">服务标志<input id="seatUnit" list="unitOptions" placeholder="输入或选择，如 default"></label>
               <datalist id="unitOptions"></datalist>
               <button id="seatUnitLoad" class="duty-btn" type="button">加载</button>
             </div>
@@ -197,7 +197,7 @@
             <h2>服务单位下的网关</h2>
             <p class="lead">绑定关系同时决定两件事：这台网关算哪个单位的，以及它呼进来落到哪个坐席（再用该坐席的默认值）。</p>
             <div class="duty-bar">
-              <label>服务标志<input id="devUnit" list="unitOptions" placeholder="如 duty"></label>
+              <label>服务标志<input id="devUnit" list="unitOptions" placeholder="如 default"></label>
               <label class="grow">搜索<input id="devQ" placeholder="网关编号 / 名称"></label>
               <button id="devSearch" class="duty-btn ghost" type="button">查询</button>
             </div>
