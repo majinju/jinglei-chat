@@ -58,7 +58,7 @@ const state = (p) => p.evaluate(() => ({
     adb('shell', 'am', 'start', '-n', 'com.jinglei.chat.web/.MainActivity');
     await sleep(1800);
     andBrowser = await chromium.connectOverCDP(`http://127.0.0.1:${process.env.CDP_PORT || 9222}`, { timeout: 12000 });
-    const AND = andBrowser.contexts()[0].pages().find((p) => p.url().includes('trimdata')) || andBrowser.contexts()[0].pages()[0];
+    let AND = andBrowser.contexts()[0].pages().find((p) => p.url().includes('trimdata')) || andBrowser.contexts()[0].pages()[0];
     const info = await AND.evaluate(() => ({
       ws: window.__voiceClient?.ws?.readyState,
       key: sessionStorage.getItem('voice-call-client-key'),
@@ -90,16 +90,29 @@ const state = (p) => p.evaluate(() => ({
       notif.split('\n').filter((l) => /jinglei-call-|视频通话/.test(l)).slice(0, 2).join(' | '));
 
     // ---------- 回前台，WebView 接回来电 ----------
+    // 回前台会触发 WebView Activity 重建，旧的 CDP 页面对象失效——必须重新连接并找新页面。
     adb('shell', 'am', 'start', '-n', 'com.jinglei.chat.web/.MainActivity');
+    let AND2 = AND;
     let incoming = false;
-    for (let i = 0; i < 20 && !incoming; i++) {
+    for (let i = 0; i < 40 && !incoming; i++) {
       await sleep(500);
-      incoming = await AND.evaluate(() => window.__voiceClient?.state === 'incoming').catch(() => false);
+      try {
+        // 每 3 次尝试重连一次 CDP，拿到重建后的新页面对象
+        if (i % 3 === 0) {
+          try { await andBrowser.close(); } catch { /* ignore */ }
+          andBrowser = await chromium.connectOverCDP(`http://127.0.0.1:${process.env.CDP_PORT || 9222}`, { timeout: 8000 });
+          const ctx = andBrowser.contexts()[0];
+          AND2 = ctx.pages().find((p) => p.url().includes('trimdata')) || ctx.pages()[0];
+        }
+        incoming = await AND2.evaluate(() => window.__voiceClient?.state === 'incoming');
+      } catch { incoming = false; }
     }
-    rec('回前台后 WebView 收到转交来电', incoming, JSON.stringify(await state(AND).catch(() => ({}))));
+    rec('回前台后 WebView 收到转交来电', incoming, JSON.stringify(await state(AND2).catch(() => ({}))));
     if (incoming) {
-      await AND.evaluate(() => document.getElementById('acceptBtn')?.click());
+      await AND2.evaluate(() => document.getElementById('acceptBtn')?.click()).catch(() => {});
       console.log('  (CDP 派发接听)');
+      // 接听后 AND2 是后续检测用的活跃页面
+      AND = AND2;
     }
 
     let wOk = false, aOk = false;
