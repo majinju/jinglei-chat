@@ -10,6 +10,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // P36：debug 包开启 WebView 调试，便于真机 CDP 验收。
+        // release 包（BuildConfig.DEBUG=false）保持关闭，且 CDP 需 adb forward 才能访问，
+        // 普通用户无法通过局域网触达，不影响生产安全。
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
         // Capacitor 在 super.onCreate() 里完成 Bridge 初始化，插件必须在此之前注册。
         registerPlugin(JingleiNativePlugin.class);
         super.onCreate(savedInstanceState);

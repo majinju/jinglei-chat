@@ -843,3 +843,34 @@ test('P35：后台来电转交 WebView 后短暂断连重连，主叫不被误�
   assert.ok(caller.last('accepted'), '恢复后仍可正常接听');
   assert.equal(caller.last('accepted').from, welcome.id);
 });
+
+// ============ P36：转交就发生在重连的 attach 里，welcome 必须标记恢复振铃 ============
+test('P36：后台来电在 WebView 重连时转交，welcome 带 resumedRing 不被当残留清掉', async () => {
+  const hub = new SignalingHub({ notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'android-key', userId: 22 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  hub.detach(webview);
+
+  // 主叫呼叫 → 后台信使代振铃（WebView 已断开）
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  const callId = messenger.last('incoming').callId;
+
+  // WebView 回前台重连：转交就发生在这一次 attach 里
+  const webviewBack = new FakeSocket();
+  hub.attach(webviewBack, { clientKey: 'android-key', userId: 22 });
+  const welcome = webviewBack.last('welcome');
+  assert.equal(webviewBack.last('incoming')?.handedOff, true, '应已转交来电');
+  assert.equal(welcome?.callState, CLIENT_STATE.RINGING, 'welcome 应带振铃状态');
+  assert.equal(welcome?.resumedRing, true, 'welcome 必须标记恢复振铃，否则客户端会 reset-call');
+  assert.equal(webviewBack.last('incoming')?.callId, callId, '应重新弹同一来电');
+  assert.equal(caller.last('hangup'), undefined, '主叫不应收到 stale 挂断');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING, '主叫应仍在振铃');
+
+  hub.handle(webviewBack, JSON.stringify({ type: 'accept' }));
+  assert.ok(caller.last('accepted'), '恢复后仍可正常接听');
+});
