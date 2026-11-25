@@ -30,7 +30,11 @@ class SfuClientSession {
     this.pendingRequests = new Map(); // 通过 data.rid 匹配应答
     this.requestSeq = 0;
     this.roomJoinedResolve = null;
-    this.roomJoinedPromise = new Promise((resolve) => { this.roomJoinedResolve = resolve; });
+    this.roomJoinedReject = null;
+    this.roomJoinedPromise = new Promise((resolve, reject) => {
+      this.roomJoinedResolve = resolve;
+      this.roomJoinedReject = reject;
+    });
   }
 
   /** 发 SFU 信令并等待 reply（通过 room-signal 的 sfu-* 消息） */
@@ -308,6 +312,11 @@ class SfuClientSession {
     if (msg.type === 'room-joined') {
       this.joined = false; // 媒体层尚未就绪，等 SFU 协商完成才置 true
       this.roomJoinedResolve?.();
+      return true;
+    }
+    // 服务端权威入会校验拒绝：让 join() 等待的 Promise 失败，避免永久挂起。
+    if (msg.type === 'room-join-denied') {
+      this.roomJoinedReject?.(new Error(msg.reason || '无法加入该会议'));
       return true;
     }
     // 成员离会（顶层 type）：转发为 peer-left 事件，让上层清理共享者状态与共享 tile

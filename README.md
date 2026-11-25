@@ -163,8 +163,14 @@ npm test              # 标准回归：信令/配置/数据层/鉴权/邮件/聊
 npm run test:desktop  # Electron 桌面端冒烟：登录 → 入会 → 悬浮窗
 npm run test:desktop:server  # 桌面端服务器地址可设置：桥接/预设/IPC 切换/配置持久化
 npm run test:unit     # 只跑纯单元测试
-npm run test:e2e      # 浏览器端到端（本地起服务 + 真实 Chrome）
+npm run test:integration  # 集成测试
+npm run test:e2e      # 浏览器端到端（本地起服务 + 真实 Chrome；headless，仅作开发自测）
+npm run test:deployed # 部署环境验证（需 DEPLOY_URL）
+npm run test:real-ui  # 本机真实 UI（真实 Chrome 点击 + 截图 + 文件落地）
 ```
+
+> 注意：按项目行为准则，本地 `npm test` 与 headless/E2E 只算**开发自测信号**，不能作为验收依据。
+> 功能完成的判定以部署环境真机双端（PC 浏览器 + 手机浏览器）真实点击证据为准，见 `AGENTS.md` 测试准则。
 
 部署到服务器后的真机验收脚本在 `test/acceptance/`，需要 SSH 与 MySQL 访问权限（用于读取测试验证码与断言会议状态）：
 

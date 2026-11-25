@@ -260,6 +260,11 @@ class MeetingSession {
   /** 由 VoiceClient.onMessage 在房间模式下转发进来；返回 true 表示已消费 */
   onMessage(msg) {
     switch (msg.type) {
+      case 'room-join-denied':
+        // 服务端权威校验拒绝（会议不存在/密码错误）：释放已采集的媒体，重置入会态。
+        this.onEvent({ kind: 'error', message: msg.reason || '无法加入该会议' });
+        this.leave();
+        return true;
       case 'room-joined':
         this.selfId = msg.selfId;
         this.joined = true;

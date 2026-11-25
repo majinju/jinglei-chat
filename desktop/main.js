@@ -116,7 +116,12 @@ function createMainWindow() {
   mainWindow.loadURL(BASE_URL).catch((err) => console.error('[desktop] 页面加载失败：', err.message));
   // 外部链接交给系统浏览器，避免在应用内跳出登录页
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(BASE_URL)) shell.openExternal(url);
+    // 用 URL 解析比较 origin，避免 startsWith 把 https://合法域名@evil.com 当作站内链接
+    let internal = false;
+    try {
+      internal = new URL(url).origin === new URL(BASE_URL).origin;
+    } catch { /* 解析失败按外链处理 */ }
+    if (!internal) shell.openExternal(url);
     return { action: 'deny' };
   });
   mainWindow.on('closed', () => { mainWindow = null; });

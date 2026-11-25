@@ -9,8 +9,10 @@ const { WebSocketServer } = require('ws');
 const { SignalingHub } = require('./lib/signaling');
 const { SfuService } = require('./lib/sfu');
 const { loadConfig } = require('./lib/config');
+const bcrypt = require('bcryptjs');
 const {
   createDb, initDatabase, startMeeting, endMeeting, getCallRecord,
+  getMeeting, isRoomActive,
 } = require('./lib/db');
 const { createSqliteDriver } = require('./lib/driver');
 const { createMailer } = require('./lib/services/mail');
@@ -249,6 +251,27 @@ function createApp(options = {}) {
     retireTimeout: options.retireTimeout ?? config.timeouts.retire,
     lostTimeout: options.lostTimeout ?? config.timeouts.lost,
     now: options.now,
+    // 服务端权威入会校验：不依赖前端 meeting-check（前端异常时曾 fail-open 放行）。
+    // 与 chat.js 的 meeting-check 口径一致：房间有人即放行；加密会议必须校验密码。
+    checkRoomAccess: async (roomId, password) => {
+      try {
+        const meeting = await getMeeting(db, roomId);
+        // 无 DB 记录（纯临时房间/历史数据）放行，避免破坏即时会议。
+        if (!meeting) return { ok: true };
+        const usable = await isRoomActive(db, roomId) || Boolean(hub.rooms.get(roomId)?.members?.size);
+        if (!usable) return { ok: false, reason: '该会议号不存在或已结束' };
+        if (meeting.passwordHash) {
+          if (!password) return { ok: false, needPassword: true, reason: '该会议设置了密码，请输入会议密码' };
+          if (!bcrypt.compareSync(String(password), meeting.passwordHash)) {
+            return { ok: false, reason: '会议密码错误' };
+          }
+        }
+        return { ok: true };
+      } catch (err) {
+        // 校验异常时安全优先拒绝，并给出可读原因（不再 fail-open）。
+        return { ok: false, reason: `入会校验异常：${err?.message || err}` };
+      }
+    },
   });
   // API 需要判断"内存房间里是否还有人"：数据库状态被误置 ended 时，
   // 只要房间仍有成员就应允许加入（P13 会议误结束修复）。

@@ -472,6 +472,14 @@ class VoiceClient {
     // P3：聊天/私聊/好友/通讯录消息优先交给 ChatUI
     if (this.chat && this.chat.onMessage(msg)) return;
 
+    // 服务端权威入会校验拒绝：先交会议会话释放媒体/失败 join 承诺，
+    // 再回退入会 UI（否则 Mesh 模式会卡在"会议中"空舞台）。
+    if (msg.type === 'room-join-denied' && this.meetingActive) {
+      this.meeting?.onMessage(msg);
+      this.showToast(msg.reason || '无法加入该会议', 5000);
+      this._leaveMeeting();
+      return;
+    }
     // 多人会议模式：房间相关信令与 SDP/ICE 优先交给会议会话处理
     // （会议与 1:1 呼叫互斥，因此不会误路由）
     if (this.meetingActive && this.meeting?.onMessage(msg)) return;
@@ -1598,7 +1606,9 @@ class VoiceClient {
     return new Promise((resolve) => {
       if (!this.waitForResponse) return resolve({ ok: true }); // 测试桩无此能力时放行
       this.waitForResponse('meeting-check-result', { type: 'meeting-check', roomId, password }, 10000)
-        .then(resolve).catch(() => resolve({ ok: true })); // 信令不可用时降级，保持可用
+        // 校验异常/超时不再 fail-open：服务端 room-join 侧另有权威校验，
+        // 前端此处放行会让加密会议在前端层面失去门禁（即便服务端最终拒绝，UI 也会卡在入会态）。
+        .then(resolve).catch(() => resolve({ ok: false, reason: '会议校验超时，请检查网络后重试' }));
     });
   }
 
@@ -1984,9 +1994,10 @@ class VoiceClient {
       return;
     }
     // 优先使用 Document Picture-in-Picture（真正的系统级置顶）
-    if (documentPictureInPicture && typeof documentPictureInPicture.requestWindow === 'function') {
+    const docPip = window.documentPictureInPicture;
+    if (docPip && typeof docPip.requestWindow === 'function') {
       try {
-        const pip = await documentPictureInPicture.requestWindow({ width: 360, height: 260 });
+        const pip = await docPip.requestWindow({ width: 360, height: 260 });
         this.pipWindow = pip;
         pip.document.body.innerHTML = `
           <style>

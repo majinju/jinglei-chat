@@ -12,6 +12,9 @@ tmp-dev/
 .env
 .env.local
 .env.*.local
+.env.production
+.env.test
+.env.staging
 data/
 *.db
 *.db-wal
@@ -20,6 +23,13 @@ data/
 # 本地开发辅助（AI 代理说明、工作记忆），保留在本地不入库
 AGENTS.md
 .workbuddy/
+
+# 临时部署/构建产物（历史上多次临时改动，均应本地保留不入库）
+Dockerfile.overlay
+Dockerfile.p8
+_p8mods/
+.tmp-ui/
+coverage/
 
 __pycache__/
 *.pyc
