@@ -330,3 +330,15 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 - **根因**：origin 使用 HTTP + Git Credential Manager 的 OAuth 凭据，access token 是 JWT 且仅 1 小时有效（`iat→exp` 实测）。GCM 的 `credential.<url>.provider=generic` 在 token 过期边界先把旧 token 交给 Git，服务端拒绝后才触发刷新，故首次失败、第二次成功。`.gitconfig` 中两条空值 `http.<url>.proxy =` 也加剧首次连接的不确定性。
 - **解决方案**：改用 SSH key 认证。用本机 `~/.ssh/id_rsa.pub` 经 Gitea API `POST /api/v1/user/keys` 注册（title `workbuddy-surface-2026`）；Gitea sshd 映射宿主 3001 端口（`docker port gitea` 确认 22/tcp→3001，22 是系统 SSH、2222 是其他服务）；`git remote set-url origin ssh://git@192.168.1.25:3001/jingma/jinglei-chat.git`。
 - **验证**：`ssh -p 3001 git@192.168.1.25` 返回 `Hi there, jingma!`；连续 5 次 `git ls-remote` 与 fetch / push dry-run 全部一次成功，无认证失败。PAT API 在本部署返回 404，故未采用 PAT 方案。
+
+### P35：转交后 WebView 短暂断连导致后台呼叫误报离线（回归修复）
+- **触发**：P30–P33 合入后在真机复跑 P26，出现 4/9：Web 呼叫后台安卓时主叫立刻收到 `peer-left`（"对方已离线"），尽管原生来电通知已弹出、服务端日志也显示转交成功。
+- **根因**：`_handoffNotifyCall` 把来电从后台信使转交给 WebView 后，会 `_reset(pending)` 清掉信使状态，主叫的 `ringTargets` 此时只剩 WebView 一个终端。Android 因全屏来电 Intent / Activity 重建会让 WebView WebSocket 短暂断开，`detach` 对**非 notifyOnly 的 RINGING 终端**直接把它从 `ringTargets` 删除；集合变空即给主叫发 `hangup(peer-left)`。而 WebView 随即重连，却因来电状态已被 reset 无法恢复。
+- **修复**（`lib/signaling.js` + `public/app.js`）：
+  1. 转交时给 WebView 终端打 `handedOff=true` 标记；
+  2. `detach` 对 `notifyOnly || handedOff` 的振铃终端一律进入 `notifyRingGraceMs`(90s) 宽限，不立即剔除、不发 peer-left；
+  3. `sweep` 宽限期到期逻辑同时覆盖 `handedOff`，超时才发 `no-answer`；
+  4. `_findPendingNotifyCall` 扩展为也能找出宽限期内断开的 `handedOff` 终端；
+  5. `attach` 复用分支新增 `selfRing` 判断：宽限期内重连的 WebView 保留 ringing 状态并补发 `incoming`，`welcome` 带 `resumedRing=true`；客户端据此跳过 `reset-call`，避免刚恢复的来电被清掉；
+  6. `_reset` 一并清除 `handedOff` 标记，防止状态残留。
+- **验证**：新增信令单测 1 例（转交→断连→重连→接听全链路）；`npm test` 149 项 → 125 pass / 0 fail / 24 skip。真机 P26 后台来电 **9/9**（不报离线、原生通知、回前台 incoming、双方 `pc=connected`、挂断 idle）；P25 前台双向通话 **11/11** 回归通过。

@@ -78,7 +78,8 @@ const state = (p) => p.evaluate(() => ({
     const calling = await state(WEB);
     rec('安卓后台时 Web 呼叫不报「对方不在线」',
       calling.state === 'calling' && !/不在线/.test(calling.toast), JSON.stringify(calling));
-    rec('主叫收到后台来电提醒提示', /后台/.test(calling.toast), calling.toast);
+    // 文案在 P27 改为「已唤起对方来电提醒，请稍候接听」，核心是明确告知对方在后台已收到提醒
+    rec('主叫收到后台来电提醒提示', /后台|来电提醒/.test(calling.toast), calling.toast);
 
     let notif = '';
     try { notif = adb('shell', 'dumpsys', 'notification', '--noredact'); } catch { /* ignore */ }

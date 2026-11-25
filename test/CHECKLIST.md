@@ -173,3 +173,11 @@ Web 浏览器（Edge 假媒体设备，登录 B=196）↔ 安卓真机 WebView�
 - **2 设置页**：`nativeSettingsGroup` 浏览器端默认隐藏，`renderNativePanel()` 仅在原生客户端显示，Web 端系统设置保留主题与消息通知。覆盖用例 9.2/9.5。
 - **验证**：`npm test` 116 项 92 pass / 0 fail / 24 skip；`assembleDebug` BUILD SUCCESSFUL。
 - **待真机**：adb 未检测到设备，新 APK 尚未安装；连接后需安装 `capacitor/android/app/build/outputs/apk/debug/app-debug.apk` 并确认桌面图标与启动页，随后补跑 P25/P26。
+
+### 2026-11-25 P35 轮（真机补跑 + 回归修复）
+- **图标复核**：真机桌面与底部 dock 的"静雷聊天"图标已确认为 Web 端蓝色圆环+闪电 logo（截图 test/p28-home.png）。
+- **代码更新**：本地曾落后生产 11 个 P30–P33 提交（值守呼叫/直连/反向呼叫），从生产 push 到 Gitea 后本地 pull 同步；测试 148 项 124 pass。
+- **P34 Git 认证**：origin 切 SSH（ ssh://git@192.168.1.25:3001/... ），彻底解决首次拉取/推送认证失败；SSH 公钥已注册 Gitea，连续多次 push/fetch 一次成功。
+- **P35 回归修复**：转交后 WebView 短暂断连曾导致主叫收到 peer-left（4/9）。加 handedOff 标记 + 90s 宽限 + 重连恢复 incoming；新增信令单测 1 例。
+- **验收**：`npm test` 149 项 125 pass / 0 fail / 24 skip；**P26 后台来电 9/9**、**P25 前台双向通话 11/11** 真机全通过；生产 HEAD 287174a，HTTPS 200。
+- **用例覆盖**：6.2/6.3/6.4（后台来电）、5.x（跨端通话双向）、9.2/9.5（设置页安全区）。
