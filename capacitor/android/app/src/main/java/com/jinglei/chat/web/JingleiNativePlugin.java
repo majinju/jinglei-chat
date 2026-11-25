@@ -7,7 +7,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSObject;
@@ -16,7 +19,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
+import org.json.JSONObject;
 import java.io.File;
+import java.util.Locale;
 
 /**
  * 静雷聊天原生增强插件。
@@ -164,6 +169,142 @@ public class JingleiNativePlugin extends Plugin {
     public void stopMessenger(PluginCall call) {
         try { MessengerService.stop(getContext()); call.resolve(); }
         catch (Exception ex) { call.reject("停止后台信使失败", ex); }
+    }
+
+    /**
+     * P38：后台保活自检。读取信使进程写入的状态快照，并结合系统设置判断
+     * 「为什么退后台后打不通」——电池优化白名单、通知权限、进程是否被冻结、
+     * 链路是否假存活。返回给设置页展示，用户可据此一键跳转厂商设置。
+     */
+    @PluginMethod
+    public void getKeepAliveStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            JSONObject s = MessengerService.readStatus(getContext());
+            long now = System.currentTimeMillis();
+            boolean enabled = s.optBoolean("enabled", false);
+            boolean exists = s.optBoolean("exists", false);
+            long lastWriteAt = s.optLong("lastWriteAt", 0L);
+            long lastAckAt = s.optLong("lastAckAt", 0L);
+            long lastConnectedAt = s.optLong("lastConnectedAt", 0L);
+            boolean wsConnected = s.optBoolean("wsConnected", false);
+            boolean foreground = s.optBoolean("foreground", true);
+            int lastWsCode = s.optInt("lastWsCode", 0);
+            String lastWsError = s.optString("lastWsError", "");
+            long writeAge = lastWriteAt > 0 ? now - lastWriteAt : -1L;
+            long ackAge = lastAckAt > 0 ? now - lastAckAt : -1L;
+
+            String pkg = getContext().getPackageName();
+            PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+            boolean batteryIgnored = pm != null && pm.isIgnoringBatteryOptimizations(pkg);
+            boolean notificationsOn = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
+
+            ret.put("enabled", enabled);
+            ret.put("exists", exists);
+            ret.put("wsConnected", wsConnected);
+            ret.put("foreground", foreground);
+            ret.put("batteryIgnored", batteryIgnored);
+            ret.put("notificationsOn", notificationsOn);
+            ret.put("writeAgeMs", writeAge);
+            ret.put("ackAgeMs", ackAge);
+            ret.put("lastConnectedAt", lastConnectedAt);
+            ret.put("lastWsCode", lastWsCode);
+            ret.put("lastWsError", lastWsError);
+
+            StringBuilder issues = new StringBuilder();
+            String level = "ok";
+            if (!enabled) {
+                issues.append("后台守护已关闭；开启后才能保活长连接。\n");
+                level = "bad";
+            } else if (!exists || writeAge < 0 || writeAge > 30_000L) {
+                issues.append("守护进程未运行或已被系统冻结（超过 30 秒无心跳）。\n");
+                level = "bad";
+            } else if (!wsConnected) {
+                issues.append("长连接断开，正在自动重连；请检查网络。\n");
+                if (!"bad".equals(level)) level = "warn";
+            } else if (ackAge > 30_000L) {
+                issues.append("长连接处于假存活：已建的 WS 收不到服务端应答。\n");
+                if (!"bad".equals(level)) level = "warn";
+            }
+            if (!batteryIgnored) {
+                issues.append("未加入电池优化白名单，系统可能冻结后台连接（vivo 需在「后台耗电管理」中选允许）。\n");
+                if (!"bad".equals(level)) level = "warn";
+            }
+            if (!notificationsOn) {
+                issues.append("系统通知被关闭，后台来电不会弹出提醒。\n");
+                if (!"bad".equals(level)) level = "warn";
+            }
+            if (issues.length() == 0) issues.append("后台保活正常：长连接在线，权限齐备。");
+            ret.put("issues", issues.toString().trim());
+            ret.put("level", level);
+
+            ret.put("manufacturer", android.os.Build.MANUFACTURER);
+            ret.put("guide", vendorGuide());
+            call.resolve(ret);
+        } catch (Exception ex) {
+            call.reject("读取保活状态失败", ex);
+        }
+    }
+
+    /** 按机型给出厂商设置路径；不依赖第三方，随系统 locale 取品牌名。 */
+    private String vendorGuide() {
+        String brand = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND).toLowerCase(Locale.ROOT);
+        if (brand.contains("vivo") || brand.contains("iqoo")) {
+            return "vivo/iQOO：设置 → 应用 → 应用管理 → 静雷聊天 → 电量 → 后台耗电管理 → 选「允许后台耗电」；并在「权限」中允许自启动。";
+        }
+        if (brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("mi")) {
+            return "小米/红米：设置 → 应用设置 → 应用管理 → 静雷聊天 → 省电策略 → 选「无限制」；并开启自启动与通知。";
+        }
+        if (brand.contains("huawei") || brand.contains("honor")) {
+            return "华为/荣耀：设置 → 应用 → 应用服务 → 启动管理 → 关闭「自动管理」，手动勾选自启动、关联启动、后台活动；电池里选「手动管理」并允许后台运行。";
+        }
+        if (brand.contains("oppo") || brand.contains("oneplus") || brand.contains("realme")) {
+            return "OPPO/一加/realme：设置 → 应用管理 → 静雷聊天 → 电池使用情况 → 允许后台运行 / 不受限制；并开启自启动。";
+        }
+        if (brand.contains("samsung")) {
+            return "三星：设置 → 应用程序 → 静雷聊天 → 电池 → 选「不受限制的电池使用量」。";
+        }
+        return "通用：系统设置 → 应用 → 静雷聊天 → 电池/省电 → 设为「不受限制 / 允许后台运行」，并开启自启动与通知。";
+    }
+
+    /** P38：跳转厂商/系统设置页。target: battery | notification | app */
+    @PluginMethod
+    public void openKeepAliveSettings(PluginCall call) {
+        String target = call.getString("target", "app");
+        try {
+            Intent intent;
+            if ("battery".equals(target)) {
+                intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:" + getContext().getPackageName()));
+            } else if ("notification".equals(target)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+                } else {
+                    intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.parse("package:" + getContext().getPackageName()));
+                }
+            } else {
+                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:" + getContext().getPackageName()));
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception ex) {
+            call.reject("无法打开设置页，请按提示手动进入", ex);
+        }
+    }
+
+    /** P38：强制重建后台长连接（自检「立即修复」）。 */
+    @PluginMethod
+    public void restartKeepAlive(PluginCall call) {
+        try {
+            MessengerService.restart(getContext());
+            call.resolve();
+        } catch (Exception ex) {
+            call.reject("重启后台服务失败", ex);
+        }
     }
 
     /** 同步 App 前后台：前台时原生不弹通知，避免与 WebView 重复。 */

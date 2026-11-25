@@ -67,7 +67,7 @@
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.settings === name));
     document.querySelectorAll('[data-settings-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.settingsPane !== name));
     if (name === 'records') refreshRecords(1);
-    if (name === 'system') { renderThemes(); renderNativePanel(); }
+    if (name === 'system') { renderThemes(); renderNativePanel(); runKeepAliveCheck(); }
   }
 
   // ---------- 姓名行内编辑 ----------
@@ -260,6 +260,64 @@
         statsEl.textContent = `已缓存 ${s.messages} 条消息、${s.assets} 个图片/文件（约 ${mb} MB）${s.native ? '，文件同时存到安卓本地目录' : ''}`;
       } catch { statsEl.textContent = '暂不可用'; }
     }
+  }
+
+  // ---------- P38：后台保活自检 ----------
+  function ageText(ms) {
+    if (ms == null || ms < 0) return '未知';
+    if (ms < 1500) return '刚刚';
+    if (ms < 60_000) return `${Math.floor(ms / 1000)} 秒前`;
+    return `${Math.floor(ms / 60_000)} 分钟前`;
+  }
+  function metric(label, value, tone) {
+    const cls = tone ? ` ${tone}` : '';
+    return `<div class="keepalive-metric${cls}"><b>${escapeHtml(value)}</b><span>${escapeHtml(label)}</span></div>`;
+  }
+
+  async function runKeepAliveCheck() {
+    const badge = $('keepAliveBadge');
+    const summary = $('keepAliveSummary');
+    const metrics = $('keepAliveMetrics');
+    const issues = $('keepAliveIssues');
+    const guide = $('keepAliveGuide');
+    const batteryBtn = $('keepAliveBatteryBtn');
+    const notifyBtn = $('keepAliveNotifyBtn');
+    const fixBtn = $('keepAliveFixBtn');
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge?.isNative || !bridge.getKeepAliveStatus) return;
+    if (badge) { badge.dataset.level = 'idle'; badge.textContent = '检测中…'; }
+    if (summary) summary.textContent = '正在读取后台守护状态…';
+    const s = await bridge.getKeepAliveStatus();
+    if (!s) {
+      if (badge) { badge.dataset.level = 'bad'; badge.textContent = '不可用'; }
+      if (summary) summary.textContent = '当前客户端不支持保活自检，请确认使用最新版安卓客户端。';
+      return;
+    }
+    const level = s.level || 'warn';
+    const levelText = level === 'ok' ? '正常' : level === 'warn' ? '需设置' : '异常';
+    if (badge) { badge.dataset.level = level; badge.textContent = levelText; }
+    if (summary) summary.textContent = level === 'ok'
+      ? '后台保活正常，退到后台后消息和来电可实时到达。'
+      : '检测到以下问题会影响后台接听，建议按提示修复。';
+    if (metrics) {
+      metrics.innerHTML = [
+        metric('守护服务', s.enabled ? '已开启' : '已关闭', s.enabled ? 'good' : 'bad'),
+        metric('长连接', s.wsConnected ? '在线' : '断开/重连中', s.wsConnected ? 'good' : 'bad'),
+        metric('最近心跳', ageText(s.writeAgeMs), s.writeAgeMs >= 0 && s.writeAgeMs < 30_000 ? 'good' : 'bad'),
+        metric('服务端应答', ageText(s.ackAgeMs), s.ackAgeMs >= 0 && s.ackAgeMs < 30_000 ? 'good' : 'bad'),
+        metric('后台耗电', s.batteryIgnored ? '已允许' : '受限制', s.batteryIgnored ? 'good' : 'bad'),
+        metric('系统通知', s.notificationsOn ? '已开启' : '已关闭', s.notificationsOn ? 'good' : 'bad'),
+      ].join('');
+      metrics.classList.remove('hidden');
+    }
+    if (issues) { issues.textContent = s.issues || ''; issues.classList.remove('hidden'); }
+    if (guide) {
+      guide.textContent = s.guide ? `机型设置路径：${s.guide}` : '';
+      guide.classList.toggle('hidden', !s.guide);
+    }
+    batteryBtn?.classList.toggle('hidden', Boolean(s.batteryIgnored));
+    notifyBtn?.classList.toggle('hidden', Boolean(s.notificationsOn));
+    fixBtn?.classList.toggle('hidden', level === 'ok');
   }
 
   async function requestNativePermissions() {
@@ -534,6 +592,24 @@
     $('exportChatBtn')?.addEventListener('click', exportChat);
     $('notifyToggle')?.addEventListener('click', toggleNotify);
     $('guardianToggle')?.addEventListener('click', toggleGuardian);
+    $('keepAliveCheckBtn')?.addEventListener('click', runKeepAliveCheck);
+    $('keepAliveBatteryBtn')?.addEventListener('click', async () => {
+      const bridge = window.JingleiNativeBridge;
+      const ok = await bridge?.openKeepAliveSettings?.('battery');
+      setHint(ok ? '请在系统设置中允许后台运行/忽略电池优化' : '无法打开设置页，请按下方路径手动设置', ok ? 'info' : 'warn');
+    });
+    $('keepAliveNotifyBtn')?.addEventListener('click', async () => {
+      const bridge = window.JingleiNativeBridge;
+      const ok = await bridge?.openKeepAliveSettings?.('notification');
+      setHint(ok ? '请在系统设置中开启通知' : '无法打开设置页，请手动开启通知', ok ? 'info' : 'warn');
+    });
+    $('keepAliveFixBtn')?.addEventListener('click', async () => {
+      const bridge = window.JingleiNativeBridge;
+      setHint('正在重启后台守护…', 'info');
+      const ok = await bridge?.restartKeepAlive?.();
+      setHint(ok ? '已发送重启指令，请稍后重新检测' : '重启失败，请切换后台守护开关重试', ok ? 'ok' : 'warn');
+      setTimeout(runKeepAliveCheck, 1500);
+    });
     $('nativePermBtn')?.addEventListener('click', requestNativePermissions);
     $('localClearBtn')?.addEventListener('click', clearLocalStore);
     // 退出

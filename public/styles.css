@@ -840,6 +840,23 @@ body {
 .settings-row-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .settings-row .settings-note { margin: 0; }
 .settings-row .btn.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+/* P38：后台保活自检卡片 */
+.keepalive-card { margin-top: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); }
+.keepalive-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.keepalive-head .settings-row-title { margin: 0; }
+.keepalive-badge { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; background: var(--surface-3); color: var(--muted); border: 1px solid var(--line-strong); }
+.keepalive-badge[data-level="ok"] { background: rgba(29,158,117,.14); color: #1d9e75; border-color: rgba(29,158,117,.4); }
+.keepalive-badge[data-level="warn"] { background: rgba(186,117,23,.14); color: #ba7517; border-color: rgba(186,117,23,.4); }
+.keepalive-badge[data-level="bad"] { background: rgba(226,75,74,.14); color: #e24b4a; border-color: rgba(226,75,74,.4); }
+.keepalive-metrics { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 12px 0; }
+.keepalive-metric { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.keepalive-metric b { display: block; font-size: 12px; font-weight: 600; }
+.keepalive-metric span { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.keepalive-metric.good b { color: #1d9e75; }
+.keepalive-metric.bad b { color: #e24b4a; }
+.keepalive-issues { white-space: pre-line; margin: 0 0 10px; font-size: 12px; line-height: 1.7; color: var(--text); }
+.keepalive-guide { margin: 0 0 12px; padding: 9px 11px; border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface-3); font-size: 12px; line-height: 1.8; color: var(--muted); }
+.keepalive-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-hint-line {
   margin: 12px 0 0; padding: 8px 12px; border-radius: var(--radius-sm);
   background: var(--surface-2); border: 1px solid var(--line-strong);

@@ -244,6 +244,26 @@
     call('JingleiNative', 'setAppForeground', { foreground: Boolean(foreground) }).catch(() => {});
   }
 
+  /**
+   * P38：后台保活自检——原生读取信使进程状态快照 + 系统设置，
+   * 返回 { level, issues, guide, batteryIgnored, ... }；浏览器模式返回 null。
+   */
+  function getKeepAliveStatus() {
+    if (!isNative) return Promise.resolve(null);
+    return call('JingleiNative', 'getKeepAliveStatus', {}).catch(() => null);
+  }
+  /** P38：跳转电池/通知/应用详情设置页。target: battery | notification | app */
+  function openKeepAliveSettings(target) {
+    if (!isNative) return Promise.resolve(false);
+    return call('JingleiNative', 'openKeepAliveSettings', { target: target || 'app' })
+      .then(() => true).catch(() => false);
+  }
+  /** P38：强制重建后台长连接。 */
+  function restartKeepAlive() {
+    if (!isNative) return Promise.resolve(false);
+    return call('JingleiNative', 'restartKeepAlive', {}).then(() => true).catch(() => false);
+  }
+
   /** P27：从原生读取真实状态栏/导航栏高度，写入 CSS 变量，避免 edge-to-edge 下页面顶到状态栏。 */
   function getSafeInsets() {
     if (!isNative) return Promise.resolve({ top: 0, bottom: 0 });
@@ -283,6 +303,9 @@
     startMessenger,
     stopMessenger,
     setAppForeground,
+    getKeepAliveStatus,
+    openKeepAliveSettings,
+    restartKeepAlive,
     getSafeInsets,
   };
 })();

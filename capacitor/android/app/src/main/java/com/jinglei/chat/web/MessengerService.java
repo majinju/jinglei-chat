@@ -21,7 +21,10 @@ import androidx.core.app.NotificationCompat;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
@@ -49,8 +52,15 @@ public class MessengerService extends Service {
     static final String ACTION_SYNC = "com.jinglei.chat.web.messenger.SYNC";
     static final String ACTION_CLEAR_CALL = "com.jinglei.chat.web.messenger.CLEAR_CALL";
     static final String ACTION_ALARM = "com.jinglei.chat.web.messenger.ALARM";
+    static final String ACTION_STATUS = "com.jinglei.chat.web.messenger.STATUS";
+    static final String ACTION_RESTART = "com.jinglei.chat.web.messenger.RESTART";
     static final String EXTRA_FOREGROUND = "foreground";
     private static final long ALARM_INTERVAL_MS = 15_000L;
+
+    // P38：保活自检状态快照。独立进程下主进程无法读静态变量，信使进程把关键状态
+    // 原子写入该文件，插件同步读取即可判断「服务是否运行 / 链路是否假存活」。
+    // 用临时文件 + rename 保证主进程不会读到写了一半的 JSON。
+    static final String STATUS_FILE = "jinglei_keepalive_status.json";
 
     // P27 用 _min、P37c 换回无后缀新 ID（Android 不允许直接改已有通道的重要级别，必须换 ID）
     private static final String SVC_CHANNEL = "jinglei_messenger_svc_low";
@@ -72,10 +82,17 @@ public class MessengerService extends Service {
     private long reconnectDelay = 2000L;
     /** P37c：最后一次收到服务端 bg-state-ack 的时间，用于判断连接真实存活。 */
     private static volatile long lastAckAt = 0L;
+    /** 最近一次 WS 成功建连的时间，用于区分「从未连上」和「连上后假死」。 */
+    private static volatile long lastConnectedAt = 0L;
+    private static volatile long lastWriteAt = 0L;
+    private static volatile boolean reconnectPending = false;
+    private static volatile int lastWsCode = 0;
+    private static volatile String lastWsError = "";
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable heartbeat = new Runnable() {
         @Override public void run() {
             sendBgState(ws);
+            writeStatusSnapshot(false);
             // P36：缩短兜底心跳到 10s。onPause/onResume 已即时同步，这里主要防止
             // 某些 ROM 丢掉单次消息后状态长期滞留，仍能快速恢复到权威值。
             handler.postDelayed(this, 10_000L);
@@ -117,6 +134,67 @@ public class MessengerService extends Service {
         } catch (Exception ignored) {
             try { ctx.startService(i); } catch (Exception ignored2) {}
         }
+    }
+
+    /** P38：请求信使进程立即重建 WS（设置页自检「修复」按钮）。 */
+    static void restart(Context ctx) {
+        Intent i = new Intent(ctx, MessengerService.class).setAction(ACTION_RESTART);
+        startSafely(ctx, i);
+    }
+
+    /**
+     * P38：信使进程把当前关键状态原子写入文件，供主进程插件读取。
+     * 含写入时刻 lastWriteAt——主进程据此判断进程是否被 ROM 冻结（心跳停摆）。
+     */
+    private void writeStatusSnapshot(boolean force) {
+        long now = System.currentTimeMillis();
+        // 心跳每 10s 一次，非强制写入超过 5s 内跳过，避免频繁 IO
+        if (!force && now - lastWriteAt < 5_000L) return;
+        lastWriteAt = now;
+        JSONObject s = new JSONObject();
+        try {
+            s.put("version", 1);
+            s.put("enabled", prefs().getBoolean(PREF_ENABLED, false));
+            s.put("foreground", appInForeground());
+            s.put("wsConnected", activeWs != null && !reconnectPending);
+            s.put("lastAckAt", lastAckAt);
+            s.put("lastConnectedAt", lastConnectedAt);
+            s.put("lastWriteAt", lastWriteAt);
+            s.put("lastWsCode", lastWsCode);
+            s.put("lastWsError", lastWsError == null ? "" : lastWsError);
+        } catch (Exception ignored) { return; }
+        File dir = getFilesDir();
+        File tmp = new File(dir, STATUS_FILE + ".tmp");
+        File dst = new File(dir, STATUS_FILE);
+        try (FileOutputStream out = new FileOutputStream(tmp, false)) {
+            out.write(s.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) { return; }
+        //noinspection ResultOfMethodCallIgnored
+        tmp.renameTo(dst);
+    }
+
+    /**
+     * P38：任意进程读取状态快照。文件不存在/损坏时返回带 enabled=false 的空壳，
+     * 让插件能区分「从未启动」和「已启动但状态陈旧」。
+     */
+    static JSONObject readStatus(Context ctx) {
+        JSONObject empty = new JSONObject();
+        try {
+            empty.put("version", 1);
+            empty.put("enabled", ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, false));
+            empty.put("exists", false);
+        } catch (Exception ignored) {}
+        File f = new File(ctx.getFilesDir(), STATUS_FILE);
+        if (!f.exists()) return empty;
+        try {
+            byte[] buf = new byte[(int) Math.min(f.length(), 64 * 1024L)];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int n = in.read(buf);
+            in.close();
+            JSONObject s = new JSONObject(new String(buf, 0, Math.max(0, n), StandardCharsets.UTF_8));
+            s.put("exists", true);
+            return s;
+        } catch (Exception ignored) { return empty; }
     }
     private final Runnable reconnect = new Runnable() {
         @Override public void run() { connect(); }
@@ -206,10 +284,25 @@ public class MessengerService extends Service {
             } else {
                 sendBgState(activeWs);
             }
+            writeStatusSnapshot(true);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_RESTART.equals(intent.getAction())) {
+            // 设置页「立即修复」：强制重建连接并刷新快照，清掉假存活状态。
+            reconnectDelay = 2000L;
+            lastAckAt = 0L;
+            connect();
+            writeStatusSnapshot(true);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_STATUS.equals(intent.getAction())) {
+            // 保活自检触发时主动刷新一次，避免读到超过 5s 的旧快照。
+            writeStatusSnapshot(true);
             return START_STICKY;
         }
         connect();
         scheduleAlarm();
+        writeStatusSnapshot(true);
         return START_STICKY;
     }
 
@@ -221,6 +314,8 @@ public class MessengerService extends Service {
         handler.removeCallbacks(reconnect);
         if (ws != null) { try { ws.close(1000, "bye"); } catch (Exception ignored) {} }
         activeWs = null;
+        reconnectPending = false;
+        writeStatusSnapshot(true);
         if (wakeLock != null && wakeLock.isHeld()) { try { wakeLock.release(); } catch (Exception ignored) {} }
         super.onDestroy();
     }
@@ -286,8 +381,13 @@ public class MessengerService extends Service {
                 if (generation != wsGeneration) return;
                 Log.d(TAG, "WS connected");
                 reconnectDelay = 2000L;
+                reconnectPending = false;
                 lastAckAt = System.currentTimeMillis();
+                lastConnectedAt = lastAckAt;
+                lastWsCode = 0;
+                lastWsError = "";
                 sendBgState(webSocket);
+                writeStatusSnapshot(true);
             }
             @Override public void onMessage(WebSocket webSocket, String text) {
                 if (generation != wsGeneration) return;
@@ -296,11 +396,16 @@ public class MessengerService extends Service {
             @Override public void onMessage(WebSocket webSocket, ByteString bytes) { /* 忽略二进制 */ }
             @Override public void onFailure(WebSocket webSocket, Throwable t, Response response) {
                 if (generation != wsGeneration) return;
-                Log.w(TAG, "WS failure: " + (t == null ? "" : t.getMessage()));
+                String err = t == null ? "" : String.valueOf(t.getMessage());
+                Log.w(TAG, "WS failure: " + err);
+                lastWsCode = response == null ? -1 : response.code();
+                lastWsError = err.isEmpty() ? "网络中断" : err;
                 scheduleReconnect();
             }
             @Override public void onClosed(WebSocket webSocket, int code, String reason) {
                 if (generation != wsGeneration) return;
+                lastWsCode = code;
+                lastWsError = reason == null ? "" : reason;
                 scheduleReconnect();
             }
         });
@@ -308,6 +413,8 @@ public class MessengerService extends Service {
 
     private void scheduleReconnect() {
         handler.removeCallbacks(reconnect);
+        reconnectPending = true;
+        writeStatusSnapshot(true);
         // P37b：退避上限从 60s 降到 5s。国产 ROM 会让 WS 每 10-20s 波动断一次，
         // 若退避到 60s，断开后的长时间空窗会让主叫误判「对方不在线」（等几秒就打不通）。
         // 短间隔重连 + wsGeneration 防重复，既能快速恢复又不会造成连接风暴。

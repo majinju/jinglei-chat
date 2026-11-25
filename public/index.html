@@ -674,6 +674,22 @@
             </div>
             <button id="guardianToggle" class="btn btn-ghost btn-sm hidden" type="button">开启</button>
           </div>
+          <div class="keepalive-card" id="keepAliveCard">
+            <div class="keepalive-head">
+              <div class="settings-row-title">后台保活自检</div>
+              <span class="keepalive-badge" id="keepAliveBadge" data-level="idle">未检测</span>
+            </div>
+            <p class="settings-note" id="keepAliveSummary">检测长连接、系统权限与厂商设置，判断退后台后能否正常接到来电。</p>
+            <div class="keepalive-metrics hidden" id="keepAliveMetrics"></div>
+            <p class="keepalive-issues hidden" id="keepAliveIssues"></p>
+            <p class="keepalive-guide hidden" id="keepAliveGuide"></p>
+            <div class="keepalive-actions">
+              <button id="keepAliveCheckBtn" class="btn btn-ghost btn-sm" type="button">立即检测</button>
+              <button id="keepAliveBatteryBtn" class="btn btn-ghost btn-sm hidden" type="button">允许后台耗电</button>
+              <button id="keepAliveNotifyBtn" class="btn btn-ghost btn-sm hidden" type="button">开启通知</button>
+              <button id="keepAliveFixBtn" class="btn btn-ghost btn-sm hidden" type="button">重启守护</button>
+            </div>
+          </div>
           <div class="settings-row">
             <div>
               <div class="settings-row-title">聊天记录与文件本地缓存</div>
