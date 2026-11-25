@@ -874,3 +874,30 @@ test('P36：后台来电在 WebView 重连时转交，welcome 带 resumedRing �
   hub.handle(webviewBack, JSON.stringify({ type: 'accept' }));
   assert.ok(caller.last('accepted'), '恢复后仍可正常接听');
 });
+
+// ============ P37：WebView 重建后 clientKey 变化，仍需按 userId 兜底转交来电 ============
+test('P37：WebView 用新 clientKey 重连时，后台来电仍能按 userId 兜底转交', async () => {
+  const hub = new SignalingHub({ notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'android-key-old', userId: 22 });
+  hub.attach(messenger, { clientKey: 'android-key-old', notifyOnly: true, userId: 22 });
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  hub.detach(webview);
+
+  // 主叫呼叫 → 后台信使代振铃（key 仍是 android-key-old）
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  const callId = messenger.last('incoming').callId;
+
+  // WebView 因 Activity 重建用【全新 key】重连，与信使的 linkedKey 不一致
+  const webviewBack = new FakeSocket();
+  hub.attach(webviewBack, { clientKey: 'android-key-NEW', userId: 22 });
+  assert.equal(webviewBack.last('incoming')?.handedOff, true, 'key 不一致时仍应按 userId 转交来电');
+  assert.equal(webviewBack.last('incoming')?.callId, callId, '应转交同一来电');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING, '主叫应仍在振铃');
+
+  hub.handle(webviewBack, JSON.stringify({ type: 'accept' }));
+  assert.ok(caller.last('accepted'), '转交后仍可正常接听');
+});
