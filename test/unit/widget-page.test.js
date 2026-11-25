@@ -18,9 +18,10 @@ const { createDb, migrate, closeDb } = require('../../lib/db');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const WIDGET = fs.readFileSync(path.join(ROOT, 'public', 'widget.html'), 'utf8');
-const APP_JS = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+const CORE_JS = fs.readFileSync(path.join(ROOT, 'public', 'core', 'voice-client.js'), 'utf8');
+const WIDGET_JS = fs.readFileSync(path.join(ROOT, 'public', 'widget.js'), 'utf8');
 
-/** app.js 会在构造期直接引用（无空值保护）的通话节点，专用页必须提供 */
+/** voice-client.js 会在构造期直接引用（无空值保护）的通话节点，专用页必须提供 */
 const REQUIRED_IDS = [
   'authPage', 'authCard', 'appShell', 'connBadge', 'myId',
   'panelCall', 'statusCard', 'statusDot', 'statusText', 'statusPeer', 'timer',
@@ -30,30 +31,32 @@ const REQUIRED_IDS = [
   'mediaWarn', 'mediaWarnText', 'playHint', 'toast', 'remoteAudio',
 ];
 
-test('专用页标记轻量模式，且提供 app.js 必需的通话节点', () => {
+test('专用页标记轻量模式，且提供通话核心必需的节点', () => {
   assert.match(WIDGET, /data-widget="call"/, '根节点必须标记轻量模式');
   for (const id of REQUIRED_IDS) {
     assert.match(WIDGET, new RegExp(`id="${id}"`), `缺少通话节点 #${id}`);
   }
 });
 
-test('专用页按轻量模式跳过无关模块绑定', () => {
-  assert.match(APP_JS, /this\.lightMode = document\.documentElement\.dataset\.widget === 'call'/);
-  assert.match(APP_JS, /if \(!this\.lightMode\) this\._bindAppChrome\(\)/);
-  assert.match(APP_JS, /if \(!this\.lightMode\) this\._bindMeetTools\(\)/);
+test('通话核心按轻量模式跳过首页专属绑定', () => {
+  assert.match(CORE_JS, /this\.lightMode = document\.documentElement\.dataset\.widget === 'call'/);
+  assert.match(CORE_JS, /if \(!this\.lightMode\) this\._bindAppChrome\(\)/);
+  assert.match(CORE_JS, /if \(!this\.lightMode\) this\._bindMeetTools\(\)/);
   // 通话控件绑定必须在共用区（不被 lightMode 条件包住）
-  assert.match(APP_JS, /this\.widgetMode\) \{\s*window\.addEventListener\('message'/);
-  assert.match(APP_JS, /this\.dom\.acceptBtn\.addEventListener/);
+  assert.match(CORE_JS, /this\.widgetMode\) \{\s*window\.addEventListener\('message'/);
+  assert.match(CORE_JS, /this\.dom\.acceptBtn\.addEventListener/);
 });
 
 test('专用页只加载必要脚本，不含 mediasoup/聊天/会议等重型模块', () => {
   const scripts = [...WIDGET.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(scripts.map((s) => s.split('?')[0]), [
-    '/core/util.js', '/duty-client.js', '/auth-ui.js', '/app.js',
+    '/core/util.js', '/core/voice-client.js', '/duty-client.js', '/auth-ui.js', '/widget.js',
   ]);
   assert.ok(!WIDGET.includes('mediasoup'), '不得加载 mediasoup 客户端');
   assert.ok(!WIDGET.includes('meeting.js'), '不得加载会议模块');
   assert.ok(!WIDGET.includes('chat.js'), '不得加载聊天模块');
+  assert.ok(!WIDGET.includes('client-shell.js'), '不得加载首页外壳模块');
+  assert.ok(!WIDGET.includes('client-meeting.js'), '不得加载首页会议模块');
 });
 
 test('专用页引用独立样式与模板变量', () => {
