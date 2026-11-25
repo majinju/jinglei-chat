@@ -34,6 +34,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- P37c：系统闹钟兜底，唤醒被 ROM 冻结的信使进程检查/重连 WS。收不到外部广播，仅本应用。 -->
+        <receiver
+            android:name=".MessengerService$AlarmReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

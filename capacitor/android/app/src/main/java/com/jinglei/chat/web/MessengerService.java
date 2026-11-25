@@ -1,16 +1,20 @@
 package com.jinglei.chat.web;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
@@ -44,10 +48,12 @@ public class MessengerService extends Service {
     // 跨进程 action：主进程 Activity 通过这些动作通知信使进程同步状态/清通知。
     static final String ACTION_SYNC = "com.jinglei.chat.web.messenger.SYNC";
     static final String ACTION_CLEAR_CALL = "com.jinglei.chat.web.messenger.CLEAR_CALL";
+    static final String ACTION_ALARM = "com.jinglei.chat.web.messenger.ALARM";
     static final String EXTRA_FOREGROUND = "foreground";
+    private static final long ALARM_INTERVAL_MS = 15_000L;
 
-    // P27：换 ID 让旧设备的 LOW 通道升级为 MIN（Android 不允许直接改已有通道的重要级别）
-    private static final String SVC_CHANNEL = "jinglei_messenger_svc_min";
+    // P27 用 _min、P37c 换回无后缀新 ID（Android 不允许直接改已有通道的重要级别，必须换 ID）
+    private static final String SVC_CHANNEL = "jinglei_messenger_svc_low";
     private static final String MSG_CHANNEL = "jinglei_messages";
     private static final int SVC_NOTIF_ID = 1001;
 
@@ -64,6 +70,8 @@ public class MessengerService extends Service {
     private static volatile WebSocket activeWs = null;
     private PowerManager.WakeLock wakeLock;
     private long reconnectDelay = 2000L;
+    /** P37c：最后一次收到服务端 bg-state-ack 的时间，用于判断连接真实存活。 */
+    private static volatile long lastAckAt = 0L;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable heartbeat = new Runnable() {
         @Override public void run() {
@@ -114,6 +122,46 @@ public class MessengerService extends Service {
         @Override public void run() { connect(); }
     };
 
+    /**
+     * P37c：系统闹钟兜底。国产 ROM 会冻结前台服务进程（含独立进程），导致 WS 断线后
+     * Handler 的延时任务停摆、几十秒才重连。AlarmManager 由系统调度，能唤醒冻结进程，
+     * 每 15s 检查一次：WS 断开就重连，在线就补发心跳——这是"退后台一直能打通"的硬保险。
+     */
+    public static class AlarmReceiver extends BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null || !ACTION_ALARM.equals(intent.getAction())) return;
+            SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (!sp.getBoolean(PREF_ENABLED, false)) return;
+            // 让服务进程起来并处理 ALARM（onStartCommand 里检查 WS 状态）
+            Intent svc = new Intent(context, MessengerService.class).setAction(ACTION_ALARM);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc);
+                else context.startService(svc);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private PendingIntent alarmPendingIntent() {
+        Intent i = new Intent(this, AlarmReceiver.class).setAction(ACTION_ALARM);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(this, 0, i, flags);
+    }
+
+    private void scheduleAlarm() {
+        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        PendingIntent pi = alarmPendingIntent();
+        long next = SystemClock.elapsedRealtime() + ALARM_INTERVAL_MS;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, pi);
+            } else {
+                am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, pi);
+            }
+        } catch (Exception ignored) {}
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         createChannels();
@@ -130,6 +178,7 @@ public class MessengerService extends Service {
         running = true;
         startForeground(SVC_NOTIF_ID, serviceNotification());
         handler.post(heartbeat);
+        scheduleAlarm();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -145,7 +194,22 @@ public class MessengerService extends Service {
             clearCallNotificationLocked();
             return START_STICKY;
         }
+        if (intent != null && ACTION_ALARM.equals(intent.getAction())) {
+            // 闹钟唤醒：用 bg-state 探活。服务端会回 bg-state-ack；若距上次 ack 已超过
+            // 25s，说明连接是"假存活"（ROM 冻结丢了 onClosed 回调），立即重建。
+            // 只有真正死链才重连，避免每 15s 无条件重连打断正在振铃的来电。
+            scheduleAlarm();
+            long idle = System.currentTimeMillis() - lastAckAt;
+            if (idle > 25_000L || activeWs == null) {
+                reconnectDelay = 2000L;
+                connect();
+            } else {
+                sendBgState(activeWs);
+            }
+            return START_STICKY;
+        }
         connect();
+        scheduleAlarm();
         return START_STICKY;
     }
 
@@ -165,10 +229,13 @@ public class MessengerService extends Service {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
-        // P27：降到 MIN，尽量不占状态栏/不发声；前台服务必须有通知，完全隐藏在国产 ROM 上不可靠。
+        // P27：降到 MIN 后 vivo 会把"只有静默通知的前台服务"连同进程一起冻结（mIsFrozen），
+        // 导致 WS 断线后 20-30s 才重连（退后台几秒后打不通）。P37c：提升到 LOW，
+        // 让 ROM 认定为真前台服务而不冻结——这是"后台一直能打通"的必要代价。
         try { manager.deleteNotificationChannel("jinglei_messenger_svc"); } catch (Exception ignored) {}
-        NotificationChannel svc = new NotificationChannel(SVC_CHANNEL, "后台消息守护", NotificationManager.IMPORTANCE_MIN);
-        svc.setDescription("保持消息实时可达（可在设置中关闭）");
+        try { manager.deleteNotificationChannel("jinglei_messenger_svc_min"); } catch (Exception ignored) {}
+        NotificationChannel svc = new NotificationChannel(SVC_CHANNEL, "后台消息守护", NotificationManager.IMPORTANCE_LOW);
+        svc.setDescription("保持消息实时可达，来电可正常接入");
         manager.createNotificationChannel(svc);
         NotificationChannel msg = new NotificationChannel(MSG_CHANNEL, "静雷聊天消息", NotificationManager.IMPORTANCE_HIGH);
         msg.setDescription("新消息、好友申请与来电提醒");
@@ -189,7 +256,7 @@ public class MessengerService extends Service {
             .setContentIntent(pi)
             .setOngoing(true)
             .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build();
     }
@@ -219,6 +286,7 @@ public class MessengerService extends Service {
                 if (generation != wsGeneration) return;
                 Log.d(TAG, "WS connected");
                 reconnectDelay = 2000L;
+                lastAckAt = System.currentTimeMillis();
                 sendBgState(webSocket);
             }
             @Override public void onMessage(WebSocket webSocket, String text) {
@@ -240,14 +308,21 @@ public class MessengerService extends Service {
 
     private void scheduleReconnect() {
         handler.removeCallbacks(reconnect);
+        // P37b：退避上限从 60s 降到 5s。国产 ROM 会让 WS 每 10-20s 波动断一次，
+        // 若退避到 60s，断开后的长时间空窗会让主叫误判「对方不在线」（等几秒就打不通）。
+        // 短间隔重连 + wsGeneration 防重复，既能快速恢复又不会造成连接风暴。
         handler.postDelayed(reconnect, reconnectDelay);
-        reconnectDelay = Math.min(reconnectDelay * 2, 60_000L);
+        reconnectDelay = Math.min(reconnectDelay * 2, 5_000L);
     }
 
     private void handleMessage(String text) {
         JSONObject msg;
         try { msg = new JSONObject(text); } catch (Exception e) { return; }
         String type = msg.optString("type");
+        if ("bg-state-ack".equals(type)) {
+            lastAckAt = System.currentTimeMillis();
+            return;
+        }
         if ("incoming".equals(type)) {
             // P26：普通终端全部离线时，服务端把来电送到这条后台信使。
             showCallNotification(
