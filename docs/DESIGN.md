@@ -324,3 +324,9 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 2. **设置页分区收敛**：用户指出 Web 端不需要“原生能力 & 本地存储”。该分组现在默认带 `hidden`，仅 `JingleiNativeBridge.isNative` 为真（安卓客户端）时由 `renderNativePanel()` 显示；浏览器端不再展示原生模式说明、授权、后台守护与本地缓存统计，消息通知设置仍保留在系统设置中。
 
 **验证**：`npm test` 116 项 → 92 pass / 0 fail / 24 skip；安卓 `assembleDebug` 构建成功。真机图标需设备连接后安装 APK 复核。
+
+### P34：修复「代码更新第一次总失败」
+- **现象**：Gitea 远程 `git fetch/push` 经常首次报 `Failed to authenticate user` / `Authentication failed`，重试即成功。
+- **根因**：origin 使用 HTTP + Git Credential Manager 的 OAuth 凭据，access token 是 JWT 且仅 1 小时有效（`iat→exp` 实测）。GCM 的 `credential.<url>.provider=generic` 在 token 过期边界先把旧 token 交给 Git，服务端拒绝后才触发刷新，故首次失败、第二次成功。`.gitconfig` 中两条空值 `http.<url>.proxy =` 也加剧首次连接的不确定性。
+- **解决方案**：改用 SSH key 认证。用本机 `~/.ssh/id_rsa.pub` 经 Gitea API `POST /api/v1/user/keys` 注册（title `workbuddy-surface-2026`）；Gitea sshd 映射宿主 3001 端口（`docker port gitea` 确认 22/tcp→3001，22 是系统 SSH、2222 是其他服务）；`git remote set-url origin ssh://git@192.168.1.25:3001/jingma/jinglei-chat.git`。
+- **验证**：`ssh -p 3001 git@192.168.1.25` 返回 `Hi there, jingma!`；连续 5 次 `git ls-remote` 与 fetch / push dry-run 全部一次成功，无认证失败。PAT API 在本部署返回 404，故未采用 PAT 方案。

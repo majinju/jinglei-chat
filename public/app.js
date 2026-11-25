@@ -500,7 +500,11 @@ class VoiceClient {
           // P10：只有服务端明确报告本终端残留通话状态时才清理。
           // 此前每次 welcome 都无条件 reset-call，会把同账号其他终端正在进行
           // 的呼叫一起挂断（手机呼叫电脑无反应的主因之一）。
-          if (this.serverCallState && this.serverCallState !== 'idle') {
+          // P35：转交来电的 WebView 重连时服务端已恢复 ringing 并会补发 incoming，
+          // 此时不能 reset-call，否则刚恢复的来电被立刻清掉。
+          if (msg.resumedRing) {
+            this.serverCallState = 'ringing';
+          } else if (this.serverCallState && this.serverCallState !== 'idle') {
             this.sendQuiet({ type: 'reset-call' });
             this.serverCallState = 'idle';
           }

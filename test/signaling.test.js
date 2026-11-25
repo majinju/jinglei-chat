@@ -756,3 +756,46 @@ test('反向呼叫（apiCall）：前台终端优先，多个终端里挑醒着�
   assert.equal(hub.clients.get(awake).state, CLIENT_STATE.CALLING, '应由前台终端发起');
   assert.equal(hub.clients.get(asleep).state, CLIENT_STATE.IDLE);
 });
+
+// ============ P35：转交后 WebView 短暂断连不应误挂主叫 ============
+test('P35：后台来电转交 WebView 后短暂断连重连，主叫不被误挂且来电恢复', async () => {
+  const hub = new SignalingHub({ notifyRingGraceMs: 5000 });
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'android-key', userId: 22 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+  hub.detach(webview); // WebView 退后台断开，只剩后台信使
+
+  // 主叫呼叫 → 后台信使代振铃 → 回前台转交 WebView
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22, video: true }));
+  assert.ok(messenger.last('incoming'));
+  const callId = messenger.last('incoming').callId;
+  // WebView 回前台重连（复用同一 clientKey），服务端把后台信使的来电转交回来
+  const webviewBack = new FakeSocket();
+  hub.attach(webviewBack, { clientKey: 'android-key', userId: 22 });
+  assert.equal(webviewBack.last('incoming')?.handedOff, true, 'WebView 应收到转交来电');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+  assert.equal(caller.last('calling')?.peerChanged, true, '主叫应收到目标变更');
+
+  // WebView 因 Activity 重建短暂断连
+  hub.detach(webviewBack);
+  assert.equal(caller.last('hangup'), undefined, '断连不能立刻给主叫发 peer-left');
+  assert.equal(hub.clients.get(caller).state, CLIENT_STATE.CALLING);
+  const handedOffClient = [...hub.byId.values()].find((c) => c.handedOff && !c.socket);
+  assert.ok(handedOffClient?.ringGraceUntil, '转交来电应进入宽限期');
+
+  // WebView 重连：重新弹来电，主叫仍振铃，接听可继续
+  const webview2 = new FakeSocket();
+  hub.attach(webview2, { clientKey: 'android-key', userId: 22 });
+  const welcome = webview2.last('welcome');
+  assert.equal(welcome?.resumedRing, true, 'welcome 应标记来电恢复');
+  assert.equal(welcome?.callState, CLIENT_STATE.RINGING);
+  assert.equal(webview2.last('incoming')?.callId, callId, '应重新弹同一来电');
+  assert.equal(caller.last('hangup'), undefined);
+
+  hub.handle(webview2, JSON.stringify({ type: 'accept' }));
+  assert.ok(caller.last('accepted'), '恢复后仍可正常接听');
+  assert.equal(caller.last('accepted').from, welcome.id);
+});
