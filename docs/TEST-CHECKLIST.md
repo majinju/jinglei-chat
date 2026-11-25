@@ -244,4 +244,11 @@ Web 浏览器（Edge 假媒体设备，登录 B=196）↔ 安卓真机 WebView�
 | 9.3 主题切换 | ✅ | 商务蓝→石墨黑 立即生效（bg 变化）+ `jinglei-chat-theme=graphite` 持久化，已还原 |
 | 环境受限 | ⏭ | 4.x 系统通知（浏览器端需授权弹窗+真机语义）、6.3/6.5/6.9/6.7（p23/24 假设备已覆盖主链路）、6.8 跨网双真机（既有遗留）、10.x 原生能力（Capacitor 真机） |
 
-**本轮结论**：生产 761bedf 全部可浏览器验证项通过，无新增缺陷。发现 `deployed.test.js` 10 用例过时需重写（非阻塞）。
+**本轮结论**：生产 761bedf 全部可浏览器验证项通过，无新增缺陷。
+
+### 2026-11-25 P39 补充：deployed.test.js 重写（10/10 打生产）
+- 旧 10 用例针对免登录演示页（`#myId/#tabCall`、未登录即可 `__voiceClient.state`），对全功能首页必然失败，已重写（提交 `8816067`）：
+  - 助手层新增登录流程（体验账号 A/B）与会议创建/加入助手（真实房间号，模式经 `#meetMode` 设值）；
+  - 三人会议降为双人（生产仅 A/B 两个体验账号）；原「视频开关/录音列表」断言改为 `_callFriend(196,video)` 直呼与 `recordBtn.is-recording`/`#recBadge` 状态断言（旧节点 `#videoToggle`/`#recordings` 已不存在）；
+  - 踩坑：Playwright `page.evaluate` 只能传一个参数（`Too many arguments`），多参要包对象。
+- 结果：`DEPLOY_URL=https://trimdata.cn:2006 node --test test/e2e/deployed.test.js` **10/10**（含生产 SFU mediasoup producer/consumer 真订阅、白板同步、会议文件传输内容校验、桌面共享、PiP）。
