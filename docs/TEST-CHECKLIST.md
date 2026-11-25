@@ -209,3 +209,39 @@ Web 浏览器（Edge 假媒体设备，登录 B=196）↔ 安卓真机 WebView�
 - **变更文件**：`MessengerService.java`（状态快照/重启/跨进程 action）、`JingleiNativePlugin.java`（自检/跳设置/重启）、
   `AndroidManifest.xml`（REQUEST_IGNORE_BATTERY_OPTIMIZATIONS）、`native-bridge.js`、`settings.js`、`index.html`、`styles.css`。
 - **验证**：`npm test` 与 `assembleDebug` 结果见本轮提交说明；真机需重新安装 debug APK 后按 38.1–38.9 验收。
+
+### 2026-11-25 P39 轮（生产部署 761bedf 后的线上全量验证）
+> 生产 HEAD `761bedf`（widget 页 + postMessage 来源校验 + VoiceClient 拆分）已部署 trimdata.cn:2006，
+> 本轮全部用例直接打生产环境，体验账号 A=19900000001 / B=19900000002。
+
+**自动化（假媒体设备，Edge headless，双 context）：**
+- `test/manual/p23-web2web-call.js` **7/7**：两端登录 WS 在线 → A 视频呼叫 B 无误报离线 → B 来电 → 双方 `pc=connected` → 挂断回 idle。覆盖 6.1/6.2/6.6 ✅
+- `test/manual/p24-web2web-misc.js` **8/8**：通讯录在线状态、双人消息收发、未读徽标 +2/清零、来电拒接、拒接回 idle。覆盖 3.2/3.6/5.2/6.4 ✅
+- 注：`test/e2e/deployed.test.js` 10 项全是旧演示页时代的选择器（`#myId/#tabCall`、`window.__voiceClient.state==='idle'` 未登录即可用），对现全功能首页已失效——属测试脚本过时，非线上缺陷，待重写。
+
+**浏览器人工走查（真实 Chrome + 体验账号 A，逐项）：**
+| 用例 | 结果 | 证据/备注 |
+|---|---|---|
+| 1.1 登录 | ✅ | `jinglei-session-token` 落 localStorage，WS 2s 内连上 |
+| 1.2 会话恢复 | ✅ | reload 后自动登录（3s 内 appShell 可见 + WS ready） |
+| 1.3 /api/me | ✅ | 页内 fetch 200 |
+| 1.4 退出登录 | ✅ | 回登录页；刷新不再自动登录（服务端会话失效） |
+| 2.1 四大页导航 | ✅ | navChat→viewChatList / navContacts→viewContacts / navMeet→viewMeet / navMoments→momentsView 依次正确 |
+| 3.1 会话列表 | ✅ | convList 含体验账号二，预览与时间正确 |
+| 3.3 本地缓存 | ✅ | reload 后列表秒开（IndexedDB） |
+| 3.4 图片消息 | ✅ | `chatImageInput` 发图 → 气泡 `<img class="chat-img">` dataURL 渲染 |
+| 3.5 文件消息 | ✅ | `chatFileInput` 发 txt/png → 「📎 xxx (0KB)」气泡 |
+| 5.1 好友列表 | ✅ | 管理员/系统消息/体验账号二 分组正确 |
+| 5.3 搜索 | ✅ | 添加好友页搜「体验账号二」命中 `19900000002 · 加好友` |
+| 5.4 加好友 | ✅ | 「好友申请已发送」toast（重复申请允许，属既有逻辑） |
+| 5.5 好友资料 | ✅ | 资料页显示昵称/uid/在线状态（注意行选择器是 `[data-friend]`） |
+| 7.1 发起会议 | ✅ | 创建 Q8A9Y2 → mesh 入会 → meetStage 可见（入会需数秒 mesh 协商）；截图 test/artifacts/p39-meeting-stage.png |
+| 7.5 离开会议 | ✅ | meetLeaveBtn → stage 隐藏、meetingActive=false |
+| 8.1 动态列表 | ✅ | momentsFeed mp-post 列表加载 |
+| 8.2 发布动态 | ✅ | 文本动态「刚刚」出现在流首 |
+| 8.3 点赞/评论 | ✅ | ♥ 已赞 1 + 「💬 评论 1」评论内容可见（测试动态已删除清理） |
+| 9.1 设置页 | ✅ | 资料/系统/记录/关于四栏 |
+| 9.3 主题切换 | ✅ | 商务蓝→石墨黑 立即生效（bg 变化）+ `jinglei-chat-theme=graphite` 持久化，已还原 |
+| 环境受限 | ⏭ | 4.x 系统通知（浏览器端需授权弹窗+真机语义）、6.3/6.5/6.9/6.7（p23/24 假设备已覆盖主链路）、6.8 跨网双真机（既有遗留）、10.x 原生能力（Capacitor 真机） |
+
+**本轮结论**：生产 761bedf 全部可浏览器验证项通过，无新增缺陷。发现 `deployed.test.js` 10 用例过时需重写（非阻塞）。
