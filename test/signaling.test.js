@@ -624,6 +624,50 @@ test('P26：原生上报后台后，休眠 WebView 不再抢占来电路由', as
   assert.equal(hub.clients.get(webview).awake, true, '回到前台应恢复活跃');
 });
 
+// ============ P36：后台状态同步鲁棒性（vivo WebView 误报防护） ============
+test('P36：后台信使 key 与 WebView 不一致时，bg-state 按 userId 兜底标记休眠并代振铃', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'web-key', userId: 22 });
+  // 启动时序/页面重载导致两边 key 对不上，仍不能让呼叫落到冻结的 WebView
+  hub.attach(messenger, { clientKey: 'stale-key', notifyOnly: true, userId: 22 });
+
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  assert.equal(hub.clients.get(webview).awake, false, 'userId 兜底应把 WebView 标为休眠');
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(webview.last('incoming'), undefined, '休眠 WebView 不应收到来电');
+  assert.equal(caller.last('calling').viaNotify, true, '应由后台信使代振铃');
+  assert.ok(messenger.last('incoming'));
+});
+
+test('P36：JS 误发 wake 后，原生心跳再次上报后台能纠正状态', async () => {
+  const hub = new SignalingHub();
+  const caller = new FakeSocket();
+  const webview = new FakeSocket();
+  const messenger = new FakeSocket();
+  hub.attach(caller, { clientKey: 'caller', userId: 11 });
+  hub.attach(webview, { clientKey: 'android-key', userId: 22 });
+  hub.attach(messenger, { clientKey: 'android-key', notifyOnly: true, userId: 22 });
+
+  // 原生 onPause 上报后台
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  assert.equal(hub.clients.get(webview).awake, false);
+  // 旧缓存 JS 的不可靠 visibilitychange 误发 wake（vivo 冻结前常见）
+  hub.handle(webview, JSON.stringify({ type: 'wake' }));
+  assert.equal(hub.clients.get(webview).awake, true, 'wake 会短暂把状态改回前台');
+  // 原生 10s 兜底心跳重新声明后台，必须纠正回来
+  hub.handle(messenger, JSON.stringify({ type: 'bg-state', foreground: false }));
+  assert.equal(hub.clients.get(webview).awake, false, '心跳应恢复权威后台状态');
+
+  hub.handle(caller, JSON.stringify({ type: 'call-friend', userId: 22 }));
+  assert.equal(webview.last('incoming'), undefined, '最终仍应走后台信使');
+  assert.equal(caller.last('calling').viaNotify, true);
+  assert.ok(messenger.last('incoming'));
+});
+
 test('P26：WebView 带同一 key 重连时，后台来电转交到 WebView 并可接听', async () => {
   const hub = new SignalingHub();
   const caller = new FakeSocket();

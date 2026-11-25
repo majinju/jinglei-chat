@@ -42,6 +42,8 @@ public class MainActivity extends BridgeActivity {
         super.onPause();
         MessengerService.appInForeground = false;
         MessengerService.syncBgState();
+        // P36：让 Web 层只更新本地 UI（后台提示/音频），不发 sleep/wake 覆盖服务端状态。
+        dispatchAppLifecycle("jinglei-app-pause");
     }
 
     @Override
@@ -51,11 +53,16 @@ public class MainActivity extends BridgeActivity {
         MessengerService.syncBgState();
         // P26：回到前台即移除后台来电提醒；来电本身由 WebView 的 incoming 弹窗接管。
         MessengerService.clearCallNotification(this);
-        // vivo 等机型 WebView 的 visibilitychange 不可靠，额外派发事件让 Web 层主动 wake。
-        if (bridge != null && bridge.getWebView() != null) {
-            bridge.getWebView().post(() -> bridge.getWebView().evaluateJavascript(
-                "window.dispatchEvent(new Event('jinglei-app-resume'))", null));
-        }
+        // P26/P36：原生权威事件，替代不可靠的 visibilitychange。
+        dispatchAppLifecycle("jinglei-app-resume");
+    }
+
+    /** P36：由原生生命周期向 WebView 派发权威前后台事件。 */
+    private void dispatchAppLifecycle(String event) {
+        if (bridge == null || bridge.getWebView() == null) return;
+        WebView webView = bridge.getWebView();
+        webView.post(() -> webView.evaluateJavascript(
+            "window.dispatchEvent(new Event('" + event + "'))", null));
     }
 
     @Override

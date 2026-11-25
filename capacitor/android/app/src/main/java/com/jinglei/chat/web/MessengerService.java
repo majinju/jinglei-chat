@@ -64,7 +64,9 @@ public class MessengerService extends Service {
     private final Runnable heartbeat = new Runnable() {
         @Override public void run() {
             sendBgState(ws);
-            handler.postDelayed(this, 25_000L);
+            // P36：缩短兜底心跳到 10s。onPause/onResume 已即时同步，这里主要防止
+            // 某些 ROM 丢掉单次消息后状态长期滞留，仍能快速恢复到权威值。
+            handler.postDelayed(this, 10_000L);
         }
     };
 

@@ -720,28 +720,45 @@ class VoiceClient {
   }
 
   _bindLifecycle() {
+    // P36：原生壳里 WebView 的 visibilityState / freeze / resume 在 vivo 等 ROM 上
+    // 不可靠——退后台冻结前会误报一次 visible=true，旧逻辑据此发 wake 并把服务端
+    // awake 改回 true，导致后台信使永不代振铃、呼叫落到已冻结的 WebView（「几秒后打不通」）。
+    // 原生壳一律以 Activity.onPause/onResume 为权威；JS 事件只做本地 UI，不改服务端状态。
+    const nativeShell = Boolean(window.JingleiNativeBridge?.isNative);
     document.addEventListener('visibilitychange', () => {
+      if (nativeShell) return;
       const visible = document.visibilityState === 'visible';
-      // P19：同步前后台给原生信使——后台由原生长连接弹通知，前台交给 WebView，避免重复。
       window.JingleiNativeBridge?.setAppForeground?.(visible);
       if (!visible) this.notifyHidden();
       else this.notifyVisible();
     });
-    // Chrome 冻结/解冻页面时触发
-    window.addEventListener('freeze', () => this.notifyHidden());
-    window.addEventListener('resume', () => this.notifyVisible());
-    window.addEventListener('pagehide', () => this.notifyHidden());
-    window.addEventListener('pageshow', () => this.notifyVisible());
-    // P26：原生 Activity.onResume 主动派发，绕开 vivo WebView visibilityState 不可靠的问题。
+    if (!nativeShell) {
+      // 纯浏览器：JS 事件仍是唯一权威
+      window.addEventListener('freeze', () => this.notifyHidden());
+      window.addEventListener('resume', () => this.notifyVisible());
+      window.addEventListener('pagehide', () => this.notifyHidden());
+      window.addEventListener('pageshow', () => this.notifyVisible());
+    }
+    // P26/P36：原生 Activity 生命周期事件——唯一权威来源。
     window.addEventListener('jinglei-app-resume', () => this.notifyVisible());
+    window.addEventListener('jinglei-app-pause', () => this.notifyHidden());
+  }
+
+  /** P36：原生壳里服务端 awake 只由原生 bg-state 控制，JS 不发 sleep/wake 覆盖它。 */
+  _nativeShell() {
+    return Boolean(window.JingleiNativeBridge?.isNative);
   }
 
   /** 进入后台：告知服务端进入休眠态（编号保留），不关闭通话连接 */
   notifyHidden() {
     if (this.hidden) return;
     this.hidden = true;
-    this.sendQuiet({ type: 'ping' });
-    this.sendQuiet({ type: 'sleep' });
+    // P36：原生壳由 Activity.onPause → bg-state 统一上报，JS 的 sleep 不再参与，
+    // 避免冻结前的误报事件把服务端状态改来改去。
+    if (!this._nativeShell()) {
+      this.sendQuiet({ type: 'ping' });
+      this.sendQuiet({ type: 'sleep' });
+    }
     if (this.state === 'connected') {
       this._setBgHint(true);
       this._showBgNotification();
@@ -752,7 +769,8 @@ class VoiceClient {
   /** 回到前台：恢复在线状态并继续播放远端音频 */
   notifyVisible() {
     this.hidden = false;
-    this.sendQuiet({ type: 'wake' });
+    // P36：同 notifyHidden——原生壳的 awake 由 Activity.onResume → bg-state 统一维护。
+    if (!this._nativeShell()) this.sendQuiet({ type: 'wake' });
     this._clearBgNotification();
     this._setBgHint(false);
     // 页面被冻结期间定时器可能未执行，这里主动检查并立即重连

@@ -169,7 +169,10 @@ public class JingleiNativePlugin extends Plugin {
     /** 同步 App 前后台：前台时原生不弹通知，避免与 WebView 重复。 */
     @PluginMethod
     public void setAppForeground(PluginCall call) {
-        MessengerService.appInForeground = call.getBoolean("foreground", true);
+        // P36：WebView 的 visibilitychange 在 vivo 等 ROM 上会在冻结前误报 visible=true，
+        // 旧逻辑据此把 appInForeground 改回 true，服务端随之认为终端在前台，
+        // 后台信使不再代振铃——表现为「退后台几秒后呼叫说对方离线」。
+        // 前后台状态只由 MainActivity.onPause/onResume 权威维护，忽略 JS 建议值。
         call.resolve();
     }
 
