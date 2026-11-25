@@ -7,7 +7,7 @@
   python capacitor/scripts/device-verify.py --only login,tabs # 只跑指定用例
 
 账号默认取 README 的体验账号，可用 --account/--password 覆盖（仅本地测试，不写代码）。
-截图与 JSON 报告输出到 test-artifacts/mobile-device/。
+截图与 JSON 报告输出到 test/artifacts/mobile-device/。
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ADB = Path(r"D:\android-sdk\platform-tools\adb.exe")
 PKG = "com.jinglei.chat.web"
 APK = ROOT / "capacitor" / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
-ART = ROOT / "test-artifacts" / "capacitor-device"
+ART = ROOT / "test/artifacts" / "capacitor-device"
 
 results = []
 

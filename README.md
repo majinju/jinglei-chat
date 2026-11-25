@@ -220,20 +220,32 @@ lib/
   db.js                数据层：建表/迁移/种子 + 全部 SQL 读写函数
   driver.js            驱动层：本地 SQLite 与线上 MySQL 二选一（统一 await 语义）
   schema-mysql.js      MySQL 建表 DDL（与 SQLite 侧一一对应）
+  origins.js           origin 归一化（票据父窗口来源绑定）
   signaling.js         信令中心：在线状态、1:1 呼叫、房间成员
   sfu.js               mediasoup worker/router 管理
   services/            鉴权、邮件、HTTP API、聊天服务
 public/                前端（无构建步骤的普通脚本）
   app.js               主控制器：通话 / 会议 / 布局
+  core/util.js         公共纯函数（含 postMessage 父窗口守卫）
   chat.js moments.js   聊天、通讯录、动态
   meeting.js           Mesh 会议媒体
   sfu-client.js        SFU 客户端
   filetransfer.js whiteboard.js
   styles.css
 desktop/               Electron 主进程、preload、悬浮窗
-scripts/               启动器、证书、隧道、演示数据
-test/                  标准测试 + acceptance（部署验收）
-docs/DESIGN.md         架构、数据模型、API、安全与测试说明
+mobile/                React Native 原生客户端（Android/iOS）
+capacitor/             Capacitor WebView 壳（兼容旧部署）
+scripts/
+  dev/                 本地启动器、证书、隧道、演示数据、图标生成
+  diag/                STUN/TURN 连通性诊断
+  ops/                 运维配置（Nginx 片段、CI、备份）
+test/                  按执行方式分目录，见 test/README.md
+  unit/ integration/ e2e/ desktop/ acceptance/ manual/ artifacts/
+docs/
+  DESIGN.md            架构、数据模型、API、安全与测试说明
+  TEST-CHECKLIST.md    历史真机验收清单
+  OPERATIONS.md        部署、备份与恢复规范
+  design/              设计参考资料
 ```
 
 ---

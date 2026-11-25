@@ -399,13 +399,12 @@ function createApp(options = {}) {
     hub.attach(ws, { clientKey: ws.clientKey, userId: ws.userId, notifyOnly: ws.notifyOnly });
     ws.on('message', (data) => {
       // P3：聊天类消息优先交 ChatService；返回 false 表示不是聊天消息，交回 signaling
-      if (ws.userId) {
-        let msg;
-        try { msg = JSON.parse(typeof data === 'string' ? data : data.toString()); } catch { /* 交回 signaling 处理错误 */ }
-        // 第三参传入当前连接对应的 client：请求-响应必须回给发起方，
-        // 否则同一账号多终端时可能回到已断开的旧连接（表现为"搜索无响应"）
-        if (msg && chatService.handle(ws.userId, msg, hub.clientForSocket(ws))) return;
-      }
+      let msg;
+      try { msg = JSON.parse(typeof data === 'string' ? data : data.toString()); } catch { /* 交回 signaling 处理错误 */ }
+      // 第三参传入当前连接对应的 client：请求-响应必须回给发起方，
+      // 否则同一账号多终端时可能回到已断开的旧连接（表现为"搜索无响应"）。
+      // 匿名连接也交给聊天层：meeting-check 不依赖登录态，其余类型内部静默忽略。
+      if (msg && chatService.handle(ws.userId, msg, hub.clientForSocket(ws))) return;
       hub.handle(ws, data);
     });
     ws.on('close', () => hub.detach(ws));

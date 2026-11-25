@@ -2726,22 +2726,26 @@ class VoiceClient {
     window.addEventListener('message', (e) => {
       if (!e?.data || e.data.type !== 'cs-call-state') return;
       if (this.dom.appsFrame?.contentWindow && e.source !== this.dom.appsFrame.contentWindow) return;
+      // 应用页是本站相对地址加载的，只接受同源回报
+      if (e.origin !== window.location.origin) return;
       this._appsCallState = e.data.state;
     });
-    // 网关内嵌组件（widget=1）由父窗口驱动：大屏按钮点一次就发一条 cs-call，
+    // 内嵌组件（widget=1）由父窗口驱动：大屏按钮点一次就发一条 cs-call，
     // 不必重载页面——常驻待命时它一直连着信令，随时能发起呼叫或被坐席呼叫。
+    // 票据只认证会话；这条命令通道必须用「父窗口 + 票据绑定 origin」单独校验，
+    // 否则任意拿到 window 引用的页面都能借已登录会话发起呼叫。
     if (this.widgetMode) {
       window.addEventListener('message', (e) => {
         const d = e.data || {};
-        if (d.type === 'cs-call') {
-          const flag = String(d.flag || '').trim();
-          if (!flag) return;
-          if (this.state !== 'idle') {
-            this.showToast('正在通话中，请先结束当前通话', 4000);
-            return;
-          }
-          this._dutyCall(flag);
+        if (d.type !== 'cs-call') return;
+        if (!window.jingleiChatUtil?.isTrustedParent?.(e)) return;
+        const flag = String(d.flag || '').trim();
+        if (!flag) return;
+        if (this.state !== 'idle') {
+          this.showToast('正在通话中，请先结束当前通话', 4000);
+          return;
         }
+        this._dutyCall(flag);
       });
     }
 
@@ -3121,12 +3125,16 @@ class VoiceClient {
     if (mapped === 'connected' && this.startedAt) {
       durationSec = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
     }
-    try {
-      window.parent.postMessage({
-        type: 'cs-call-state', state: mapped, durationSec,
-        peerName: this.peerName || null, ...extra,
-      }, '*');
-    } catch { /* 跨窗口不可达时忽略 */ }
+    // 目标 origin 必须显式：'*' 会把通话状态（含对端名称）交给任意父窗口。
+    // 可信来源来自票据绑定 + FRAME_ANCESTORS + 本站同源，未绑定则只回本站。
+    const payload = {
+      type: 'cs-call-state', state: mapped, durationSec,
+      peerName: this.peerName || null, ...extra,
+    };
+    const targets = window.jingleiChatUtil?.parentMessageTargets?.() || [];
+    for (const target of targets) {
+      try { window.parent.postMessage(payload, target); } catch { /* 跨窗口不可达时忽略 */ }
+    }
   }
 
   /** 状态文案：页面在后台时明确标注，避免用户误以为通话断了 */

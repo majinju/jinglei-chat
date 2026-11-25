@@ -201,11 +201,11 @@ Web 端仍是唯一功能实现源；Capacitor 壳只加载线上站点，保证
 | 图片/文件 | Blob 存 IndexedDB + 原生私有目录 `Documents/JingleiChat`，渲染替换为本地 blob URL | 仅 IndexedDB |
 | 设备/网络/分享/震动 | Capacitor 官方插件 | Web API |
 
-设置页「系统设置 → 原生能力 & 本地存储」展示运行模式、缓存统计，并提供权限申请与缓存清理。所有桥接 API 在浏览器环境安全降级；部署验收脚本 `test/p17-native-deployed.js` 覆盖桥接加载、降级、键值存储、聊天记录缓存与设置页统计。
+设置页「系统设置 → 原生能力 & 本地存储」展示运行模式、缓存统计，并提供权限申请与缓存清理。所有桥接 API 在浏览器环境安全降级；部署验收脚本 `test/manual/p17-native-deployed.js` 覆盖桥接加载、降级、键值存储、聊天记录缓存与设置页统计。
 
 ### P18 真机验收（2026-11-23，vivo V2303A / Android 16）
 
-通过 WebView 调试协议（CDP）直连真机跑 `test/p18-device-native.js`，18/18 全过。关键结论：
+通过 WebView 调试协议（CDP）直连真机跑 `test/manual/p18-device-native.js`，18/18 全过。关键结论：
 
 | 验收项 | 真机实测结果 |
 | --- | --- |
@@ -218,7 +218,7 @@ Web 端仍是唯一功能实现源；Capacitor 壳只加载线上站点，保证
 | 网络/设备/震动 | 分别返回 wifi / android / true |
 | 聊天记录缓存 | IndexedDB 模块可用，设置页显示缓存统计 |
 
-真机截图存于 `test/test-artifacts/p18-native-device/`。CDP 验证依赖：`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，PID 由 `adb shell ps | grep com.jinglei.chat.web` 获取。注意 adb 守护进程在部分环境会被反复重启，转发与连接须在同一条命令内连续执行。
+真机截图存于 `test/artifacts/p18-native-device/`。CDP 验证依赖：`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，PID 由 `adb shell ps | grep com.jinglei.chat.web` 获取。注意 adb 守护进程在部分环境会被反复重启，转发与连接须在同一条命令内连续执行。
 
 ### P19：后台消息通知（原生信使服务）+ 设置页留白修复
 
@@ -246,12 +246,12 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 
 **修复**：`MainActivity` 覆写 `onPause()` / `onResume()`，直接以原生 Activity 生命周期维护 `MessengerService.appInForeground = false/true`，完全不依赖 WebView 线程；JS 侧同步保留作为双保险。
 
-**验收脚本**：`test/p20-background-notify.js` 自包含一键执行——自动检测在线设备 → 安装最新 debug APK → 启动 App → 取 PID 建 WebView forward → CDP 连入 → 前台基线（实时到达 + 通知）→ HOME 进后台发消息（原生服务弹系统通知）→ 回前台读探针。用法 `node test/p20-background-notify.js`，可选 `ADB_SERIAL`/`SKIP_INSTALL=1` 等环境变量。前置：手机 USB 接入并授权调试。
+**验收脚本**：`test/manual/p20-background-notify.js` 自包含一键执行——自动检测在线设备 → 安装最新 debug APK → 启动 App → 取 PID 建 WebView forward → CDP 连入 → 前台基线（实时到达 + 通知）→ HOME 进后台发消息（原生服务弹系统通知）→ 回前台读探针。用法 `node test/manual/p20-background-notify.js`，可选 `ADB_SERIAL`/`SKIP_INSTALL=1` 等环境变量。前置：手机 USB 接入并授权调试。
 
 **去重权衡结论**：曾尝试"后台 WebView 不弹、只由原生弹"以去重，但 vivo WebView 后台 `visibilityState` 不可靠、且熄屏时 WebView 仍能弹通知，反而引入漏通知风险，故回退为「Web 层总弹 + 原生服务兜底」。通知栏同 groupKey 会合并（Web tag=`jinglei-chat-dm`，原生 tag=`jinglei-dm-<senderId>`），宁可重复不可漏。真机 P20 最终 **7/7**（通知来源 web+native 双保险均命中）。
 
 ### P21：全功能真机深度验收
-`test/p21-full-regression.js`（CDP 驱动 Capacitor WebView）覆盖 Web 全部核心模块，真机 **24/24 通过**：登录与 WS 在线、四大标签导航（底部 rail `.active` 判定）、会话列表与搜索、私聊发送、IndexedDB 本地缓存、通讯录搜索与呼叫入口、发起会议、聊聊动态发布与点赞、设置四分栏、原生能力区、系统通知、头像。截图存 `test/test-artifacts/p21-full/`。踩坑：移动端底部导航用 `.active` 判定比文案更稳；会话列表项 class 是 `.conv-row`；从聊聊切回聊天可能停在会话详情（点 `#chatBackBtn` 返回列表）；`dumpsys notification` 需 `--noredact`。
+`test/manual/p21-full-regression.js`（CDP 驱动 Capacitor WebView）覆盖 Web 全部核心模块，真机 **24/24 通过**：登录与 WS 在线、四大标签导航（底部 rail `.active` 判定）、会话列表与搜索、私聊发送、IndexedDB 本地缓存、通讯录搜索与呼叫入口、发起会议、聊聊动态发布与点赞、设置四分栏、原生能力区、系统通知、头像。截图存 `test/artifacts/p21-full/`。踩坑：移动端底部导航用 `.active` 判定比文案更稳；会话列表项 class 是 `.conv-row`；从聊聊切回聊天可能停在会话详情（点 `#chatBackBtn` 返回列表）；`dumpsys notification` 需 `--noredact`。
 
 ### P22：真机反馈四项修复（状态栏 / 通知跳转 / 通话路由）
 
@@ -268,7 +268,7 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 - `detach` 增强：振铃中某终端断开只从 `ringTargets` 剔除，全部不可达才发 `peer-left`；notifyOnly 终端断开不误挂主叫。
 - 关于 TURN：生产早已部署 coturn 并通过 WS `welcome.iceServers` 下发 `turn:trimdata.cn:40016`（含凭据），跨网打洞有兜底；"一直连接中"确系信令路由错乱而非缺 TURN。
 
-**测试资产**：`test/CHECKLIST.md`（全系统测试清单）；`test/p22-call-e2e.js`（CDP 驱动真机 + 模拟 B 双连接的通话端到端验收，7/7）；`test/signaling.test.js` 新增 2 个 P22 用例（notifyOnly 不参与呼叫路由、振铃单终端断开不误挂）；截图 `test/test-artifacts/p22-*.png`。
+**测试资产**：`docs/TEST-CHECKLIST.md`（全系统测试清单）；`test/manual/p22-call-e2e.js`（CDP 驱动真机 + 模拟 B 双连接的通话端到端验收，7/7）；`test/unit/signaling.test.js` 新增 2 个 P22 用例（notifyOnly 不参与呼叫路由、振铃单终端断开不误挂）；截图 `test/artifacts/p22-*.png`。
 
 ### P23/P24：双 Web 端真实 WebRTC 对测
 按用户"用 Web 端相互测试"的要求，用系统 Edge + 假媒体设备参数（`--use-fake-device-for-media-stream` / `--use-fake-ui-for-media-stream`），两个独立 browser context 分别登录体验账号 A/B，进行真实 WebRTC 端到端对测（非模拟信令，是两条真实浏览器 + 真实 RTCPeerConnection）：
@@ -301,7 +301,7 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 - 转交：WebView 带同一 key 重连（或回前台 `wake`）时，服务端把代振铃来电转交回 WebView，并给主叫补发 `peerChanged` 的 `calling` 更新目标编号，保证 offer/ICE 发往正确终端。
 - 稳定性：用 `wsGeneration` 隔离旧 WS 的关闭回调，避免重复 `startMessenger` 造成「建连-关闭-重连」风暴打断振铃。
 
-**验收**：`test/p26-background-call.js` 真机 **9/9**（后台呼叫不报离线→原生来电通知→回前台 incoming→双方 `pc=connected`→挂断回 idle）；`test/signaling.test.js` 新增 4 个 P26 用例（不顶替编号、后台上报、代振铃转交、转交后可接听）；`npm test` 113 项 89 pass / 0 fail / 24 skip。回归：P25 11/11、P23 7/7。
+**验收**：`test/p26-background-call.js` 真机 **9/9**（后台呼叫不报离线→原生来电通知→回前台 incoming→双方 `pc=connected`→挂断回 idle）；`test/unit/signaling.test.js` 新增 4 个 P26 用例（不顶替编号、后台上报、代振铃转交、转交后可接听）；`npm test` 113 项 89 pass / 0 fail / 24 skip。回归：P25 11/11、P23 7/7。
 
 ### P27：用户反馈四项收尾（来电全屏提醒 / 安全区 / 空录音记录 / 常驻通知）
 1. **后台来电"通知刚出来就显示离线"**：生产日志显示原生后台信使 WS 会因重复 `startMessenger` 或网络抖动断开；旧逻辑在振铃终端断开时立刻给主叫发 `hangup(peer-left)`。修复：
@@ -316,7 +316,7 @@ WebView 退到后台被系统冻结，JS 与 WebSocket 停止运行，消息无�
 **验证**：`npm test` 116 项 → 92 pass / 0 fail / 24 skip；新增 P27 信令 2 例（信使断开不清来电、重连接管、宽限期到期未接听）与 DB 1 例（过滤无文件通话记录）；`test/p24-web2web-misc.js` 修正断言：同账号多个终端同时振铃时，拒绝其中一端后主叫继续振铃属正确行为。生产 HEAD `def3c0e`，HTTPS 200，静态资源已包含 P27 改动。
 
 ### P28：安卓图标统一为 Web 端 logo / Web 端隐藏原生能力分区
-1. **图标替换**：此前安卓启动器与启动页仍是 Capacitor 默认图标（蓝色 X / 机器人）。新增 `scripts/gen-android-assets.js`，用系统 Edge 渲染 Web 端通用图标 `public/logo.svg`（蓝色圆环 + 闪电 + "静雷"），生成：
+1. **图标替换**：此前安卓启动器与启动页仍是 Capacitor 默认图标（蓝色 X / 机器人）。新增 `scripts/dev/gen-android-assets.js`，用系统 Edge 渲染 Web 端通用图标 `public/logo.svg`（蓝色圆环 + 闪电 + "静雷"），生成：
    - 各密度 `mipmap-*` 的 `ic_launcher.png`（白底方形）、`ic_launcher_round.png`（白底圆形）；
    - 自适应图标前景 `ic_launcher_foreground.png`（透明底，logo 缩至 66/108dp 安全区），背景色维持白色；
    - 全部 `drawable*` 下的 `splash.png`，启动页与桌面图标视觉统一。

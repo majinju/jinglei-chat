@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const { chromium } = require('playwright-core');
 const { BASE, SSH_HOST, MYSQL_PWD, mysql, findChrome, sleep } = require('./_env');
 
-const OUT = 'test-artifacts/p12-deployed';
+const OUT = 'test/artifacts/p12-deployed';
 const SFX = Date.now().toString().slice(-6);
 fs.mkdirSync(OUT, { recursive: true });
 

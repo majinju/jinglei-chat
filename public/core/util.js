@@ -73,5 +73,55 @@
     }[state] || '';
   }
 
-  window.jingleiChatUtil = { escapeHtml, getClientKey, statusText, avatarUrl, avatarHtml, setAvatar };
+  // -------------------------------------------------------------- postMessage 守卫
+  // 票据兑换时由服务端下发可信父窗口 origin（票据声明 + FRAME_ANCESTORS 全局白名单）。
+  // 二者都不是「网关专用」：任何集成方签票时声明自己的 origin 即可，没有硬编码域名。
+
+  function normalizeOrigin(value) {
+    if (typeof value !== 'string') return '';
+    const raw = value.trim();
+    if (!raw || raw === '*' || raw === 'null') return '';
+    try {
+      const url = new URL(raw);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) return '';
+      if (url.pathname !== '/' || url.search || url.hash) return '';
+      return url.origin;
+    } catch {
+      return '';
+    }
+  }
+
+  function originsOf(value) {
+    const parts = Array.isArray(value) ? value : String(value ?? '').split(/[\s,]+/);
+    const out = [];
+    for (const part of parts) {
+      const origin = normalizeOrigin(part);
+      if (origin && !out.includes(origin)) out.push(origin);
+    }
+    return out;
+  }
+
+  function widgetParentOrigins() {
+    return originsOf(window.__widgetParentOrigins);
+  }
+
+  /** 入站：必须是自己的父窗口，且来源在票据绑定/全局白名单内（同源父窗口始终允许） */
+  function isTrustedParent(event) {
+    if (!event || !event.source || event.source !== window.parent) return false;
+    const origin = event.origin || '';
+    if (origin === window.location.origin) return true;
+    return widgetParentOrigins().includes(normalizeOrigin(origin));
+  }
+
+  /** 出站：显式目标 origin，永不使用 '*' */
+  function parentMessageTargets() {
+    const targets = new Set(widgetParentOrigins());
+    if (window.location.origin && window.location.origin !== 'null') targets.add(window.location.origin);
+    return [...targets];
+  }
+
+  window.jingleiChatUtil = {
+    escapeHtml, getClientKey, statusText, avatarUrl, avatarHtml, setAvatar,
+    normalizeOrigin, originsOf, isTrustedParent, parentMessageTargets, widgetParentOrigins,
+  };
 })();

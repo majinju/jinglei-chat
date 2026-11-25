@@ -30,10 +30,17 @@
    * 跨站 iframe（网关大屏）里第三方 Cookie 会被浏览器拦掉，服务端因此同时返回 session 令牌：
    * 后续 REST 用 `x-session-token` 头、WebSocket 用 `?st=` 携带，媒体/信令都不依赖 Cookie。
    */
-  function installTokenBridge(token) {
+  function installTokenBridge(token, parentOrigins) {
     if (!token) return;
     window.__widgetSessionToken = token;
     try { sessionStorage.setItem('webth_session_token', token); } catch { /* ignore */ }
+    // 票据兑换时服务端下发可信父窗口 origin（票据声明 + FRAME_ANCESTORS）。
+    // 刷新页面后从 sessionStorage 恢复，避免守卫在重进后失效。
+    if (Array.isArray(parentOrigins) && parentOrigins.length) {
+      window.__widgetParentOrigins = window.jingleiChatUtil?.originsOf
+        ? window.jingleiChatUtil.originsOf(parentOrigins) : parentOrigins;
+      try { sessionStorage.setItem('webth_parent_origins', JSON.stringify(window.__widgetParentOrigins)); } catch { /* ignore */ }
+    }
     const base = window.fetch ? window.fetch.bind(window) : null;
     if (!base || window.__widgetFetchPatched) return;
     window.__widgetFetchPatched = true;
@@ -67,7 +74,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || data.error || '网关自动登录失败');
       // 跨站 iframe 拿不到 Cookie，用令牌接续身份（同源页面 Cookie 已生效，令牌只是兜底）
-      installTokenBridge(data.session);
+      installTokenBridge(data.session, data.parentOrigins);
       exchanged = { flag: data.flag || 'duty', targetUserId: Number(data.targetUserId) || 0 };
       url.searchParams.delete('ticket');
       history.replaceState(null, '', url.pathname + url.search + url.hash);
@@ -75,12 +82,13 @@
     return pendingExchange;
   }
 
-  // P29：父窗口（网关大屏）点击通话中的按钮请求挂断
+  // 父窗口请求挂断：校验「确实是自己的父窗口 + 来源在票据/全局白名单内」。
+  // 只靠票据登录并不足以保护这条命令通道——任意页面拿到 window 引用都能 postMessage。
   window.addEventListener('message', (e) => {
-    if (e?.data && e.data.type === 'cs-hangup') {
-      const vc = window.__voiceClient;
-      try { vc?.endCall?.(true, 'hangup'); } catch { /* ignore */ }
-    }
+    if (e?.data?.type !== 'cs-hangup') return;
+    if (!window.jingleiChatUtil?.isTrustedParent?.(e)) return;
+    const vc = window.__voiceClient;
+    try { vc?.endCall?.(true, 'hangup'); } catch { /* ignore */ }
   });
 
   // 票据兑换的 Promise 暴露给 app.js：WS 首连要等令牌就绪，否则会被 401 拒绝。
@@ -95,7 +103,8 @@
   // 刷新/重进（iframe 内重新加载）后从本标签页会话恢复令牌，避免退回登录页
   try {
     const saved = sessionStorage.getItem('webth_session_token');
-    if (saved) installTokenBridge(saved);
+    const savedOrigins = JSON.parse(sessionStorage.getItem('webth_parent_origins') || '[]');
+    if (saved) installTokenBridge(saved, savedOrigins);
   } catch { /* ignore */ }
 
   window.webthDutyGateway = {

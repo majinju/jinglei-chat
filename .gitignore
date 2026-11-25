@@ -4,8 +4,7 @@ certs/
 .DS_Store
 
 # 测试与截图产物
-test/test-artifacts/
-test-artifacts/
+test/artifacts/
 tmp-dev/
 
 # 环境变量与持久化数据（密钥/数据库绝不入库）

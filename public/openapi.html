@@ -92,7 +92,8 @@
       <p>网关大屏上只有一个按钮，配置里也只有两项：<b>服务端地址</b> 和 <b>接入密钥</b>。它永远只发一个请求：</p>
       <pre><code>POST {服务端地址}/api/open/v1/ticket
   header  x-api-key: &lt;接入密钥&gt;
-  body    { "account": "&lt;网关编号&gt;", "flag": "&lt;服务标志&gt;", "video": false }
+  body    { "account": "&lt;网关编号&gt;", "flag": "&lt;服务标志&gt;", "video": false,
+            "parentOrigin": "&lt;承载页面 origin，可选但推荐&gt;" }
   &lt;-      { "ticket": "...", "expiresIn": 90, "webUrl": "https://.../..." }</code></pre>
       <p>这个「服务端」可以是本平台，也可以是客户自己的值守系统。<b>谁按这份规范应答，网关就听谁的</b>；网关不关心对方是谁、在哪、有几个坐席。</p>
       <div class="note">
@@ -254,15 +255,17 @@ DUTY_GATEWAY_NO=100000100008           # 网关编号，缺省取本机 SN</code
       <pre><code>curl -s -X POST https://&lt;服务端&gt;/api/open/v1/ticket \
   -H 'Content-Type: application/json' \
   -H 'x-api-key: &lt;接入密钥&gt;' \
-  -d '{"account":"100000100008","flag":"default"}'</code></pre>
+  -d '{"account":"100000100008","flag":"default","parentOrigin":"https://my-console.example:8443"}'</code></pre>
       <h3>7.3 通话页（webUrl）的最小契约</h3>
-      <p>这里只约束<b>页面与网关大屏之间怎么通信</b>，不约束界面长什么样。按钮文案、来电提示、通话计时、挂断后怎么复位，是各网关管理系统自己的事，本文档不涉及。</p>
+      <p>这里只约束<b>页面与承载它的父页面之间怎么通信</b>，不约束界面长什么样，也不假定父页面一定是网关。按钮文案、来电提示、通话计时、挂断后怎么复位，是各集成方管理系统自己的事，本文档不涉及。</p>
       <ul>
-        <li>必须是 <b>HTTPS</b>：父页面（网关大屏）也是 HTTPS，否则浏览器不给跨域 iframe 麦克风权限；</li>
-        <li>响应头允许被网关 origin 嵌入：<code>Content-Security-Policy: frame-ancestors &lt;网关 origin&gt;</code>，不能下发 <code>X-Frame-Options: DENY</code>；</li>
-        <li>向父窗口回报状态：<code>postMessage({ type:'cs-call-state', state:'calling'|'connected'|'idle'|'failed', durationSec })</code>；</li>
-        <li>收到 <code>postMessage({ type:'cs-hangup' })</code> 时挂断。</li>
+        <li>必须是 <b>HTTPS</b>：父页面也是 HTTPS，否则浏览器不给跨域 iframe 麦克风权限；</li>
+        <li>响应头允许被父页面 origin 嵌入：<code>Content-Security-Policy: frame-ancestors &lt;父页面 origin&gt;</code>，不能下发 <code>X-Frame-Options: DENY</code>；</li>
+        <li><b>签票时声明父页面 origin</b>：<code>parentOrigin</code> 写进票据（可多个，空格/逗号分隔），或由服务端配置 <code>FRAME_ANCESTORS</code> 全局白名单；</li>
+        <li>向父窗口回报状态：<code>postMessage({ type:'cs-call-state', state:'calling'|'connected'|'idle'|'failed', durationSec })</code>，<b>targetOrigin 必须是声明过的具体 origin，不能是 <code>'*'</code></b>；</li>
+        <li>收到 <code>postMessage({ type:'cs-hangup' })</code> 时挂断；页面只接受「自己的父窗口 + 已声明 origin」发来的命令，其它来源一律忽略。</li>
       </ul>
+      <p class="muted">说明：票据只认证会话，<code>postMessage</code> 是浏览器内的另一条命令通道（不携带 Cookie/票据）。所以除了登录，还要把「谁有权发命令」显式绑定到票据上——这就是 <code>parentOrigin</code> 的作用。未声明时跨源命令一律拒绝（同源嵌入不受影响），这是 fail-close 而非网关专用限制。</p>
       <p class="muted">可只返回 <code>ticket</code> 让网关追加到地址上，也可把票据直接拼进 <code>webUrl</code> 自带；相对地址按服务端地址补全。</p>
       <div class="note">网关大屏需要跑在<b>安全上下文</b>里（HTTPS，且证书被大屏浏览器信任），否则浏览器不会把麦克风交给跨域 iframe。这一条属于网关部署要求，写在本平台的部署文档里，不属于对第三方的协议约束。</div>
     </section>
