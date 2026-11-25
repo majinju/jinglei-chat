@@ -46,8 +46,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
-        MessengerService.appInForeground = false;
-        MessengerService.syncBgState();
+        // P37：信使在独立进程，写 SP 供其读取 + startService 通知立即同步。
+        syncMessengerForeground(false);
         // P36：让 Web 层只更新本地 UI（后台提示/音频），不发 sleep/wake 覆盖服务端状态。
         dispatchAppLifecycle("jinglei-app-pause");
     }
@@ -55,12 +55,18 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        MessengerService.appInForeground = true;
-        MessengerService.syncBgState();
+        syncMessengerForeground(true);
         // P26：回到前台即移除后台来电提醒；来电本身由 WebView 的 incoming 弹窗接管。
         MessengerService.clearCallNotification(this);
         // P26/P36：原生权威事件，替代不可靠的 visibilitychange。
         dispatchAppLifecycle("jinglei-app-resume");
+    }
+
+    /** P37：跨进程同步前后台状态到 :messenger 服务。 */
+    private void syncMessengerForeground(boolean foreground) {
+        getSharedPreferences(MessengerService.PREFS, MODE_PRIVATE)
+            .edit().putBoolean(MessengerService.PREF_FOREGROUND, foreground).apply();
+        MessengerService.syncForeground(this, foreground);
     }
 
     /** P36：由原生生命周期向 WebView 派发权威前后台事件。 */

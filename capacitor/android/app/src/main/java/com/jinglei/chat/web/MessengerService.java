@@ -33,20 +33,24 @@ import okio.ByteString;
  */
 public class MessengerService extends Service {
     private static final String TAG = "JingleiMessenger";
-    private static final String PREFS = "jinglei_messenger";
+    static final String PREFS = "jinglei_messenger";
     static final String PREF_COOKIE = "cookie";
     static final String PREF_SELF_ID = "selfId";
     static final String PREF_CONTACTS = "contacts";
     static final String PREF_ENABLED = "enabled";
     static final String PREF_CLIENT_KEY = "clientKey";
+    // P37：服务改为独立进程 :messenger，静态变量不再跨进程共享，前后台状态改存 SharedPreferences。
+    static final String PREF_FOREGROUND = "foreground";
+    // 跨进程 action：主进程 Activity 通过这些动作通知信使进程同步状态/清通知。
+    static final String ACTION_SYNC = "com.jinglei.chat.web.messenger.SYNC";
+    static final String ACTION_CLEAR_CALL = "com.jinglei.chat.web.messenger.CLEAR_CALL";
+    static final String EXTRA_FOREGROUND = "foreground";
 
     // P27：换 ID 让旧设备的 LOW 通道升级为 MIN（Android 不允许直接改已有通道的重要级别）
     private static final String SVC_CHANNEL = "jinglei_messenger_svc_min";
     private static final String MSG_CHANNEL = "jinglei_messages";
     private static final int SVC_NOTIF_ID = 1001;
 
-    /** App 是否在前台：前台时原生不弹通知，交给 WebView。 */
-    static volatile boolean appInForeground = true;
     /** 服务是否正在运行。 */
     static volatile boolean running = false;
     /** 当前来电通知 id，主叫取消或回到前台时清除。 */
@@ -70,16 +74,42 @@ public class MessengerService extends Service {
         }
     };
 
+    /** P37：App 是否在前台——独立进程下以主进程写入的 SharedPreferences 为准。 */
+    private boolean appInForeground() {
+        return prefs().getBoolean(PREF_FOREGROUND, true);
+    }
+
     /** P26：把 Activity 生命周期判定出的前后台状态同步给服务端，避免误振铃休眠的 WebView。 */
-    private static void sendBgState(WebSocket socket) {
+    private void sendBgState(WebSocket socket) {
         if (socket == null) return;
         try {
-            socket.send("{\"type\":\"bg-state\",\"foreground\":" + appInForeground + "}");
+            socket.send("{\"type\":\"bg-state\",\"foreground\":" + appInForeground() + "}");
         } catch (Exception ignored) {}
     }
 
-    /** Activity.onPause/onResume 立即同步，不等下一次心跳。 */
-    static void syncBgState() { sendBgState(activeWs); }
+    /**
+     * P37：主进程（Activity）跨进程请求同步状态。独立进程下静态方法调用只作用于调用方，
+     * 必须 startService 带 extra 把动作送到 :messenger 进程执行。
+     */
+    static void syncForeground(Context ctx, boolean foreground) {
+        Intent i = new Intent(ctx, MessengerService.class).setAction(ACTION_SYNC)
+            .putExtra(EXTRA_FOREGROUND, foreground);
+        startSafely(ctx, i);
+    }
+
+    static void clearCallNotification(Context ctx) {
+        Intent i = new Intent(ctx, MessengerService.class).setAction(ACTION_CLEAR_CALL);
+        startSafely(ctx, i);
+    }
+
+    private static void startSafely(Context ctx, Intent i) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
+            else ctx.startService(i);
+        } catch (Exception ignored) {
+            try { ctx.startService(i); } catch (Exception ignored2) {}
+        }
+    }
     private final Runnable reconnect = new Runnable() {
         @Override public void run() { connect(); }
     };
@@ -103,6 +133,18 @@ public class MessengerService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // P37：处理来自主进程的跨进程动作。这些 startService 也会走到这里，
+        // 不能每次都 connect()（否则打断 WS），只有真正需要建连时才 connect。
+        if (intent != null && ACTION_SYNC.equals(intent.getAction())) {
+            boolean foreground = intent.getBooleanExtra(EXTRA_FOREGROUND, true);
+            prefs().edit().putBoolean(PREF_FOREGROUND, foreground).apply();
+            sendBgState(ws);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_CLEAR_CALL.equals(intent.getAction())) {
+            clearCallNotificationLocked();
+            return START_STICKY;
+        }
         connect();
         return START_STICKY;
     }
@@ -216,7 +258,7 @@ public class MessengerService extends Service {
             return;
         }
         if ("hangup".equals(type) || "rejected".equals(type)) {
-            clearCallNotification(this);
+            clearCallNotificationLocked();
             return;
         }
         if (!"dm-message".equals(type)) return;
@@ -229,7 +271,7 @@ public class MessengerService extends Service {
         int senderId = message.optInt("senderId", msg.optInt("peerId", 0));
         if (selfId != 0 && senderId == selfId) return;
         // 前台由 WebView 弹通知，原生跳过
-        if (appInForeground) return;
+        if (appInForeground()) return;
         String content = message.optString("content", "");
         String kind = message.optString("kind", "text");
         String body = "image".equals(kind) ? "[图片]" : "file".equals(kind) ? "[文件]" : content;
@@ -279,13 +321,13 @@ public class MessengerService extends Service {
         } catch (SecurityException ignored) {}
     }
 
-    /** 主叫取消或 App 回到前台时，移除后台来电通知。 */
-    static void clearCallNotification(Context ctx) {
+    /** 主叫取消或 App 回到前台时，移除后台来电通知（信使进程内部直接调用）。 */
+    private void clearCallNotificationLocked() {
         int id = activeCallId;
         if (id == 0) return;
         activeCallId = 0;
         try {
-            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(id);
+            ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(id);
         } catch (Exception ignored) {}
     }
 

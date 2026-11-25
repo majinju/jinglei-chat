@@ -24,9 +24,13 @@
 
         </activity>
 
-        <!-- P19：后台信使服务——WebView 冻结时维持 WS 长连接并弹系统通知 -->
+        <!-- P19：后台信使服务——WebView 冻结时维持 WS 长连接并弹系统通知。
+             P37：独立进程 :messenger——vivo 等 ROM 退后台会把 WebView 所在主进程冻结
+             （WakeLock DISABLED/mIsFrozen），同进程的服务与 WS 一并冻死、断线后无法重连。
+             拆到独立进程后主进程被冻结时信使仍能保活长连接、收到来电立刻弹全屏通知。 -->
         <service
             android:name=".MessengerService"
+            android:process=":messenger"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
