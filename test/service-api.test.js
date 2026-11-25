@@ -177,3 +177,35 @@ test('反向呼叫：呼叫方自身不在线时给出「打开工作台」的�
     '反向呼叫必须先判断呼叫方有没有在线终端',
   );
 });
+
+test('客服配置页：提示用浮层 toast、字段用选择器、页签进入即查询', () => {
+  const html = fs.readFileSync(path.join(root, 'public/duty.html'), 'utf8');
+  const ui = fs.readFileSync(path.join(root, 'public/duty-ui.js'), 'utf8');
+  const duty = fs.readFileSync(path.join(root, 'lib/services/duty.js'), 'utf8');
+  const api = fs.readFileSync(path.join(root, 'lib/services/api.js'), 'utf8');
+
+  // ① 提示：右上角浮层，带 aria-live；不再用页内那行 .duty-msg 红字
+  assert.ok(html.includes('id="dutyToast"'), '要有 toast 容器');
+  assert.ok(/class="duty-toast-stack"[^>]*aria-live="polite"/.test(html), 'toast 要对读屏器可见');
+  assert.ok(html.includes('.duty-toast-stack'), 'toast 用独立类名，避开全局 .toast 底部定位');
+  assert.ok(ui.includes('function msg('), '提示统一走 msg → toast');
+  assert.ok(ui.includes("querySelectorAll('input[data-picker]')"), '提示不再依赖页内红字元素');
+
+  // ② 选择器：服务单位 / 网关 / 人员 / 坐席都是点选，不是纯手输
+  for (const kind of ['units', 'gateways', 'users', 'seats']) {
+    assert.ok(html.includes(`data-picker="${kind}"`), `要有 ${kind} 选择器`);
+    assert.ok(ui.includes(`${kind}: async`), `选择器要有 ${kind} 数据源`);
+  }
+  assert.ok(api.includes("'/api/duty/gateways'"), '后端要提供网关候选接口');
+  assert.ok(duty.includes('async function listGateways'), '网关候选只列已登记账号');
+  assert.ok(duty.includes('u.is_gateway=1'), '不能把普通账号当网关候选');
+
+  // ③ 页签进入即查询：不能再停在「点一下查询才有内容」
+  assert.ok(ui.includes('state.loaded'), '要有页签加载状态，避免重复请求');
+  assert.ok(/tab === 'units'[\s\S]{0,120}loadUnits\(1\)/.test(ui), '进入服务单位页即加载');
+  assert.ok(/tab === 'devices'[\s\S]{0,120}loadDevices\(1\)/.test(ui), '进入设备接入页即加载');
+  assert.ok(/tab === 'seats'[\s\S]{0,320}loadSeatUnit/.test(ui), '进入坐席页即加载坐席');
+
+  // ④ 自适应：动效在 reduced-motion 下关闭
+  assert.ok(html.includes('prefers-reduced-motion: reduce'), '要尊重减少动效设置');
+});
