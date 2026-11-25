@@ -266,6 +266,7 @@ DUTY_GATEWAY_NO=100000100008           # 网关编号，缺省取本机 SN</code
         <li>收到 <code>postMessage({ type:'cs-hangup' })</code> 时挂断；页面只接受「自己的父窗口 + 已声明 origin」发来的命令，其它来源一律忽略。</li>
       </ul>
       <p class="muted">说明：票据只认证会话，<code>postMessage</code> 是浏览器内的另一条命令通道（不携带 Cookie/票据）。所以除了登录，还要把「谁有权发命令」显式绑定到票据上——这就是 <code>parentOrigin</code> 的作用。未声明时跨源命令一律拒绝（同源嵌入不受影响），这是 fail-close 而非网关专用限制。</p>
+      <p class="muted">签票返回的 <code>webUrl</code> 指向专用通话页 <code>/widget.html?ticket=...&amp;widget=1</code>：它只加载认证与呼叫所需脚本（复用与完整工作台相同的通话实现），不加载聊天、会议、白板与 mediasoup，首屏体积显著小于完整首页。直接访问 <code>/</code> 的完整首页也会随参数自动呼叫，但嵌 iframe 请用 <code>webUrl</code>。</p>
       <p class="muted">可只返回 <code>ticket</code> 让网关追加到地址上，也可把票据直接拼进 <code>webUrl</code> 自带；相对地址按服务端地址补全。</p>
       <div class="note">网关大屏需要跑在<b>安全上下文</b>里（HTTPS，且证书被大屏浏览器信任），否则浏览器不会把麦克风交给跨域 iframe。这一条属于网关部署要求，写在本平台的部署文档里，不属于对第三方的协议约束。</div>
     </section>

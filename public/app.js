@@ -49,6 +49,13 @@ const HANGUP_TEXT = {
 
 class VoiceClient {
   constructor() {
+    /**
+     * 轻量内嵌模式：专用通话页（/widget.html）只加载认证与呼叫所需脚本，
+     * 不带聊天/会议/白板/文件/录音等模块。通话状态机、信令、WebRTC、来源
+     * 守卫全部沿用同一份实现，避免两套逻辑各自演进。由 HTML 根节点
+     * data-widget="call" 标记，完整首页不受影响。
+     */
+    this.lightMode = document.documentElement.dataset.widget === 'call';
     this.dom = {
       badge: document.getElementById('connBadge'),
       myId: document.getElementById('myId'),
@@ -241,15 +248,17 @@ class VoiceClient {
     /** 当前正在共享屏幕的成员编号（自己或对方），null 表示无人共享 */
     this.sharerId = null;
 
-    // 恢复上次记住的默认值：接通自动录音
+    // 恢复上次记住的默认值：接通自动录音（轻量页无录音控件）
     try {
-      this.dom.recordDefault.checked = localStorage.getItem('voice-call-record-default') === '1';
+      if (this.dom.recordDefault) {
+        this.dom.recordDefault.checked = localStorage.getItem('voice-call-record-default') === '1';
+      }
     } catch {
       // localStorage 不可用（隐私模式等）时使用界面默认值
     }
 
-    // Electron 桌面壳的悬浮窗按钮回调
-    if (window.desktopFloat?.onControl) {
+    // Electron 桌面壳的悬浮窗按钮回调（轻量页是浏览器 iframe，无桌面壳）
+    if (!this.lightMode && window.desktopFloat?.onControl) {
       window.desktopFloat.onControl((action) => {
         if (action === 'float-mic') { this.meeting?.toggleMic(); this._renderMeeting(); }
         else if (action === 'float-cam') { this.meeting?.toggleCamera()?.then(() => this._renderMeeting()); }
@@ -264,8 +273,8 @@ class VoiceClient {
       });
     }
 
-    // P6：聊天与关系 UI（门面不变，挂在 this.chat）
-    if (window.createChatUI) {
+    // P6：聊天与关系 UI（门面不变，挂在 this.chat）——轻量页不加载该模块
+    if (!this.lightMode && window.createChatUI) {
       this.chat = window.createChatUI({
         send: (msg) => this.send(msg),
         sendQuiet: (msg) => this.sendQuiet(msg),
@@ -365,10 +374,10 @@ class VoiceClient {
     this.mediaOk = ok;
     try {
       if (ok) {
-        this.dom.mediaWarn.classList.add('hidden');
+        this.dom.mediaWarn?.classList.add('hidden');
       } else {
-        this.dom.mediaWarnText.textContent = reason;
-        this.dom.mediaWarn.classList.remove('hidden');
+        if (this.dom.mediaWarnText) this.dom.mediaWarnText.textContent = reason;
+        this.dom.mediaWarn?.classList.remove('hidden');
       }
     } catch (err) {
       console.warn('媒体提示渲染失败', err);
@@ -381,12 +390,14 @@ class VoiceClient {
   connect() {
     // 防止重复连接：已有连接在建立中或已连接时直接返回
     if (this.ws && this.ws.readyState !== WebSocket.CLOSED) return;
-    // 内嵌通话组件：票据兑换还没拿到会话令牌时先等它，否则首次握手会因无 Cookie/无令牌 401
-    if (!window.__widgetSessionToken && window.__widgetAuthPromise && !this._awaitAuth) {
-      this._awaitAuth = true;
+    // 内嵌通话组件：票据兑换还没拿到会话令牌时先等它，否则首次握手会因无 Cookie/无令牌 401。
+    // 只等一次：widget 模式下 __widgetAuthPromise 常驻（无 ticket 时立即 resolve），
+    // 若每次 connect 都等会形成死循环，导致 WS 永不建立。
+    if (!window.__widgetSessionToken && window.__widgetAuthPromise && !this._widgetAuthAwaited) {
+      this._widgetAuthAwaited = true;
       window.__widgetAuthPromise
         .catch(() => {})
-        .then(() => { this._awaitAuth = false; setTimeout(() => this.connect(), 60); });
+        .then(() => setTimeout(() => this.connect(), 60));
       return;
     }
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1370,7 +1381,7 @@ class VoiceClient {
   /** 录音按钮文案、状态样式与"录音中"计时徽标 */
   _renderRecordBtn() {
     const recording = Boolean(this.recorder);
-    this.dom.recBadge.classList.toggle('hidden', !recording);
+    this.dom.recBadge?.classList.toggle('hidden', !recording);
     this._renderCallControls();
   }
 
@@ -2696,40 +2707,11 @@ class VoiceClient {
   }
 
   _bindUI() {
-    // 三大主导航
-    this.dom.navChat.addEventListener('click', () => this._switchNav('chat'));
-    this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
-    this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
-    this.dom.navApps?.addEventListener('click', () => this._switchNav('apps'));
-    document.querySelectorAll('.apps-nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
-    });
-    // P29：手机端主区域内的应用切换条（.listpanel 在手机端被隐藏）
-    document.querySelectorAll('.apps-switch-item').forEach((btn) => {
-      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
-    });
-    document.getElementById('appsRefresh')?.addEventListener('click', () => {
-      if (this.dom.appsFrame?.src && this.dom.appsFrame.src !== 'about:blank') {
-        this.dom.appsFrame.src = this.dom.appsFrame.src;
-      }
-    });
-    // 移动端聊聊全屏页的返回按钮
-    document.getElementById('momentsBack')?.addEventListener('click', () => this._switchNav('chat'));
-    this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
-    // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
-    this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
-    document.getElementById('tabMeeting')?.addEventListener('click', () => this._switchNav('meet'));
-    this._switchNav('chat'); // 初始化默认视图（聊天）
-    // 视口宽度变化（旋转屏幕 / 拖动窗口）时重新判定移动端单栏覆盖
-    window.addEventListener('resize', () => this._syncMobileMain());
-    // 应用页（客服中心）iframe 回报通话状态：切页时据此决定能否卸载 iframe
-    window.addEventListener('message', (e) => {
-      if (!e?.data || e.data.type !== 'cs-call-state') return;
-      if (this.dom.appsFrame?.contentWindow && e.source !== this.dom.appsFrame.contentWindow) return;
-      // 应用页是本站相对地址加载的，只接受同源回报
-      if (e.origin !== window.location.origin) return;
-      this._appsCallState = e.data.state;
-    });
+    // 轻量内嵌页（/widget.html）不加载聊天/会议/白板/文件模块，
+    // 只跳过这些首页专属绑定；通话控件、来电、挂断、父窗口命令与状态回报
+    // 全部沿用下面这一份实现，不复制第二份逻辑。
+    if (!this.lightMode) this._bindAppChrome();
+
     // 内嵌组件（widget=1）由父窗口驱动：大屏按钮点一次就发一条 cs-call，
     // 不必重载页面——常驻待命时它一直连着信令，随时能发起呼叫或被坐席呼叫。
     // 票据只认证会话；这条命令通道必须用「父窗口 + 票据绑定 origin」单独校验，
@@ -2795,27 +2777,67 @@ class VoiceClient {
       this.endCall(true);
       this.setStatus('idle');
     });
-    // 自动录音默认值
-    this.dom.recordDefault.addEventListener('change', () => {
+    // 自动录音默认值（轻量通话页不提供录音控件）
+    this.dom.recordDefault?.addEventListener('change', () => {
       try {
         localStorage.setItem('voice-call-record-default', this.dom.recordDefault.checked ? '1' : '0');
       } catch { /* 忽略 */ }
     });
     // 通话中手动开始/停止录音
-    this.dom.recordBtn.addEventListener('click', () => this._toggleRecording());
+    this.dom.recordBtn?.addEventListener('click', () => this._toggleRecording());
     // 通话中开关摄像头（只停用轨道采集，不重新协商）
     this.dom.camBtn.addEventListener('click', () => this._toggleCamera());
 
-    // ---- 多人会议（P8 需求6：四标签） ----
+    // 多人会议/白板/文件是完整首页专属；轻量通话页不加载这些模块
+    if (!this.lightMode) this._bindMeetTools();
+  }
+
+  /** 首页专属：三栏导航、应用页与同源 iframe 通话状态回报 */
+  _bindAppChrome() {
+    this.dom.navChat.addEventListener('click', () => this._switchNav('chat'));
+    this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
+    this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
+    this.dom.navApps?.addEventListener('click', () => this._switchNav('apps'));
+    document.querySelectorAll('.apps-nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
+    });
+    // P29：手机端主区域内的应用切换条（.listpanel 在手机端被隐藏）
+    document.querySelectorAll('.apps-switch-item').forEach((btn) => {
+      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
+    });
+    document.getElementById('appsRefresh')?.addEventListener('click', () => {
+      if (this.dom.appsFrame?.src && this.dom.appsFrame.src !== 'about:blank') {
+        this.dom.appsFrame.src = this.dom.appsFrame.src;
+      }
+    });
+    // 移动端聊聊全屏页的返回按钮
+    document.getElementById('momentsBack')?.addEventListener('click', () => this._switchNav('chat'));
+    this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
+    // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
+    this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
+    document.getElementById('tabMeeting')?.addEventListener('click', () => this._switchNav('meet'));
+    this._switchNav('chat'); // 初始化默认视图（聊天）
+    // 视口宽度变化（旋转屏幕 / 拖动窗口）时重新判定移动端单栏覆盖
+    window.addEventListener('resize', () => this._syncMobileMain());
+    // 应用页（客服中心）iframe 回报通话状态：切页时据此决定能否卸载 iframe
+    window.addEventListener('message', (e) => {
+      if (!e?.data || e.data.type !== 'cs-call-state') return;
+      if (this.dom.appsFrame?.contentWindow && e.source !== this.dom.appsFrame.contentWindow) return;
+      // 应用页是本站相对地址加载的，只接受同源回报
+      if (e.origin !== window.location.origin) return;
+      this._appsCallState = e.data.state;
+    });
+  }
+
+  /** 首页专属：多人会议、白板、文件传输与共享控件 */
+  _bindMeetTools() {
     this.dom.meetTabs?.querySelectorAll('.meet-tab').forEach((b) => {
       b.addEventListener('click', () => this._showMeetTab(b.dataset.mtab));
     });
-    // 加入会议按钮（独立按钮，不再是 form 提交）
     this.dom.meetJoinBtn?.addEventListener('click', () => this._joinMeeting());
     this.dom.meetRoomInput?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this._joinMeeting();
     });
-    // 发起会议：先填名称/密码/选项再点按钮
     this.dom.meetStartBtn?.addEventListener('click', () => this._startNewMeeting());
     this.dom.schedCancel?.addEventListener('click', () => this._showMeetTab('start'));
     this.dom.schedSubmit?.addEventListener('click', () => this._submitSchedule());
@@ -2827,14 +2849,12 @@ class VoiceClient {
     this.dom.meetLeaveBtn2.addEventListener('click', () => this._leaveMeeting());
     this.dom.meetMicBtn.addEventListener('click', () => {
       const enabled = this.meeting?.toggleMic();
-      // false 表示已切到静音/关摄像头，同样要刷新图标；null 才表示无轨可切
       if (enabled !== null && enabled !== undefined) this._renderMeeting();
     });
     this.dom.meetCamBtn.addEventListener('click', async () => {
       const enabled = await this.meeting?.toggleCamera();
       if (enabled !== null && enabled !== undefined) this._renderMeeting();
     });
-    // 全屏切布局（需求 7）
     this.dom.meetFullBtn?.addEventListener('click', () => this._toggleFullscreen());
     this.dom.meetLayoutBtn?.addEventListener('click', () => this._toggleLayout());
     this.dom.meetMembersBtn?.addEventListener('click', () => {
@@ -2843,7 +2863,6 @@ class VoiceClient {
       this._renderMeeting();
     });
     this.dom.meetRecordBtn?.addEventListener('click', () => this._toggleMeetingRecord());
-    // P9：工具栏显隐（收起后全屏看画面，尤其共享时）
     document.getElementById('meetToolsToggle')?.addEventListener('click', () => this._toggleMeetTools(false));
     document.getElementById('meetToolsShow')?.addEventListener('click', () => this._toggleMeetTools(true));
     this.dom.pipBtn.addEventListener('click', () => this._togglePip());
@@ -2851,16 +2870,14 @@ class VoiceClient {
     this.dom.filePick.addEventListener('click', () => this.dom.fileInput.click());
     this.dom.fileInput.addEventListener('change', () => {
       const file = this.dom.fileInput.files?.[0];
-      // 先进入「待发送」列表，由用户点 [data-send]「发送」后才真正发出 offer
       if (file) this.files?.prepareFile(file, this.dom.fileTarget.value || null);
       this.dom.fileInput.value = '';
     });
     this.dom.boardBtn.addEventListener('click', () => this._toggleBoard());
     this.dom.boardClose.addEventListener('click', () => this._toggleBoard(false));
-    // 会议群聊抽屉（工具栏按钮为 meetChatBtn；chatBtn 保留为兼容钩子）
     document.getElementById('meetChatBtn')?.addEventListener('click', () => {
       const panel = document.getElementById('chatPanel');
-      this._toggleChat(panel?.classList.contains('hidden')); // 已开则关、已关则开
+      this._toggleChat(panel?.classList.contains('hidden'));
     });
     document.getElementById('chatBtn')?.addEventListener('click', () => this._toggleChat(true));
     document.getElementById('chatClose')?.addEventListener('click', () => this._toggleChat(false));

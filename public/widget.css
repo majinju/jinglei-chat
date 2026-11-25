@@ -1,0 +1,7 @@
+/* 轻量通话组件样式：复用主样式表，保证通话 UI、认证页与主题完全一致。
+   体积优化的收益来自随之精简的脚本（不再加载 mediasoup/chat/meeting 等）。 */
+@import url('/styles.css');
+
+/* 内嵌场景：通话层铺满 iframe，去掉首页才需要的滚动与最小宽度约束 */
+.widget-shell { position: relative; width: 100%; height: 100dvh; }
+.widget-shell .call-layer { position: fixed; }
