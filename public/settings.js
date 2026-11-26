@@ -77,11 +77,30 @@
     const next = PANE_ORDER[Math.max(0, Math.min(PANE_ORDER.length - 1, i + delta))];
     if (!next || next === currentPane) return false;
     switchPane(next);
+    animatePane(delta);
+    return true;
+  }
+
+  function animatePane(delta) {
     const main = document.querySelector('.settings-main');
     main?.classList.remove('pane-slide-left', 'pane-slide-right');
     void main?.offsetWidth;
     main?.classList.add(delta > 0 ? 'pane-slide-left' : 'pane-slide-right');
-    document.querySelector(`.settings-nav-item[data-settings="${next}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    document.querySelector(`.settings-nav-item[data-settings="${currentPane}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  // 手机二级菜单状态：左右滑动切换菜单项（不直接进分区）
+  function switchMenuByStep(delta) {
+    const items = [...document.querySelectorAll('.settings-menu-item')];
+    if (!items.length) return false;
+    const i = items.findIndex((b) => b.classList.contains('active'));
+    const next = Math.max(0, Math.min(items.length - 1, (i < 0 ? 0 : i) + delta));
+    if (next === i) return false;
+    items.forEach((b, idx) => b.classList.toggle('active', idx === next));
+    const list = document.querySelector('.settings-menu-list');
+    list?.classList.remove('pane-slide-left', 'pane-slide-right');
+    void list?.offsetWidth;
+    list?.classList.add(delta > 0 ? 'pane-slide-left' : 'pane-slide-right');
     return true;
   }
 
@@ -549,6 +568,10 @@
     if (!page || !menu) return;
     page.classList.toggle('in-menu', show);
     menu.classList.toggle('hidden', !show);
+    if (show && !menu.querySelector('.settings-menu-item.active')) {
+      menu.querySelector('.settings-menu-item')?.classList.add('active');
+    }
+    window.__voiceClient?._syncRail?.();
   }
   function open() {
     const page = $('settingsPage');
@@ -562,6 +585,7 @@
     showMenu(isMobile());
     $('settingsBack')?.focus?.({ preventScroll: true });
     window.WebthNavigation?.enter?.('settings');
+    window.__voiceClient?._syncRail?.();
   }
   function close() {
     $('settingsPage')?.classList.add('hidden');
@@ -570,21 +594,12 @@
     hideLogout();
     window.WebthNavigation?.leave?.('settings-pane');
     window.WebthNavigation?.leave?.('settings');
+    window.__voiceClient?._syncRail?.();
   }
 
   function bind() {
     if (bound) return;
     bound = true;
-    $('settingsBack')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) {
-        // 移动端从分区返回时先回到二级菜单，再返回才退出设置页
-        if (isMobile()) showMenu(true);
-        else close();
-      }
-    });
-    $('settingsMenuBack')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) close();
-    });
     $('settingsMenu')?.querySelectorAll('[data-menu]').forEach((b) => {
       b.addEventListener('click', () => {
         showMenu(false);
@@ -642,9 +657,13 @@
     });
     $('keepAliveFixBtn')?.addEventListener('click', async () => {
       const bridge = window.JingleiNativeBridge;
+      const toast = window.__voiceClient?.showToast?.bind(window.__voiceClient);
       setHint('正在重启后台守护…', 'info');
-      const ok = await bridge?.restartKeepAlive?.();
+      toast?.('正在重启后台守护…');
+      let ok = false;
+      try { ok = Boolean(await bridge?.restartKeepAlive?.()); } catch { ok = false; }
       setHint(ok ? '已发送重启指令，请稍后重新检测' : '重启失败，请切换后台守护开关重试', ok ? 'ok' : 'warn');
+      toast?.(ok ? '后台守护已重启' : '后台守护重启失败');
       setTimeout(runKeepAliveCheck, 1500);
     });
     $('nativePermBtn')?.addEventListener('click', requestNativePermissions);
@@ -652,17 +671,17 @@
     $('installClientBtn')?.addEventListener('click', downloadClient);
     $('browserInstallBtn')?.addEventListener('click', downloadClient);
 
-    // 设置分区左右滑动切换（边缘右滑交给 WebthNavigation 返回菜单）
+    // 设置页手势：菜单态左右切菜单项；分区态左滑下一分区、右滑上一分区/回菜单
     let paneTouch = null;
     const settingsPageEl = $('settingsPage');
-    settingsPageEl?.addEventListener('touchstart', (e) => {
-      if (!visible(settingsPageEl) || visible($('settingsMenu')) || e.touches.length !== 1) return;
-      // 分区导航本身也是 button，不能因按钮而忽略滑动手势
+    const settingsMenuEl = $('settingsMenu');
+    const trackStart = (e) => {
+      if (e.touches.length !== 1) return;
       if (e.target.closest?.('input, textarea, select')) return;
       const t = e.touches[0];
       paneTouch = { x: t.clientX, y: t.clientY, at: Date.now() };
-    }, { passive: true });
-    settingsPageEl?.addEventListener('touchend', (e) => {
+    };
+    const trackEnd = (e) => {
       if (!paneTouch || !e.changedTouches?.length) return;
       const start = paneTouch;
       paneTouch = null;
@@ -671,9 +690,25 @@
       const dy = t.clientY - start.y;
       if (Date.now() - start.at > 2000) return;
       if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
-      if (start.x <= 40 && dx > 0) return; // 边缘右滑由导航层处理返回
-      switchPaneByStep(dx < 0 ? 1 : -1);
+      const delta = dx < 0 ? 1 : -1;
+      if (visible(settingsMenuEl)) {
+        const items = [...settingsMenuEl.querySelectorAll('.settings-menu-item')];
+        if (delta < 0 && items[0]?.classList.contains('active')) close();
+        else switchMenuByStep(delta);
+      }
+      else if (delta < 0 && PANE_ORDER.indexOf(currentPane) <= 0) {
+        showMenu(true);
+        window.WebthNavigation?.leave?.('settings-pane');
+      } else switchPaneByStep(delta);
+    };
+    settingsPageEl?.addEventListener('touchstart', (e) => {
+      if (visible(settingsPageEl) && !visible(settingsMenuEl)) trackStart(e);
     }, { passive: true });
+    settingsPageEl?.addEventListener('touchend', (e) => {
+      if (visible(settingsPageEl) && !visible(settingsMenuEl)) trackEnd(e);
+    }, { passive: true });
+    settingsMenuEl?.addEventListener('touchstart', trackStart, { passive: true });
+    settingsMenuEl?.addEventListener('touchend', trackEnd, { passive: true });
     $('localClearBtn')?.addEventListener('click', clearLocalStore);
     // 退出
     $('settingsLogout')?.addEventListener('click', askLogout);

@@ -116,8 +116,19 @@
     this._syncMeetFocus();
     // P40：一级菜单滑动 / 下级返回栈同步
     window.WebthNavigation?.onNavChanged?.(name, previousNav);
+    this._syncRail();
   };
 
+  /** P44：设置页打开时头像高亮，关闭后按当前一级菜单恢复 */
+  prototype._syncRail = function () {
+    const settingsOpen = Boolean(window.SettingsPanel?.isOpen?.());
+    this.dom.navChat?.classList.toggle('active', !settingsOpen && this.activeNav === 'chat');
+    this.dom.navContacts?.classList.toggle('active', !settingsOpen && this.activeNav === 'contacts');
+    this.dom.navMeet?.classList.toggle('active', !settingsOpen && this.activeNav === 'meet');
+    this.dom.navMoments?.classList.toggle('active', !settingsOpen && this.activeNav === 'moments');
+    this.dom.navApps?.classList.toggle('active', !settingsOpen && this.activeNav === 'apps');
+    document.getElementById('authUserInfo')?.classList.toggle('active', settingsOpen);
+  };
 
   /**
    * 收起应用页（客服 / 第三方对接 / 用户管理）。

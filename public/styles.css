@@ -112,10 +112,10 @@ body {
   min-height: 0;
 }
 /* P42：一级菜单/应用页面切换的轻量过渡 */
-.app.nav-slide-left .listpanel, .app.nav-slide-left .mainarea { animation: navInLeft .22s ease; }
-.app.nav-slide-right .listpanel, .app.nav-slide-right .mainarea { animation: navInRight .22s ease; }
-@keyframes navInLeft { from { opacity: .4; transform: translateX(24px); } to { opacity: 1; transform: none; } }
-@keyframes navInRight { from { opacity: .4; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+.app.nav-slide-left .listpanel, .app.nav-slide-left .mainarea { animation: navInLeft .34s cubic-bezier(.2,.8,.2,1); }
+.app.nav-slide-right .listpanel, .app.nav-slide-right .mainarea { animation: navInRight .34s cubic-bezier(.2,.8,.2,1); }
+@keyframes navInLeft { from { opacity: .12; transform: translateX(88px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes navInRight { from { opacity: .12; transform: translateX(-88px) scale(.98); } to { opacity: 1; transform: none; } }
 
 /* ---- ① 信号轨 ---- */
 .rail {
@@ -163,6 +163,7 @@ body {
   transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
 .rail-avatar:hover { background: var(--accent); color: #fff; }
+.rail-avatar.active { box-shadow: 0 0 0 3px var(--accent); background: var(--accent); color: #fff; }
 .rail-avatar:active { transform: scale(.94); }
 .rail-avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* P11：图片头像——沿用原有尺寸/圆角，只替换填充为封面图 */
@@ -1224,10 +1225,12 @@ body {
 .settings-nav-item.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
 .settings-nav-ico { font-size: 16px; width: 20px; text-align: center; }
 .settings-main { padding: 28px clamp(20px, 5vw, 56px); min-height: 0; overflow-y: auto; }
-.settings-main.pane-slide-left > .settings-pane:not(.hidden) { animation: settingsPaneInLeft .22s ease; }
-.settings-main.pane-slide-right > .settings-pane:not(.hidden) { animation: settingsPaneInRight .22s ease; }
-@keyframes settingsPaneInLeft { from { opacity: .35; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-@keyframes settingsPaneInRight { from { opacity: .35; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+.settings-main.pane-slide-left > .settings-pane:not(.hidden),
+.settings-menu-list.pane-slide-left .settings-menu-item.active { animation: settingsPaneInLeft .3s cubic-bezier(.2,.8,.2,1); }
+.settings-main.pane-slide-right > .settings-pane:not(.hidden),
+.settings-menu-list.pane-slide-right .settings-menu-item.active { animation: settingsPaneInRight .3s cubic-bezier(.2,.8,.2,1); }
+@keyframes settingsPaneInLeft { from { opacity: .15; transform: translateX(72px); } to { opacity: 1; transform: none; } }
+@keyframes settingsPaneInRight { from { opacity: .15; transform: translateX(-72px); } to { opacity: 1; transform: none; } }
 .settings-pane { max-width: 760px; }
 .settings-pane-title { margin: 0 0 22px; font-size: 22px; font-weight: 700; }
 .settings-pane .settings-group { padding: 18px 0; }

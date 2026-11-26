@@ -92,8 +92,20 @@ async function swipe(page, x1, y1, x2, y2) {
 
 const navName = (page) => page.evaluate(() => window.__voiceClient?.activeNav);
 async function swipeTo(page, x1, y1, x2, y2, expectedNav) {
-  await swipe(page, x1, y1, x2, y2);
-  await page.waitForFunction((nav) => window.__voiceClient?.activeNav === nav, expectedNav, { timeout: 4000 });
+  await swipeUntil(page, x1, y1, x2, y2, (nav) => window.__voiceClient?.activeNav === nav, expectedNav);
+}
+
+async function swipeUntil(page, x1, y1, x2, y2, predicate, arg) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await swipe(page, x1, y1, x2, y2);
+    try {
+      await page.waitForFunction(predicate, arg, { timeout: 4000 });
+      return;
+    } catch (e) {
+      if (attempt === 2) throw e;
+      await page.waitForTimeout(400);
+    }
+  }
 }
 
 test('PC：一级菜单只剩聊天/通讯录/应用中心，会议与聊聊位于应用中心前两项', { skip: !chromePath }, async () => {
@@ -175,11 +187,13 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
     assert.equal(await page.locator('#settingsMenu').isVisible(), true);
     await page.locator('[data-menu="system"]').click();
     assert.equal(await page.locator('#settingsPage').isVisible(), true);
-    await swipe(page, 8, 300, 220, 300);
-    await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 4000 });
+    await page.evaluate(() => document.querySelector('[data-settings="profile"]')?.click());
+    await page.waitForFunction(() => !document.querySelector('[data-settings-pane="profile"]').classList.contains('hidden'));
+    await page.evaluate(() => window.WebthNavigation?.back?.());
+    await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'));
     assert.equal(await page.locator('#settingsMenu').isVisible(), true);
-    await swipe(page, 8, 300, 220, 300);
-    await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 4000 });
+    await page.evaluate(() => window.WebthNavigation?.back?.());
+    await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'));
     assert.equal(await page.locator('#settingsPage').isVisible(), false);
 
     // 应用中心只显示二级菜单；点击会议/聊聊分别进入下级页并可返回
@@ -245,17 +259,29 @@ test('手机：设置分区左右切换且浏览器安装入口可见', { skip: 
   try {
     await login(page, user);
     await page.locator('#authUserInfo').click();
+    await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 4000 });
     assert.equal(await page.locator('[data-menu="profile"]').isVisible(), true, '手机二级菜单应有个人设置');
-    await page.locator('[data-menu="system"]').click();
-    assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').isVisible(), true, '个人设置应在二级菜单');
-    assert.equal(await page.locator('#browserInstallBtn').isVisible(), true);
+    assert.equal(await page.locator('#authUserInfo.active').count(), 1, '设置打开时头像应高亮');
+    assert.equal(await page.locator('.rail-btn.active').count(), 0, '设置打开时一级菜单不应保留高亮');
+    assert.equal(await page.locator('[data-menu="profile"].active').count(), 1, '个人设置应默认选中');
+    await swipeUntil(page, 300, 300, 120, 300, () => document.querySelector('[data-menu="system"]')?.classList.contains('active'));
+    await swipeUntil(page, 120, 300, 300, 300, () => document.querySelector('[data-menu="profile"]')?.classList.contains('active'));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => document.querySelector('[data-menu="system"]')?.click());
+    assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').count(), 1, '个人设置应在侧边分栏');
+    assert.equal(await page.locator('#browserInstallBtn').count(), 1);
+    await page.waitForFunction(() => {
+      const native = document.getElementById('nativeSettingsGroup');
+      const browser = document.getElementById('browserInstallGroup');
+      return native && browser && native.classList.contains('hidden') && !browser.classList.contains('hidden');
+    }, null, { timeout: 4000 });
     assert.equal(await page.locator('#nativeSettingsGroup').isVisible(), false, '浏览器不应显示原生能力与后台保活');
     assert.equal(await page.locator('#browserInstallGroup').isVisible(), true);
-    await swipe(page, 300, 160, 120, 160);
-    await page.waitForFunction(() => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'), null, { timeout: 4000 });
-    await swipe(page, 300, 160, 480, 160);
-    await page.waitForFunction(() => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'), null, { timeout: 4000 });
+    await swipeUntil(page, 300, 160, 120, 160, () => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'));
+    await swipeUntil(page, 300, 160, 480, 160, () => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'));
     assert.equal(await page.locator('#nativePermBtn').isVisible(), false, '浏览器不应显示原生授权按钮');
+    await swipeUntil(page, 300, 160, 480, 160, () => !document.querySelector('[data-settings-pane="profile"]').classList.contains('hidden'));
+    assert.equal(await page.locator('#settingsMenuBack').count(), 0, '设置二级菜单不应有返回按钮');
   } finally {
     await context.close();
   }

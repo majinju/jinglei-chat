@@ -218,6 +218,8 @@
     if (Date.now() - start.at > SWIPE_MAX_MS) return;
     if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
 
+    // 设置页自己处理分区/菜单滑动与右滑返回，避免和这里重复消费
+    if (window.SettingsPanel?.isOpen?.()) return;
     if (subpageOpen()) {
       // 下级页面：仅左边缘右滑返回，避免误触页面内横向滚动
       if (start.x <= EDGE_MAX && dx > 0) back({ useHistory: false });

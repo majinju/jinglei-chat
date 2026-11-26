@@ -141,6 +141,11 @@ async function swipeNav(page, x1, x2, expected) {
 
         await page.locator('#authUserInfo').click();
         check('手机二级菜单含个人设置', await page.locator('[data-menu="profile"]').isVisible());
+        check('设置打开时头像高亮且一级菜单无高亮',
+          (await page.locator('#authUserInfo.active').count()) === 1 && (await page.locator('.rail-btn.active').count()) === 0);
+        await swipe(page, 300, 300, 120, 300);
+        await page.waitForFunction(() => document.querySelector('[data-menu="profile"]')?.classList.contains('active'), null, { timeout: 6000 });
+        check('手机二级菜单可左右滑动切换', true);
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
         check('浏览器设置含个人设置/安装入口且隐藏原生面板',
