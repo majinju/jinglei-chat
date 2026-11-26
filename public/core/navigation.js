@@ -187,7 +187,7 @@
     if (index < 0) return;
     const next = Math.max(0, Math.min(PRIMARY_NAVS.length - 1, index + delta));
     if (next === index) return;
-    c._switchNav(PRIMARY_NAVS[next]);
+    c._switchNav(PRIMARY_NAVS[next], delta);
   }
 
   function ignoredTarget(target) {

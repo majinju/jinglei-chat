@@ -71,6 +71,20 @@
     if (name === 'system') { renderThemes(); renderNativePanel(); runKeepAliveCheck(); }
   }
 
+  const PANE_ORDER = ['profile', 'system', 'records', 'about'];
+  function switchPaneByStep(delta) {
+    const i = PANE_ORDER.indexOf(currentPane);
+    const next = PANE_ORDER[Math.max(0, Math.min(PANE_ORDER.length - 1, i + delta))];
+    if (!next || next === currentPane) return false;
+    switchPane(next);
+    const main = document.querySelector('.settings-main');
+    main?.classList.remove('pane-slide-left', 'pane-slide-right');
+    void main?.offsetWidth;
+    main?.classList.add(delta > 0 ? 'pane-slide-left' : 'pane-slide-right');
+    document.querySelector(`.settings-nav-item[data-settings="${next}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    return true;
+  }
+
   // ---------- 姓名行内编辑 ----------
   function startNameEdit() {
     const editor = $('settingsNameEditor');
@@ -236,8 +250,10 @@
   // ---------- P17：原生能力 / 本地存储 ----------
   async function renderNativePanel() {
     const bridge = window.JingleiNativeBridge;
-    // Web 端不展示原生能力/本地存储分区，仅安卓客户端可见
-    $('nativeSettingsGroup')?.classList.toggle('hidden', !bridge?.isNative);
+    // P42：浏览器端也展示安装/授权入口，点击必须有真实动作
+    $('nativeSettingsGroup')?.classList.remove('hidden');
+    const installBtn = $('installClientBtn');
+    installBtn?.classList.toggle('hidden', Boolean(bridge?.isNative));
     const title = $('nativeModeTitle');
     const note = $('nativeModeNote');
     const permBtn = $('nativePermBtn');
@@ -252,7 +268,10 @@
     if (note) note.textContent = bridge?.isNative
       ? '摄像头/麦克风权限、系统通知、本地文件存储已启用；Web 功能与浏览器完全一致。'
       : '网页版功能完整可用；安装安卓客户端可使用摄像头/麦克风授权、系统通知与本地文件存储。';
-    permBtn?.classList.toggle('hidden', !bridge?.isNative);
+    if (permBtn) {
+      permBtn.classList.remove('hidden');
+      permBtn.textContent = bridge?.isNative ? '授权' : '浏览器授权';
+    }
     renderGuardian();
     if (statsEl && window.JingleiLocal?.stats) {
       try {
@@ -323,10 +342,13 @@
 
   async function requestNativePermissions() {
     const bridge = window.JingleiNativeBridge;
-    if (!bridge?.isNative) return setHint('当前是浏览器模式', 'warn');
-    const res = await bridge.requestPermissions();
-    const granted = Object.entries(res || {}).filter(([, v]) => /granted/i.test(String(v))).length;
-    setHint(granted ? `已授权 ${granted} 项原生权限` : '未获得权限，请在系统设置里手动允许', granted ? 'ok' : 'warn');
+    try {
+      const res = await bridge?.requestPermissions?.();
+      const granted = Object.entries(res || {}).filter(([, v]) => /granted/i.test(String(v))).length;
+      setHint(granted ? `已授权 ${granted} 项权限` : '未获得权限，请在系统或浏览器设置里手动允许', granted ? 'ok' : 'warn');
+    } catch (e) {
+      setHint(`授权失败：${e?.message || e}`, 'warn');
+    }
     renderNativePanel();
   }
 
@@ -602,6 +624,10 @@
     $('notifyToggle')?.addEventListener('click', toggleNotify);
     $('guardianToggle')?.addEventListener('click', toggleGuardian);
     $('keepAliveCheckBtn')?.addEventListener('click', runKeepAliveCheck);
+    $('keepAliveBadge')?.addEventListener('click', () => {
+      setHint('正在重新检测后台保活状态…', 'info');
+      runKeepAliveCheck();
+    });
     $('keepAliveBatteryBtn')?.addEventListener('click', async () => {
       const bridge = window.JingleiNativeBridge;
       const ok = await bridge?.openKeepAliveSettings?.('battery');
@@ -620,6 +646,31 @@
       setTimeout(runKeepAliveCheck, 1500);
     });
     $('nativePermBtn')?.addEventListener('click', requestNativePermissions);
+    $('installClientBtn')?.addEventListener('click', () => {
+      window.location.href = '/downloads/jinglei-chat.apk';
+    });
+
+    // 设置分区左右滑动切换（边缘右滑交给 WebthNavigation 返回菜单）
+    let paneTouch = null;
+    const settingsPageEl = $('settingsPage');
+    settingsPageEl?.addEventListener('touchstart', (e) => {
+      if (!visible(settingsPageEl) || visible($('settingsMenu')) || e.touches.length !== 1) return;
+      if (e.target.closest?.('input, textarea, select, button')) return;
+      const t = e.touches[0];
+      paneTouch = { x: t.clientX, y: t.clientY, at: Date.now() };
+    }, { passive: true });
+    settingsPageEl?.addEventListener('touchend', (e) => {
+      if (!paneTouch || !e.changedTouches?.length) return;
+      const start = paneTouch;
+      paneTouch = null;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (Date.now() - start.at > 700) return;
+      if (Math.abs(dx) < 64 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+      if (start.x <= 40 && dx > 0) return; // 边缘右滑由导航层处理返回
+      switchPaneByStep(dx < 0 ? 1 : -1);
+    }, { passive: true });
     $('localClearBtn')?.addEventListener('click', clearLocalStore);
     // 退出
     $('settingsLogout')?.addEventListener('click', askLogout);

@@ -111,6 +111,11 @@ body {
   height: 100dvh;
   min-height: 0;
 }
+/* P42：一级菜单/应用页面切换的轻量过渡 */
+.app.nav-slide-left .listpanel, .app.nav-slide-left .mainarea { animation: navInLeft .22s ease; }
+.app.nav-slide-right .listpanel, .app.nav-slide-right .mainarea { animation: navInRight .22s ease; }
+@keyframes navInLeft { from { opacity: .4; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes navInRight { from { opacity: .4; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
 
 /* ---- ① 信号轨 ---- */
 .rail {
@@ -844,7 +849,8 @@ body {
 .keepalive-card { margin-top: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); }
 .keepalive-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .keepalive-head .settings-row-title { margin: 0; }
-.keepalive-badge { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; background: var(--surface-3); color: var(--muted); border: 1px solid var(--line-strong); }
+.keepalive-badge { flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; background: var(--surface-3); color: var(--muted); border: 1px solid var(--line-strong); cursor: pointer; }
+.keepalive-badge:hover { filter: brightness(1.12); }
 .keepalive-badge[data-level="ok"] { background: rgba(29,158,117,.14); color: #1d9e75; border-color: rgba(29,158,117,.4); }
 .keepalive-badge[data-level="warn"] { background: rgba(186,117,23,.14); color: #ba7517; border-color: rgba(186,117,23,.4); }
 .keepalive-badge[data-level="bad"] { background: rgba(226,75,74,.14); color: #e24b4a; border-color: rgba(226,75,74,.4); }
@@ -1056,7 +1062,12 @@ body {
 .confirm-card .modal-actions { justify-content: center; margin-top: 18px; }
 /* 聊天：通话消息 / 图片查看器 / 表情库 */
 .chat-msg-system .chat-bubble { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 12px; }
-.chat-call-msg { font-size: 12px; }
+.chat-call-msg {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-3);
+  color: var(--text); font-size: 12px; cursor: pointer;
+}
+.chat-call-msg:hover { border-color: var(--accent); color: var(--accent); }
 .img-lightbox {
   position: fixed; inset: 0; z-index: 300; background: rgba(4, 7, 12, .94);
   display: flex; align-items: center; justify-content: center; gap: 18px;
@@ -1213,6 +1224,10 @@ body {
 .settings-nav-item.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
 .settings-nav-ico { font-size: 16px; width: 20px; text-align: center; }
 .settings-main { padding: 28px clamp(20px, 5vw, 56px); min-height: 0; overflow-y: auto; }
+.settings-main.pane-slide-left > .settings-pane:not(.hidden) { animation: settingsPaneInLeft .22s ease; }
+.settings-main.pane-slide-right > .settings-pane:not(.hidden) { animation: settingsPaneInRight .22s ease; }
+@keyframes settingsPaneInLeft { from { opacity: .35; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes settingsPaneInRight { from { opacity: .35; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 .settings-pane { max-width: 760px; }
 .settings-pane-title { margin: 0 0 22px; font-size: 22px; font-weight: 700; }
 .settings-pane .settings-group { padding: 18px 0; }
@@ -1604,6 +1619,8 @@ body {
   padding: 24px; overflow-y: auto; background: var(--bg);
 }
 .app.apps-meet #viewMeet > * { max-width: 640px; margin-left: auto; margin-right: auto; }
+/* 返回键固定在页面左上角，不随内容卡片居中 */
+.app.apps-meet #viewMeet > .list-head { max-width: none; padding-left: 12px; }
 .app.apps-moments #momentsView { height: 100%; }
 .apps-entry-back { flex: none; }
 /* 从内嵌应用返回应用中心首页：只留切换条，不露出空白 iframe */

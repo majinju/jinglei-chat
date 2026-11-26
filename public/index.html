@@ -587,7 +587,6 @@
         <h2>设置</h2>
       </header>
       <nav class="settings-menu-list">
-        <button class="settings-menu-item" type="button" data-menu="profile"><span class="settings-nav-ico">👤</span><span>个人资料</span></button>
         <button class="settings-menu-item" type="button" data-menu="system"><span class="settings-nav-ico">⚙️</span><span>系统设置</span></button>
         <button class="settings-menu-item" type="button" data-menu="records"><span class="settings-nav-ico">🎙️</span><span>录音录像记录</span></button>
         <button class="settings-menu-item" type="button" data-menu="about"><span class="settings-nav-ico">ℹ️</span><span>关于</span></button>
@@ -595,16 +594,10 @@
     </div>
     <aside class="settings-side">
       <header class="settings-side-head">
-        <button id="settingsBack" class="icon-btn" type="button" title="返回" aria-label="返回">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
         <h2>设置</h2>
       </header>
       <nav class="settings-nav">
-        <button class="settings-nav-item active" type="button" data-settings="profile">
-          <span class="settings-nav-ico">👤</span><span>个人资料</span>
-        </button>
-        <button class="settings-nav-item" type="button" data-settings="system">
+        <button class="settings-nav-item active" type="button" data-settings="system">
           <span class="settings-nav-ico">⚙️</span><span>系统设置</span>
         </button>
         <button class="settings-nav-item" type="button" data-settings="records">
@@ -672,14 +665,15 @@
             <button id="notifyToggle" class="btn btn-ghost btn-sm" type="button">开启</button>
           </div>
         </div>
-        <div class="settings-group hidden" id="nativeSettingsGroup">
-          <h3>原生能力 &amp; 本地存储</h3>
+        <div class="settings-group" id="nativeSettingsGroup">
+          <h3>原生能力 &amp; 客户端</h3>
           <div class="settings-row">
             <div>
               <div class="settings-row-title" id="nativeModeTitle">浏览器模式</div>
-              <div class="settings-note" id="nativeModeNote">网页版功能完整可用；安装安卓客户端可使用摄像头/麦克风授权、系统通知与本地文件存储。</div>
+              <div class="settings-note" id="nativeModeNote">安装安卓客户端可使用摄像头/麦克风授权、系统通知、后台保活与本地文件存储。</div>
             </div>
-            <button id="nativePermBtn" class="btn btn-ghost btn-sm hidden" type="button">授权</button>
+            <button id="installClientBtn" class="btn btn-primary btn-sm" type="button">安装客户端</button>
+            <button id="nativePermBtn" class="btn btn-ghost btn-sm" type="button">授权</button>
           </div>
           <div class="settings-row" id="guardianRow">
             <div>
@@ -691,7 +685,7 @@
           <div class="keepalive-card" id="keepAliveCard">
             <div class="keepalive-head">
               <div class="settings-row-title">后台保活自检</div>
-              <span class="keepalive-badge" id="keepAliveBadge" data-level="idle">未检测</span>
+              <button class="keepalive-badge" id="keepAliveBadge" data-level="idle" type="button" title="点击重新检测">未检测</button>
             </div>
             <p class="settings-note" id="keepAliveSummary">检测长连接、系统权限与厂商设置，判断退后台后能否正常接到来电。</p>
             <div class="keepalive-metrics hidden" id="keepAliveMetrics"></div>

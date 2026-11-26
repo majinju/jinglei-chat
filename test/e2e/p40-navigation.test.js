@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const { loadConfig } = require('../../lib/config');
 const { createApp } = require('../../server');
-const { createDb, migrate, closeDb, createUser, sendFriendRequest, acceptFriendRequest } = require('../../lib/db');
+const { createDb, migrate, closeDb, createUser, sendFriendRequest, acceptFriendRequest, upsertConversation, appendMessage } = require('../../lib/db');
 
 function findChrome() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
@@ -173,7 +173,7 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
     // 设置：头像 → 二级菜单 → 分区，逐级返回
     await page.locator('#authUserInfo').click();
     assert.equal(await page.locator('#settingsMenu').isVisible(), true);
-    await page.locator('[data-menu="profile"]').click();
+    await page.locator('[data-menu="system"]').click();
     assert.equal(await page.locator('#settingsPage').isVisible(), true);
     await swipe(page, 8, 300, 220, 300);
     await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 4000 });
@@ -233,6 +233,56 @@ test('手机：浏览器返回键从会话回到会话列表', { skip: !chromePa
     await page.goBack({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 5000 });
     assert.equal(await page.locator('#chatWindow').isVisible(), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机：设置分区左右切换且安装/保活入口可点击', { skip: !chromePath }, async () => {
+  const user = await newUser('P42设置');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  try {
+    await login(page, user);
+    await page.locator('#authUserInfo').click();
+    await page.locator('[data-menu="system"]').click();
+    assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').count(), 0, '设置分栏不应再有个人资料按钮');
+    assert.equal(await page.locator('#installClientBtn').isVisible(), true);
+    assert.equal(await page.locator('#nativePermBtn').isVisible(), true);
+    await swipe(page, 300, 160, 120, 160);
+    await page.waitForFunction(() => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'), null, { timeout: 4000 });
+    await swipe(page, 300, 160, 480, 160);
+    await page.waitForFunction(() => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'), null, { timeout: 4000 });
+    await page.locator('#keepAliveBadge').click();
+    assert.equal(await page.locator('#keepAliveBadge').isVisible(), true);
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机：点击语音/视频通话记录可发起对应呼叫', { skip: !chromePath }, async () => {
+  const me = await newUser('P42通话甲');
+  const friend = await newUser('P42通话乙');
+  await sendFriendRequest(db, me.id, friend.id);
+  await acceptFriendRequest(db, friend.id, me.id);
+  await upsertConversation(db, { type: 'dm', userA: me.id, userB: friend.id });
+  const convId = `dm:${Math.min(me.id, friend.id)}:${Math.max(me.id, friend.id)}`;
+  await appendMessage(db, { convId, senderId: friend.id, kind: 'call', content: '', meta: { callKind: 'video', answered: true, durationSec: 12 } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  try {
+    await login(page, me);
+    await page.locator('#navContacts').click();
+    await page.locator('.contact-row').first().click();
+    await page.locator('#cpChat').click();
+    await page.locator('.chat-call-msg').first().waitFor({ timeout: 6000 });
+    assert.equal(await page.locator('.chat-call-msg').first().getAttribute('data-call-kind'), 'video');
+    await page.locator('.chat-call-msg').first().click();
+    // 好友未登录时会提示离线；两种结果都证明点击已真正发起呼叫请求
+    await page.waitForFunction(() =>
+      ['calling', 'connecting'].includes(window.__voiceClient?.state) ||
+      /对方不在线|呼叫|通话/.test(document.querySelector('.toast')?.textContent || ''),
+    null, { timeout: 6000 });
   } finally {
     await context.close();
   }

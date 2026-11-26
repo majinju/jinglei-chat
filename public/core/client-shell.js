@@ -17,9 +17,21 @@
    * 只切换列表页与主区域视图，绝不中断进行中的通话或会议。
    * @param {'chat'|'contacts'|'meet'} name
    */
-  prototype._switchNav = function (name) {
+  prototype._switchNav = function (name, direction) {
     const previousNav = this.activeNav;
     this.activeNav = name;
+    // P42：一级切换带方向感，左右滑动尤其需要过渡反馈
+    const order = ['chat', 'contacts', 'apps', 'meet', 'moments'];
+    const prevIndex = order.indexOf(previousNav);
+    const nextIndex = order.indexOf(name);
+    const slideDir = direction || ((nextIndex >= prevIndex || prevIndex < 0) ? 1 : -1);
+    const shell = this.dom.appShell;
+    if (shell && previousNav && previousNav !== name) {
+      shell.classList.remove('nav-slide-left', 'nav-slide-right');
+      void shell.offsetWidth;
+      shell.classList.add(slideDir > 0 ? 'nav-slide-left' : 'nav-slide-right');
+      setTimeout(() => shell.classList.remove('nav-slide-left', 'nav-slide-right'), 260);
+    }
     // P9：一级菜单常驻——点任意导航项时关闭设置页/二级菜单，避免其全屏层盖住新视图
     window.SettingsPanel?.close?.();
     const isChat = name === 'chat';
@@ -27,8 +39,12 @@
     const isMeet = name === 'meet';
     const isMoments = name === 'moments';
     const isApps = name === 'apps';
-    // P41：会议/聊聊现在是应用中心的下级页，一级导航切走即关闭下级状态
-    if (!isApps) this._appsSubOpen = false;
+    // P41/P42：切走应用中心即清空下级页状态，避免切回来仍停在会议/聊聊
+    if (!isApps) {
+      this._appsSubOpen = false;
+      this.activeApp = 'duty';
+      this.dom.appShell?.classList.remove('apps-meet', 'apps-moments');
+    }
     // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
     if (!isContacts && this._addFriendOpen) {
       this._addFriendOpen = false;

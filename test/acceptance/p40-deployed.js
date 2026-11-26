@@ -140,8 +140,14 @@ async function swipeNav(page, x1, x2, expected) {
         check('手机会话页边缘右滑返回', true);
 
         await page.locator('#authUserInfo').click();
-        await page.locator('[data-menu="profile"]').click();
+        await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
+        check('设置分区无个人资料按钮，安装/授权按钮可见',
+          (await page.locator('.settings-nav-item[data-settings="profile"]').count()) === 0 &&
+          (await page.locator('#installClientBtn').isVisible()) && (await page.locator('#nativePermBtn').isVisible()));
+        await swipe(page, 300, 160, 120, 160);
+        await page.waitForFunction(() => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'), null, { timeout: 6000 });
+        check('手机设置分区左右切换', true);
         await swipe(page, 8, 300, 220, 300);
         await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 6000 });
         await swipe(page, 8, 300, 220, 300);

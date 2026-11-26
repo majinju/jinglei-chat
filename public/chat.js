@@ -91,7 +91,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const callName = m.callKind === 'video' ? '视频通话' : '语音通话';
       const detail = m.answered === false ? '未接通' : (m.durationSec ? formatDur(m.durationSec) : '已结束');
       const icon = m.answered === false ? '📵' : (m.callKind === 'video' ? '🎥' : '📞');
-      body = `<span class="chat-call-msg">${icon} ${callName} · ${detail}</span>`;
+      const kind = m.callKind === 'video' ? 'video' : 'voice';
+      body = `<button class="chat-call-msg" type="button" data-call-record="1" data-call-kind="${kind}" title="点击重新发起${callName}">${icon} ${callName} · ${detail}</button>`;
     } else {
       body = esc(msg.content);
     }
@@ -227,6 +228,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       ? more + msgs.map((m, i) => bubbleHtml(m, m.mine, i, 'dm')).join('')
       : '<div class="chat-empty">还没有消息，打个招呼吧～</div>';
     bindImageViewer(log);
+    // P42：语音/视频通话记录点击后按原类型重新发起呼叫
+    log.querySelectorAll('[data-call-record]').forEach((btn) => btn.addEventListener('click', () => {
+      if (peerId) onCallFriend?.(Number(peerId), btn.dataset.callKind === 'video');
+    }));
     window.JingleiLocal?.ensureAssets?.(log);
     const loadBtn = log.querySelector('[data-load-more="dm"]');
     if (loadBtn) loadBtn.addEventListener('click', () => loadMoreDm(peerId));
