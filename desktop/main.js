@@ -85,7 +85,8 @@ function waitForServer(timeout = SERVER_START_TIMEOUT) {
 
 /** 若目标地址是本地且未启动则自动拉起；远程地址（默认线上）只做连通性检查 */
 async function ensureServer() {
-  if (await waitForServer(1200)) return true;
+  // 测试/低性能机器上本地服务可能要几秒才监听，1.2s 太短会误判为服务器不可达
+  if (await waitForServer(10_000)) return true;
   if (!AUTO_SPAWN || !isLocalUrl(BASE_URL)) return false;
 
   console.log(`[desktop] ${BASE_URL} 未响应，正在启动本地服务…`);

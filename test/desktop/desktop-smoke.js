@@ -54,7 +54,7 @@ async function waitForHttp(url, timeout = 20_000) {
   return false;
 }
 
-async function waitForCdp(timeout = 20_000) {
+async function waitForCdp(timeout = 45_000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     try {
