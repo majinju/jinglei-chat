@@ -231,6 +231,7 @@
     });
     const title = name === 'users' ? '用户管理' : (name === 'openapi' ? '第三方对接' : '客服中心');
     if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
+    this.dom.appsView?.classList.remove('apps-home');
     if (!this.dom.appsFrame) return;
     // 通话中被移出到浮层的 iframe，进入应用页时放回容器并恢复样式
     const frame = this.dom.appsFrame;

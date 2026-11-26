@@ -1589,6 +1589,12 @@ body {
 .apps-switch-item.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 @media (max-width: 920px) { .apps-switch { display: flex; } }
 .apps-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
+/* 从内嵌应用返回应用中心首页：只留切换条，不露出空白 iframe */
+.apps-view.apps-home .apps-frame { display: none; }
+.apps-view.apps-home::after {
+  content: '从上方选择一个应用'; display: flex; align-items: center; justify-content: center;
+  flex: 1; min-height: 0; color: var(--muted); font-size: 14px;
+}
 /* 通话中切离应用页：iframe 挪到视口内 1px 透明层继续承载媒体
    （display:none / 移出视口会让浏览器冻结跨源 iframe，通话中断） */
 .apps-frame.apps-frame-float {

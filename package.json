@@ -25,6 +25,7 @@
     "test:desktop": "node test/desktop/desktop-smoke.js",
     "test:desktop:server": "node test/desktop/desktop-server-config.js",
     "test:deployed": "node --test --test-concurrency=1 test/e2e/deployed.test.js",
+    "test:p40": "node test/acceptance/p40-deployed.js",
     "test:real-ui": "node --test --test-concurrency=1 test/e2e/real-ui.test.js",
     "test:acceptance": "node test/acceptance/13-meeting-lifecycle.js",
     "acceptance:10": "node test/acceptance/10-call-and-notify.js",

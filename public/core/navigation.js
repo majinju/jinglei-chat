@@ -117,7 +117,13 @@
       return true;
     }
     if (entry?.key === 'appframe' || (c?.activeNav === 'apps' && c?.dom?.appsFrame?.src && c.dom.appsFrame.src !== 'about:blank')) {
-      c?._closeAppsPanel?.();
+      const view = document.getElementById('appsView');
+      const frame = document.getElementById('appsFrame');
+      if (frame) frame.src = 'about:blank';
+      view?.classList.remove('hidden');
+      view?.classList.add('apps-home');
+      if (c?.dom?.appsViewTitle) c.dom.appsViewTitle.textContent = '应用中心';
+      document.querySelectorAll('.apps-switch-item').forEach((b) => b.classList.remove('active'));
       c?.chat?.refresh?.();
       return true;
     }

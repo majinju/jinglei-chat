@@ -1,0 +1,175 @@
+'use strict';
+
+/** P40 部署验收：PC + 手机浏览器真实点击/触控，验证应用中心导航与返回 */
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright-core');
+
+const BASE = process.env.DEPLOY_URL || 'https://trimdata.cn:2006';
+const ACCOUNT = '19900000001';
+const PASSWORD = 'Jinglei@2026';
+const ARTIFACTS = path.join(__dirname, '..', 'artifacts', 'p40-deployed');
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: Boolean(ok), detail });
+  console.log(`${ok ? '✅' : '❌'} ${name}${detail ? ` —— ${detail}` : ''}`);
+}
+
+function findChrome() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  return [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].find((p) => fs.existsSync(p));
+}
+
+async function login(page) {
+  await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 40000 });
+  await page.waitForSelector('#authEmail', { timeout: 20000 });
+  await page.locator('#authEmail').fill(ACCOUNT);
+  await page.locator('#authPassword').fill(PASSWORD);
+  await page.locator('#authSubmit').click();
+  await page.waitForSelector('#appShell:not(.hidden)', { timeout: 30000 });
+  await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 20000 });
+}
+
+async function swipe(page, x1, y1, x2, y2) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] });
+    for (let i = 1; i <= 6; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x1 + (x2 - x1) * i / 6, y: y1 + (y2 - y1) * i / 6 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+async function swipeNav(page, x1, x2, expected) {
+  await swipe(page, x1, 360, x2, 360);
+  await page.waitForFunction((nav) => window.__voiceClient?.activeNav === nav, expected, { timeout: 6000 });
+}
+
+(async () => {
+  const chromePath = findChrome();
+  if (!chromePath) throw new Error('未找到 Chrome，请设置 CHROME_PATH');
+  fs.mkdirSync(ARTIFACTS, { recursive: true });
+  const browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: true,
+    args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+    ignoreHTTPSErrors: true,
+  });
+  try {
+    // ---------- PC ----------
+    {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await login(page);
+        check('PC 一级菜单只有三项', await page.locator('.rail-btn:visible').count() === 3);
+        check('PC 会议/聊聊不在一级菜单', !(await page.locator('#navMeet').isVisible()) && !(await page.locator('#navMoments').isVisible()));
+        await page.locator('#navApps').click();
+        const order = await page.locator('#appsNav .apps-nav-item').evaluateAll((ns) => ns.slice(0, 2).map((n) => n.id));
+        check('PC 应用中心前两项为会议/聊聊', JSON.stringify(order) === JSON.stringify(['appMeet', 'appMoments']), JSON.stringify(order));
+        await page.locator('#appMeet').click();
+        await page.waitForFunction(() => window.__voiceClient?.activeNav === 'meet', null, { timeout: 8000 });
+        await page.screenshot({ path: path.join(ARTIFACTS, 'pc-meet.png') });
+        check('PC 应用中心可进入会议', await page.locator('#viewMeet').isVisible());
+        await page.locator('#navApps').click();
+        await page.locator('#appMoments').click();
+        await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments', null, { timeout: 8000 });
+        await page.screenshot({ path: path.join(ARTIFACTS, 'pc-moments.png') });
+        check('PC 应用中心可进入聊聊', await page.locator('#momentsView').isVisible());
+        check('PC 无页面异常', errors.length === 0, errors.join('; '));
+      } finally {
+        await context.close();
+      }
+    }
+
+    // ---------- 手机 ----------
+    {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, ignoreHTTPSErrors: true,
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await login(page);
+        check('手机一级菜单只有三项', await page.locator('.rail-btn:visible').count() === 3);
+        await swipeNav(page, 300, 90, 'contacts');
+        await swipeNav(page, 200, 360, 'chat');
+        await swipeNav(page, 300, 90, 'contacts');
+        await swipeNav(page, 300, 90, 'apps');
+        check('手机左右滑动切换一级菜单', true);
+
+        await page.locator('#navContacts').click();
+        await page.locator('.contact-row').first().click();
+        await page.waitForFunction(() => !document.getElementById('contactProfile').classList.contains('hidden'));
+        await swipe(page, 8, 400, 220, 400);
+        await page.waitForFunction(() => document.getElementById('contactProfile').classList.contains('hidden'), null, { timeout: 6000 });
+        check('手机资料页边缘右滑返回', true);
+
+        await page.locator('.contact-row').first().click();
+        await page.locator('#cpChat').click();
+        await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
+        await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-dm.png') });
+        await swipe(page, 8, 400, 220, 400);
+        await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 6000 });
+        check('手机会话页边缘右滑返回', true);
+
+        await page.locator('#authUserInfo').click();
+        await page.locator('[data-menu="profile"]').click();
+        await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
+        await swipe(page, 8, 300, 220, 300);
+        await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 6000 });
+        await swipe(page, 8, 300, 220, 300);
+        await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 6000 });
+        check('手机设置分区/菜单逐级返回', true);
+
+        await page.locator('#navApps').click();
+        await page.locator('#appsSwitchMoments').click();
+        await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments', null, { timeout: 8000 });
+        await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-moments.png') });
+        await swipeNav(page, 8, 220, 'apps');
+        check('手机聊聊返回应用中心', true);
+
+        await page.locator('#appsSwitch [data-app="duty"]').click();
+        await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
+        await swipe(page, 8, 400, 220, 400);
+        await page.waitForFunction(() => document.getElementById('appsView').classList.contains('apps-home'), null, { timeout: 6000 });
+        check('手机内嵌应用返回应用中心首页', await page.locator('#appsView').isVisible());
+
+        await page.locator('#navContacts').click();
+        await page.locator('.contact-row').first().click();
+        await page.locator('#cpChat').click();
+        await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
+        await page.goBack({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 6000 });
+        check('手机浏览器返回键回到列表', true);
+        check('手机无页面异常', errors.length === 0, errors.join('; '));
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\nP40 部署验收：${results.length - failed.length}/${results.length} 通过`);
+  if (failed.length) process.exitCode = 1;
+})().catch((e) => {
+  console.error('P40 部署验收失败：', e);
+  process.exitCode = 1;
+});
