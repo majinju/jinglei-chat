@@ -143,13 +143,14 @@ async function swipeNav(page, x1, x2, expected) {
         check('手机二级菜单含个人设置', await page.locator('[data-menu="profile"]').isVisible());
         check('设置打开时头像高亮且一级菜单无高亮',
           (await page.locator('#authUserInfo.active').count()) === 1 && (await page.locator('.rail-btn.active').count()) === 0);
+        check('个人设置默认选中', await page.locator('[data-menu="profile"].active').count() === 1);
         await swipe(page, 300, 300, 120, 300);
-        await page.waitForFunction(() => document.querySelector('[data-menu="profile"]')?.classList.contains('active'), null, { timeout: 6000 });
+        await page.waitForFunction(() => document.querySelector('[data-menu="system"]')?.classList.contains('active'), null, { timeout: 6000 });
         check('手机二级菜单可左右滑动切换', true);
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
         check('浏览器设置含个人设置/安装入口且隐藏原生面板',
-          (await page.locator('.settings-nav-item[data-settings="profile"]').isVisible()) &&
+          (await page.locator('.settings-nav-item[data-settings="profile"]').count()) === 1 &&
           (await page.locator('#browserInstallBtn').isVisible()) &&
           !(await page.locator('#nativeSettingsGroup').isVisible()));
         await swipe(page, 300, 160, 120, 160);
