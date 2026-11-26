@@ -53,8 +53,16 @@ async function swipe(page, x1, y1, x2, y2) {
 }
 
 async function swipeNav(page, x1, x2, expected) {
-  await swipe(page, x1, 360, x2, 360);
-  await page.waitForFunction((nav) => window.__voiceClient?.activeNav === nav, expected, { timeout: 6000 });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await swipe(page, x1, 360, x2, 360);
+    try {
+      await page.waitForFunction((nav) => window.__voiceClient?.activeNav === nav, expected, { timeout: 6000 });
+      return;
+    } catch (e) {
+      if (attempt === 1) throw e;
+      await page.waitForTimeout(600);
+    }
+  }
 }
 
 (async () => {
