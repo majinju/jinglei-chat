@@ -112,14 +112,17 @@ test('PC：一级菜单只剩聊天/通讯录/应用中心，会议与聊聊位�
     assert.deepEqual(order.slice(0, 2), ['appMeet', 'appMoments']);
 
     await page.locator('#appMeet').click();
-    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'meet');
+    await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet');
     assert.equal(await page.locator('#viewMeet').isVisible(), true);
+    assert.equal(await page.locator('#viewApps').isVisible(), true, 'PC 会议入口应保留左侧二级菜单');
+    assert.equal(await page.evaluate(() => window.__voiceClient.activeNav), 'apps');
     await page.screenshot({ path: path.join(ARTIFACTS, 'pc-meet.png') });
 
-    await page.locator('#navApps').click();
     await page.locator('#appMoments').click();
-    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments');
+    await page.waitForFunction(() => window.__voiceClient?.activeApp === 'moments');
     assert.equal(await page.locator('#momentsView').isVisible(), true);
+    assert.equal(await page.locator('#viewApps').isVisible(), true, 'PC 聊聊不应跳走二级菜单');
+    assert.equal(await page.evaluate(() => window.__voiceClient.activeNav), 'apps');
     await page.screenshot({ path: path.join(ARTIFACTS, 'pc-moments.png') });
   } finally {
     await context.close();
@@ -179,12 +182,34 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
     await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 4000 });
     assert.equal(await page.locator('#settingsPage').isVisible(), false);
 
-    // 应用中心第二项聊聊 -> 手势返回应用中心
+    // 应用中心只显示二级菜单；点击会议/聊聊分别进入下级页并可返回
     await page.locator('#navApps').click();
-    await page.locator('#appsSwitchMoments').click();
-    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments');
+    assert.equal(await page.locator('#viewApps').isVisible(), true);
+    assert.equal(await page.locator('#mainArea').isVisible(), false);
+    await page.locator('#appMeet').click();
+    await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet');
+    assert.equal(await page.locator('#viewMeet').isVisible(), true);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-meet-entry.png') });
+    await swipe(page, 8, 400, 220, 400);
+    await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 4000 });
+    assert.equal(await page.locator('#viewApps').isVisible(), true);
+
+    await page.locator('#appMoments').click();
+    await page.waitForFunction(() => window.__voiceClient?.activeApp === 'moments');
+    assert.equal(await page.locator('#momentsView').isVisible(), true);
     await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-moments.png') });
-    await swipeTo(page, 8, 400, 220, 400, 'apps');
+    await swipe(page, 8, 400, 220, 400);
+    await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 4000 });
+    assert.equal(await page.locator('#viewApps').isVisible(), true);
+
+    // 内嵌应用（客服）同样从二级菜单进入并返回
+    await page.locator('#appDuty').click();
+    await page.waitForFunction(() => window.__voiceClient?.activeApp === 'duty');
+    await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
+    // iframe 内的触摸不会冒泡到父页面，手势起点放在应用头部
+    await swipe(page, 8, 30, 220, 30);
+    await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 4000 });
+    assert.equal(await page.locator('#viewApps').isVisible(), true);
   } finally {
     await context.close();
   }

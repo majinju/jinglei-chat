@@ -88,6 +88,7 @@
       visible($('contactProfile')) ||
       visible($('chatWindow')) ||
       (c && CENTER_NAVS.includes(c.activeNav)) ||
+      c?._appsSubOpen ||
       document.querySelector('.img-lightbox:not(.hidden)') ||
       visible($('profileEditModal')) || visible($('logoutConfirm'))
     );
@@ -116,7 +117,14 @@
       c._switchNav(entry?.returnNav || lastPrimary || 'apps');
       return true;
     }
-    if (entry?.key === 'appframe' || (c?.activeNav === 'apps' && c?.dom?.appsFrame?.src && c.dom.appsFrame.src !== 'about:blank')) {
+    if (entry?.key === 'appframe' || (c?.activeNav === 'apps' && c?._appsSubOpen)) {
+      if (c) {
+        c._appsSubOpen = false;
+        c.activeApp = 'duty';
+        // 手机端回到「只有二级菜单」的应用中心首页；PC 端回到主区域首页
+        if (isMobile()) c._switchNav('apps');
+        else c._openApp('duty');
+      }
       const view = document.getElementById('appsView');
       const frame = document.getElementById('appsFrame');
       if (frame) frame.src = 'about:blank';
@@ -134,16 +142,20 @@
    * 返回上一级：立即落 UI，再消费对应的 history 条目（移动端）。
    * 浏览器自带的返回按钮直接走 popstate，两条路径共用 applyBack。
    */
-  function back() {
+  function back(options = {}) {
     if (!stack.length) return applyBack(null);
     const entry = stack.pop();
     const now = Date.now();
-    // 浏览器左边缘手势本身会触发一次 popstate；刚刚已处理过就不再重复消费历史
-    const shouldConsumeHistory = isMobile() && historyOk() && Boolean(history.state?.__webthNav) && now - lastPopAt > 350;
+    // 浏览器左边缘手势自带一次 history.back()，此时不能再调一次，否则会直接退出页面
+    const shouldConsumeHistory = options.useHistory !== false && isMobile() && historyOk() &&
+      Boolean(history.state?.__webthNav) && now - lastPopAt > 350;
     const handled = applyBack(entry);
     if (shouldConsumeHistory) {
       lastBackAt = now;
       try { history.back(); } catch { lastBackAt = 0; }
+    } else if (options.useHistory === false) {
+      // 浏览器手势会自己发 popstate，标记一下避免重复消费同一层返回
+      lastBackAt = now;
     }
     return handled;
   }
@@ -192,8 +204,8 @@
     startPoint = null;
     if (!isMobile() || e.touches.length !== 1 || blockingLayerVisible()) return;
     const touch = e.touches[0];
-    if (ignoredTarget(touch.target)) return;
-    startPoint = { x: touch.clientX, y: touch.clientY, at: Date.now() };
+    // 即使起点在 iframe 等忽略区，也记录边缘返回手势（只影响一级菜单滑动）
+    startPoint = { x: touch.clientX, y: touch.clientY, at: Date.now(), ignored: ignoredTarget(touch.target) };
   }
 
   function onTouchEnd(e) {
@@ -208,9 +220,10 @@
 
     if (subpageOpen()) {
       // 下级页面：仅左边缘右滑返回，避免误触页面内横向滚动
-      if (start.x <= EDGE_MAX && dx > 0) back();
+      if (start.x <= EDGE_MAX && dx > 0) back({ useHistory: false });
       return;
     }
+    if (start.ignored) return;
     // 一级菜单：左滑下一个、右滑上一个
     switchPrimary(dx < 0 ? 1 : -1);
   }

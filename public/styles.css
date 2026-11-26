@@ -1101,6 +1101,14 @@ body {
   /* 打开会话/会议后，主区域覆盖列表栏 */
   .app.mobile-main .listpanel { display: none; }
   .app.mobile-main .mainarea { display: flex; }
+  /* P41：会议入口作为应用中心下级页覆盖整屏（底部保留一级 rail） */
+  .app.apps-meet #viewMeet {
+    left: 0 !important; right: 0 !important; top: var(--safe-top, env(safe-area-inset-top, 0px)) !important;
+    bottom: calc(58px + var(--safe-bottom, env(safe-area-inset-bottom))) !important;
+    padding: 12px 14px !important; z-index: 65 !important;
+  }
+  /* 聊聊是 fixed 覆盖层，但父级 mainarea 默认隐藏，需显式打开 */
+  .app.apps-moments .mainarea { display: flex; }
   .meet-chat-drawer {
     position: fixed; inset: 46px 10px 70px 10px; width: auto;
   }
@@ -1581,14 +1589,23 @@ body {
 }
 .apps-view-head h2 { margin: 0; font-size: 16px; flex: 1; }
 /* P29：手机端应用切换条（桌面端 listpanel 已有二级菜单，隐藏此条） */
-.apps-switch { display: none; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
+/* P41：手机进入应用中心只展示二级菜单，主区域切换条不再使用 */
+.apps-switch { display: none !important; }
 .apps-switch-item {
   flex: 0 0 auto; padding: 7px 14px; border: 1px solid var(--line-strong); border-radius: 999px;
   background: var(--surface-2); color: var(--text); font-size: 13px; cursor: pointer;
 }
 .apps-switch-item.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-@media (max-width: 920px) { .apps-switch { display: flex; } }
 .apps-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
+/* P41：应用中心的会议入口在主区域居中展示；入会后移除本类即被会议舞台替换 */
+.app.apps-meet #viewMeet {
+  /* 左侧 64px rail + 296px 二级菜单保留，会议入口只占主区域 */
+  position: fixed; z-index: 45; left: 360px; right: 0; top: 0; bottom: 0;
+  padding: 24px; overflow-y: auto; background: var(--bg);
+}
+.app.apps-meet #viewMeet > * { max-width: 640px; margin-left: auto; margin-right: auto; }
+.app.apps-moments #momentsView { height: 100%; }
+.apps-entry-back { flex: none; }
 /* 从内嵌应用返回应用中心首页：只留切换条，不露出空白 iframe */
 .apps-view.apps-home .apps-frame { display: none; }
 .apps-view.apps-home::after {

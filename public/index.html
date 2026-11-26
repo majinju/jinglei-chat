@@ -137,7 +137,12 @@
       <!-- 会议首页 -->
       <!-- 会议首页（P8 需求6：四标签 —— 发起 / 加入 / 预定 / 我的会议） -->
       <div id="viewMeet" class="listpage hidden">
-        <header class="list-head"><h2>会议</h2></header>
+        <header class="list-head">
+          <button id="meetEntryBack" class="icon-btn apps-entry-back" type="button" title="返回应用中心">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h2>会议</h2>
+        </header>
         <nav id="meetTabs" class="meet-tabs" role="tablist">
           <button class="meet-tab active" data-mtab="start" type="button">发起会议</button>
           <button class="meet-tab" data-mtab="join" type="button">加入会议</button>

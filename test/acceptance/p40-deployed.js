@@ -90,14 +90,17 @@ async function swipeNav(page, x1, x2, expected) {
         const order = await page.locator('#appsNav .apps-nav-item').evaluateAll((ns) => ns.slice(0, 2).map((n) => n.id));
         check('PC 应用中心前两项为会议/聊聊', JSON.stringify(order) === JSON.stringify(['appMeet', 'appMoments']), JSON.stringify(order));
         await page.locator('#appMeet').click();
-        await page.waitForFunction(() => window.__voiceClient?.activeNav === 'meet', null, { timeout: 8000 });
+        await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet', null, { timeout: 8000 });
         await page.screenshot({ path: path.join(ARTIFACTS, 'pc-meet.png') });
-        check('PC 应用中心可进入会议', await page.locator('#viewMeet').isVisible());
-        await page.locator('#navApps').click();
+        check('PC 应用中心会议入口居中且保留二级菜单',
+          (await page.locator('#viewMeet').isVisible()) && (await page.locator('#viewApps').isVisible()) &&
+          (await page.evaluate(() => window.__voiceClient.activeNav)) === 'apps');
         await page.locator('#appMoments').click();
-        await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments', null, { timeout: 8000 });
+        await page.waitForFunction(() => window.__voiceClient?.activeApp === 'moments', null, { timeout: 8000 });
         await page.screenshot({ path: path.join(ARTIFACTS, 'pc-moments.png') });
-        check('PC 应用中心可进入聊聊', await page.locator('#momentsView').isVisible());
+        check('PC 聊聊不跳转且保留二级菜单',
+          (await page.locator('#momentsView').isVisible()) && (await page.locator('#viewApps').isVisible()) &&
+          (await page.evaluate(() => window.__voiceClient.activeNav)) === 'apps');
         check('PC 无页面异常', errors.length === 0, errors.join('; '));
       } finally {
         await context.close();
@@ -146,17 +149,29 @@ async function swipeNav(page, x1, x2, expected) {
         check('手机设置分区/菜单逐级返回', true);
 
         await page.locator('#navApps').click();
-        await page.locator('#appsSwitchMoments').click();
-        await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments', null, { timeout: 8000 });
-        await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-moments.png') });
-        await swipeNav(page, 8, 220, 'apps');
-        check('手机聊聊返回应用中心', true);
-
-        await page.locator('#appsSwitch [data-app="duty"]').click();
-        await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
+        check('手机应用中心只显示二级菜单',
+          (await page.locator('#viewApps').isVisible()) && !(await page.locator('#mainArea').isVisible()));
+        await page.locator('#appMeet').click();
+        await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet', null, { timeout: 8000 });
+        await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-meet-entry.png') });
+        check('手机会议入口可从二级菜单进入', await page.locator('#viewMeet').isVisible());
         await swipe(page, 8, 400, 220, 400);
-        await page.waitForFunction(() => document.getElementById('appsView').classList.contains('apps-home'), null, { timeout: 6000 });
-        check('手机内嵌应用返回应用中心首页', await page.locator('#appsView').isVisible());
+        await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 6000 });
+        check('手机会议入口返回二级菜单', await page.locator('#viewApps').isVisible());
+
+        await page.locator('#appMoments').click();
+        await page.waitForFunction(() => window.__voiceClient?.activeApp === 'moments', null, { timeout: 8000 });
+        await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-moments.png') });
+        check('手机聊聊从二级菜单进入', await page.locator('#momentsView').isVisible());
+        await swipe(page, 8, 400, 220, 400);
+        await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 6000 });
+        check('手机聊聊返回二级菜单', await page.locator('#viewApps').isVisible());
+
+        await page.locator('#appDuty').click();
+        await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
+        await swipe(page, 8, 30, 220, 30);
+        await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 6000 });
+        check('手机内嵌应用返回二级菜单', await page.locator('#viewApps').isVisible());
 
         await page.locator('#navContacts').click();
         await page.locator('.contact-row').first().click();

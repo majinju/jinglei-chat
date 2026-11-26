@@ -27,6 +27,8 @@
     const isMeet = name === 'meet';
     const isMoments = name === 'moments';
     const isApps = name === 'apps';
+    // P41：会议/聊聊现在是应用中心的下级页，一级导航切走即关闭下级状态
+    if (!isApps) this._appsSubOpen = false;
     // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
     if (!isContacts && this._addFriendOpen) {
       this._addFriendOpen = false;
@@ -42,7 +44,10 @@
     this.dom.appShell?.classList.toggle('moments-mode', isMoments);
     this.dom.viewChatList.classList.toggle('hidden', !isChat);
     this.dom.viewContacts.classList.toggle('hidden', !isContacts);
-    this.dom.viewMeet.classList.toggle('hidden', !isMeet);
+    // P41：应用中心的会议入口也用 #viewMeet，但保留左侧二级菜单；入会后由舞台替换
+    this.dom.viewMeet.classList.toggle('hidden', !((isMeet && !this.meetingActive) || (isApps && this.activeApp === 'meet')));
+    this.dom.appShell?.classList.toggle('apps-meet', isApps && this.activeApp === 'meet');
+    this.dom.appShell?.classList.toggle('apps-moments', isApps && this.activeApp === 'moments');
     this.dom.viewApps?.classList.toggle('hidden', !isApps);
     // 应用页（客服/第三方对接/用户管理）占满主区域：离开 apps 必须收起并卸载 iframe，
     // 否则会与聊天窗口/会议舞台叠加（切回聊天时右侧残留用户管理页）。
@@ -132,12 +137,13 @@
     const mobile = window.matchMedia('(max-width: 920px)').matches;
     const nav = this.activeNav;
     const dmOpen = Boolean(this.chat?.getState?.().currentDm);
+    // P41：进入应用中心只显示二级菜单；只有点开内嵌应用（客服等）才让主区域覆盖
+    const appFrameOpen = nav === 'apps' && this._appsSubOpen && !['meet', 'moments'].includes(this.activeApp);
     const show = mobile && (
       (nav === 'meet' && this.meetingActive) ||
       (nav === 'chat' && dmOpen) ||
       nav === 'moments' ||
-      // 应用/客服中心：主区域承载 appsView（内嵌客服配置 iframe），手机端必须显示
-      nav === 'apps'
+      appFrameOpen
     );
     this.dom.appShell?.classList.toggle('mobile-main', show);
   };
@@ -170,13 +176,10 @@
     this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
     this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
     this.dom.navApps?.addEventListener('click', () => this._switchNav('apps'));
-    // P40：会议/聊聊是应用中心前两项，点击直接切换到对应视图；其余仍是 iframe 应用
+    // P41：会议/聊聊/内嵌应用都是应用中心的下级页，一级导航保持 apps
     const openAppEntry = (app) => {
-      if (app === 'meet' || app === 'moments') {
-        this._switchNav(app);
-        return;
-      }
       window.WebthNavigation?.enter?.('appframe', { returnNav: 'apps' });
+      this._appsSubOpen = true;
       this._openApp(app);
     };
     document.querySelectorAll('.apps-nav-item').forEach((btn) => {
@@ -191,7 +194,10 @@
         this.dom.appsFrame.src = this.dom.appsFrame.src;
       }
     });
-    // 移动端聊聊全屏页的返回按钮：统一走返回栈，回到打开它的应用中心
+    // 应用中心下级页的返回按钮：统一走返回栈，回到二级菜单
+    document.getElementById('meetEntryBack')?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) this._switchNav('apps');
+    });
     document.getElementById('momentsBack')?.addEventListener('click', () => {
       if (!window.WebthNavigation?.back?.()) this._switchNav('apps');
     });
@@ -216,21 +222,40 @@
 
 
   /**
-   * 打开「应用」下的二级应用：客服中心 / 用户管理。
-   * 用 iframe 内嵌独立配置页，避免弹新标签；src 只在需要时设置。
+   * 打开应用中心的二级应用：会议 / 聊聊直接在主区域展示，其余用 iframe 内嵌。
+   * 一级导航始终是 apps，返回时由 WebthNavigation 回到二级菜单。
    */
   prototype._openApp = function (app) {
-    const name = app === 'users' ? 'users' : (app === 'openapi' ? 'openapi' : 'duty');
+    const name = ['meet', 'moments', 'users', 'openapi'].includes(app) ? app : 'duty';
     this.activeApp = name;
+    const isMeet = name === 'meet';
+    const isMoments = name === 'moments';
     document.querySelectorAll('.apps-nav-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.app === name);
     });
-    // P29：手机端主区域内的应用切换条与左侧二级菜单保持同步
     document.querySelectorAll('.apps-switch-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.app === name);
     });
+    this.dom.appShell?.classList.toggle('apps-meet', isMeet);
+    this.dom.appShell?.classList.toggle('apps-moments', isMoments);
+    this.dom.viewMeet?.classList.toggle('hidden', !isMeet);
+    this.dom.momentsView?.classList.toggle('hidden', !isMoments);
+    this.dom.appsView?.classList.toggle('hidden', isMeet || isMoments);
+    this.dom.meetStage.classList.add('hidden');
+    this.dom.meetEmpty.classList.add('hidden');
+    if (isMeet) {
+      this._loadMyMeetings?.();
+      this._syncMobileMain();
+      return;
+    }
+    if (isMoments) {
+      this.moments?.load?.();
+      this._syncMobileMain();
+      return;
+    }
     const title = name === 'users' ? '用户管理' : (name === 'openapi' ? '第三方对接' : '客服中心');
     if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
+    this.dom.appsView?.classList.remove('hidden');
     this.dom.appsView?.classList.remove('apps-home');
     if (!this.dom.appsFrame) return;
     // 通话中被移出到浮层的 iframe，进入应用页时放回容器并恢复样式
@@ -240,9 +265,8 @@
       this.dom.appsView.appendChild(frame);
     }
     const url = name === 'users' ? '/user-admin.html?embed=1' : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1');
-    if (!frame.src.endsWith(url)) {
-      frame.src = url;
-    }
+    if (!frame.src.endsWith(url)) frame.src = url;
+    this._syncMobileMain();
   };
 
 })();

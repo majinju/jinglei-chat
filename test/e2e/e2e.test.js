@@ -920,7 +920,7 @@ browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 },
       await p.goto(baseUrl);
       await p.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
       await p.locator('#navApps').click();
-      await p.locator('#appsSwitchMeet').click();
+      await p.locator('#appMeet').click();
       await p.locator('[data-mtab="join"]').click();
       await ensureMeeting('MOBILEMEET');
       await p.locator('#meetRoomInput').fill('MOBILEMEET');

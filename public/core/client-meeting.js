@@ -324,7 +324,13 @@
     this.dom.meetJoinBtn.disabled = false;
     this.dom.meetLeaveBtn.classList.add('hidden');
     this.dom.meetStage.classList.add('hidden');
-    if (this.activeNav === 'meet') this.dom.meetEmpty.classList.remove('hidden');
+    // P41：离会后恢复会议入口（从应用中心进入的仍是主区域卡片）
+    if (this.activeNav === 'meet' || this.activeApp === 'meet') {
+      this.dom.viewMeet.classList.remove('hidden');
+      this.dom.meetEmpty.classList.add('hidden');
+    } else if (this.activeNav === 'meet') {
+      this.dom.meetEmpty.classList.remove('hidden');
+    }
     this.dom.meetHint.textContent = '快速会议自动生成会议号；同一会议号即可互见。';
     this.setStatus('idle');
     this._releaseWakeLock();
