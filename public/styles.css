@@ -1118,6 +1118,7 @@ body {
     bottom: calc(58px + var(--safe-bottom, env(safe-area-inset-bottom))) !important;
     padding: 12px 14px !important; z-index: 65 !important;
   }
+  .app.apps-meet #meetEntryBack { left: 14px; top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 18px); }
   /* 聊聊是 fixed 覆盖层，但父级 mainarea 默认隐藏，需显式打开 */
   .app.apps-moments .mainarea { display: flex; }
   .meet-chat-drawer {
@@ -1621,6 +1622,11 @@ body {
 .app.apps-meet #viewMeet > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 /* 返回键固定在页面左上角，不随内容卡片居中 */
 .app.apps-meet #viewMeet > .list-head { max-width: none; padding-left: 12px; }
+/* 返回键绝对定位到页面左上角，不受内容卡片居中影响 */
+.app.apps-meet #meetEntryBack {
+  position: fixed; z-index: 70; left: 78px; top: 14px;
+  padding: 6px; border-radius: 50%; background: var(--surface-2);
+}
 .app.apps-moments #momentsView { height: 100%; }
 .apps-entry-back { flex: none; }
 /* 从内嵌应用返回应用中心首页：只留切换条，不露出空白 iframe */
