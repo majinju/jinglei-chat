@@ -172,7 +172,22 @@ async function swipeNav(page, x1, x2, expected) {
         await swipe(page, 8, 30, 220, 30);
         await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 6000 });
         check('手机内嵌应用返回二级菜单', await page.locator('#viewApps').isVisible());
+        check('手机无页面异常', errors.length === 0, errors.join('; '));
+      } finally {
+        await context.close();
+      }
+    }
 
+    // ---------- 手机浏览器返回键（独立 history，避免上面多次手势干扰） ----------
+    {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, ignoreHTTPSErrors: true,
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await login(page);
         await page.locator('#navContacts').click();
         await page.locator('.contact-row').first().click();
         await page.locator('#cpChat').click();
@@ -180,7 +195,7 @@ async function swipeNav(page, x1, x2, expected) {
         await page.goBack({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 6000 });
         check('手机浏览器返回键回到列表', true);
-        check('手机无页面异常', errors.length === 0, errors.join('; '));
+        check('手机浏览器返回无页面异常', errors.length === 0, errors.join('; '));
       } finally {
         await context.close();
       }
