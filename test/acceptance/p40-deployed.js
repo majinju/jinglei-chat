@@ -140,6 +140,7 @@ async function swipeNav(page, x1, x2, expected) {
         check('手机会话页边缘右滑返回', true);
 
         await page.locator('#authUserInfo').click();
+        check('手机二级菜单含个人设置', await page.locator('[data-menu="profile"]').isVisible());
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
         check('浏览器设置含个人设置/安装入口且隐藏原生面板',

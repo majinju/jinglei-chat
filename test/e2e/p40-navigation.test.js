@@ -245,6 +245,7 @@ test('手机：设置分区左右切换且浏览器安装入口可见', { skip: 
   try {
     await login(page, user);
     await page.locator('#authUserInfo').click();
+    assert.equal(await page.locator('[data-menu="profile"]').isVisible(), true, '手机二级菜单应有个人设置');
     await page.locator('[data-menu="system"]').click();
     assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').isVisible(), true, '个人设置应在二级菜单');
     assert.equal(await page.locator('#browserInstallBtn').isVisible(), true);
