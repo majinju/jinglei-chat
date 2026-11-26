@@ -1,0 +1,226 @@
+'use strict';
+
+/**
+ * 移动端导航增强（P40）
+ * ------------------------------------------------------------------
+ * 1. 一级菜单（聊天 / 通讯录 / 应用中心）支持左右滑动切换；
+ * 2. 下级页面（会话、联系人资料、设置、会议、聊聊、内嵌应用）支持
+ *    「左边缘右滑返回」+ 安卓实体返回键 + 浏览器返回按钮；
+ * 3. 通过 History API 与页面内的返回按钮保持同步，避免只靠左上角按钮返回。
+ */
+(() => {
+  /** 真正的一级菜单：会议/聊聊已移入应用中心，不再参与一级滑动 */
+  const PRIMARY_NAVS = ['chat', 'contacts', 'apps'];
+  const CENTER_NAVS = ['meet', 'moments'];
+  const SWIPE_MIN = 64;
+  const EDGE_MAX = 40;
+  const SWIPE_MAX_MS = 900;
+
+  let stack = [];
+  let lastPrimary = 'chat';
+  let lastBackAt = 0;
+  let lastPopAt = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const client = () => window.__voiceClient;
+  const isMobile = () => window.matchMedia('(max-width: 920px)').matches;
+  const visible = (node) => Boolean(node && !node.classList.contains('hidden'));
+  const historyOk = () => typeof history !== 'undefined' && typeof history.pushState === 'function';
+  const top = () => stack[stack.length - 1] || null;
+
+  function pushHistory() {
+    if (!isMobile() || !historyOk()) return;
+    try { history.pushState({ __webthNav: stack.length }, ''); } catch { /* 隐私模式忽略 */ }
+  }
+
+  function replaceHistory() {
+    if (!historyOk() || !history.state?.__webthNav) return;
+    try { history.replaceState({ __webthNav: stack.length }, ''); } catch { /* ignore */ }
+  }
+
+  /** 进入下级页面：push 一层；同一页面重复进入不重复计数 */
+  function enter(key, options = {}) {
+    if (!key) return;
+    const current = top();
+    if (current?.key === key) {
+      if (options.returnNav) current.returnNav = options.returnNav;
+      return;
+    }
+    stack.push({ key, ...options });
+    pushHistory();
+  }
+
+  /** 由业务模块直接关闭下级页面时，同步清理栈（经由返回键关闭时栈已弹出，这里无操作） */
+  function leave(key) {
+    const i = stack.map((e) => e.key).lastIndexOf(key);
+    if (i < 0) return;
+    stack.splice(i, 1);
+    replaceHistory();
+  }
+
+  function clear() {
+    if (!stack.length) return;
+    stack = [];
+    replaceHistory();
+  }
+
+  function blockingLayerVisible() {
+    return visible($('panelCall')) || visible($('incoming')) ||
+      Boolean(document.querySelector('.img-lightbox:not(.hidden)'));
+  }
+
+  /** 弹窗/图片查看器优先关闭，避免返回时下层页面先跳走 */
+  function closeOverlay() {
+    const lightbox = document.querySelector('.img-lightbox:not(.hidden)');
+    if (lightbox) { lightbox.remove(); return true; }
+    for (const id of ['logoutConfirm', 'profileEditModal']) {
+      const node = $(id);
+      if (visible(node)) { node.classList.add('hidden'); return true; }
+    }
+    return false;
+  }
+
+  function subpageOpen() {
+    const c = client();
+    return Boolean(
+      window.SettingsPanel?.isOpen?.() ||
+      c?._addFriendOpen ||
+      visible($('contactProfile')) ||
+      visible($('chatWindow')) ||
+      (c && CENTER_NAVS.includes(c.activeNav)) ||
+      document.querySelector('.img-lightbox:not(.hidden)') ||
+      visible($('profileEditModal')) || visible($('logoutConfirm'))
+    );
+  }
+
+  /** 真正执行「回到上一级」：按 DOM 当前状态判定，栈条目只提供来源信息 */
+  function applyBack(entry) {
+    if (closeOverlay()) return true;
+    // 通话/来电期间不响应返回，防止手势或实体键误挂断
+    if (visible($('panelCall')) || visible($('incoming'))) return true;
+
+    const settings = window.SettingsPanel;
+    if (settings?.isOpen?.()) {
+      if (isMobile() && !settings.isMenu?.()) { settings.showMenu?.(true); return true; }
+      settings.close?.();
+      return true;
+    }
+
+    const c = client();
+    if (c?._addFriendOpen) { c._onChatViewEvent?.('addfriend-close'); return true; }
+    if (visible($('contactProfile'))) { c?.chat?.closeContactProfile?.(); return true; }
+    if (visible($('chatWindow'))) { c?.chat?.closeDm?.(); return true; }
+    if (entry?.key === 'dm' || entry?.key === 'addfriend' || entry?.key === 'contact-profile') return true;
+
+    if (c && CENTER_NAVS.includes(c.activeNav)) {
+      c._switchNav(entry?.returnNav || lastPrimary || 'apps');
+      return true;
+    }
+    if (entry?.key === 'appframe' || (c?.activeNav === 'apps' && c?.dom?.appsFrame?.src && c.dom.appsFrame.src !== 'about:blank')) {
+      c?._closeAppsPanel?.();
+      c?.chat?.refresh?.();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 返回上一级：立即落 UI，再消费对应的 history 条目（移动端）。
+   * 浏览器自带的返回按钮直接走 popstate，两条路径共用 applyBack。
+   */
+  function back() {
+    if (!stack.length) return applyBack(null);
+    const entry = stack.pop();
+    const now = Date.now();
+    // 浏览器左边缘手势本身会触发一次 popstate；刚刚已处理过就不再重复消费历史
+    const shouldConsumeHistory = isMobile() && historyOk() && Boolean(history.state?.__webthNav) && now - lastPopAt > 350;
+    const handled = applyBack(entry);
+    if (shouldConsumeHistory) {
+      lastBackAt = now;
+      try { history.back(); } catch { lastBackAt = 0; }
+    }
+    return handled;
+  }
+
+  window.addEventListener('popstate', () => {
+    const now = Date.now();
+    if (now - lastBackAt < 700) return; // 自己触发的 history.back()，UI 已同步处理
+    lastPopAt = now;
+    const entry = stack.pop();
+    if (entry) applyBack(entry);
+  });
+
+  /** 由 _switchNav 调用：一级菜单切换清空下级栈，应用中心入口进入时压栈 */
+  function onNavChanged(name, previous) {
+    if (PRIMARY_NAVS.includes(name)) {
+      lastPrimary = name;
+      clear();
+      return;
+    }
+    if (CENTER_NAVS.includes(name) && PRIMARY_NAVS.includes(previous)) {
+      enter(name, { returnNav: previous });
+    }
+  }
+
+  function switchPrimary(delta) {
+    const c = client();
+    if (!c) return;
+    const index = PRIMARY_NAVS.indexOf(c.activeNav);
+    if (index < 0) return;
+    const next = Math.max(0, Math.min(PRIMARY_NAVS.length - 1, index + delta));
+    if (next === index) return;
+    c._switchNav(PRIMARY_NAVS[next]);
+  }
+
+  function ignoredTarget(target) {
+    if (!(target instanceof Element)) return false;
+    return Boolean(target.closest(
+      'input, textarea, select, [contenteditable="true"], iframe, video, canvas, ' +
+      '.rail, .call-layer, .meet-tools, .meet-chat-drawer, .member-filmstrip, ' +
+      '.apps-switch, .settings-nav, .emoji-grid, .scroll-x'
+    ));
+  }
+
+  let startPoint = null;
+  function onTouchStart(e) {
+    startPoint = null;
+    if (!isMobile() || e.touches.length !== 1 || blockingLayerVisible()) return;
+    const touch = e.touches[0];
+    if (ignoredTarget(touch.target)) return;
+    startPoint = { x: touch.clientX, y: touch.clientY, at: Date.now() };
+  }
+
+  function onTouchEnd(e) {
+    const start = startPoint;
+    startPoint = null;
+    if (!start || !isMobile() || blockingLayerVisible() || !e.changedTouches.length) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Date.now() - start.at > SWIPE_MAX_MS) return;
+    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+
+    if (subpageOpen()) {
+      // 下级页面：仅左边缘右滑返回，避免误触页面内横向滚动
+      if (start.x <= EDGE_MAX && dx > 0) back();
+      return;
+    }
+    // 一级菜单：左滑下一个、右滑上一个
+    switchPrimary(dx < 0 ? 1 : -1);
+  }
+
+  document.addEventListener('touchstart', onTouchStart, { passive: true });
+  document.addEventListener('touchend', onTouchEnd, { passive: true });
+  // 原生 Activity 在 JS 未消费时自行退出；此事件供旧版壳/其他宿主复用
+  window.addEventListener('jinglei-android-back', () => back());
+
+  window.WebthNavigation = {
+    enter,
+    leave,
+    clear,
+    back,
+    onNavChanged,
+    get stack() { return stack.slice(); },
+    get lastPrimary() { return lastPrimary; },
+  };
+})();

@@ -69,7 +69,8 @@ async function joinMeeting(page, room, name) {
   // P7：加入会议必须先有对应会议记录
   try { await createMeeting(db, { roomId: room, topic: `测试 ${room}`, hostId: 1, scheduledStart: Date.now() - 60000, scheduledEnd: Date.now() + 3600000 }); } catch { /* 复用 */ }
   // P6 重构后默认视图是聊天列表，先切到「会议」入口
-  await page.locator('#navMeet').click();
+  await page.locator('#navApps').click();
+  await page.locator('#appMeet').click();
       await page.locator('[data-mtab="join"]').click();
   await page.locator('#meetRoomInput').fill(room);
   await page.locator('#meetName').fill(name);

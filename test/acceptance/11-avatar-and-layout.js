@@ -167,7 +167,8 @@ const AVATAR_PNG = Buffer.from(
 
     console.log('== 3. PC 会议二级菜单收展 ==');
     await a.page.evaluate(() => window.SettingsPanel?.close?.());
-    await a.page.locator('#navMeet').click();
+    await a.page.locator('#navApps').click();
+    await a.page.locator('#appMeet').click();
     await sleep(300);
     await a.page.locator('[data-mtab="start"]').click();
     await a.page.locator('#meetNewTopic').fill('P11菜单验收');

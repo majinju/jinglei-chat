@@ -10,6 +10,7 @@
  */
 (function () {
   const $ = (id) => document.getElementById(id);
+  const visible = (node) => Boolean(node && !node.classList.contains('hidden'));
   const APP_NAME = document.querySelector('meta[name="app-name"]')?.content || '静雷聊天';
 
   let user = null;
@@ -536,27 +537,35 @@
     // 移动端先展示二级菜单，桌面端保持左右两栏直达个人资料
     showMenu(isMobile());
     $('settingsBack')?.focus?.({ preventScroll: true });
+    window.WebthNavigation?.enter?.('settings');
   }
   function close() {
     $('settingsPage')?.classList.add('hidden');
     showMenu(false);
     closeProfileEdit();
     hideLogout();
+    window.WebthNavigation?.leave?.('settings-pane');
+    window.WebthNavigation?.leave?.('settings');
   }
 
   function bind() {
     if (bound) return;
     bound = true;
     $('settingsBack')?.addEventListener('click', () => {
-      // 移动端从分区返回时先回到二级菜单，再返回才退出设置页
-      if (isMobile()) { showMenu(true); return; }
-      close();
+      if (!window.WebthNavigation?.back?.()) {
+        // 移动端从分区返回时先回到二级菜单，再返回才退出设置页
+        if (isMobile()) showMenu(true);
+        else close();
+      }
     });
-    $('settingsMenuBack')?.addEventListener('click', close);
+    $('settingsMenuBack')?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) close();
+    });
     $('settingsMenu')?.querySelectorAll('[data-menu]').forEach((b) => {
       b.addEventListener('click', () => {
         showMenu(false);
         switchPane(b.dataset.menu);
+        window.WebthNavigation?.enter?.('settings-pane', { menu: b.dataset.menu });
       });
     });
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.addEventListener('click', () => switchPane(b.dataset.settings)));
@@ -619,6 +628,7 @@
     $('logoutConfirm')?.addEventListener('click', (e) => { if (e.target.id === 'logoutConfirm') hideLogout(); });
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (window.WebthNavigation?.back?.()) return;
       if (!$('logoutConfirm')?.classList.contains('hidden')) hideLogout();
       else if (!$('profileEditModal')?.classList.contains('hidden')) closeProfileEdit();
       else if (!$('settingsPage')?.classList.contains('hidden')) close();
@@ -635,6 +645,9 @@
 
   window.SettingsPanel = {
     init, open, close,
+    showMenu,
+    isOpen: () => visible($('settingsPage')),
+    isMenu: () => visible($('settingsMenu')),
     setUser: (u) => { user = u; render(); },
     refreshRecords: () => refreshRecords(recordPage),
   };

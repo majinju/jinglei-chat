@@ -24,7 +24,13 @@ try {
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 
-const child = spawn(electronPath, [path.join(__dirname, '..', '..', 'desktop', 'main.js'), ...process.argv.slice(2)], {
+const args = process.argv.slice(2);
+for (const arg of args) {
+  const match = /^--remote-debugging-port=(\d+)$/.exec(arg);
+  if (match) env.JINGLEI_CDP_PORT = match[1];
+}
+
+const child = spawn(electronPath, [path.join(__dirname, '..', '..', 'desktop', 'main.js'), ...args], {
   stdio: 'inherit',
   env,
 });

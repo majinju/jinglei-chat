@@ -23,6 +23,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+// 自动化测试用：CLI 的 --remote-debugging-port 在部分 Electron 版本会被忽略，
+// 改为由启动器通过环境变量传入，在 app ready 前显式注册。
+if (process.env.JINGLEI_CDP_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.JINGLEI_CDP_PORT);
+}
+
 const DEFAULT_URL = 'https://trimdata.cn:2006';
 const CONFIG_PATH = path.join(app.getPath('userData'), 'jinglei-server.json');
 const AUTO_SPAWN = process.env.JINGLEI_CHAT_NO_SPAWN !== '1';

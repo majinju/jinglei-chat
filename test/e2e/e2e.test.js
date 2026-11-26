@@ -707,7 +707,8 @@ test('三人加入同一会议后，彼此建立 WebRTC 连接并收到对端画
       const page = await context.newPage();
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
-      await page.locator('#navMeet').click();
+      await page.locator('#navApps').click();
+      await page.locator('#appMeet').click();
       await page.locator('[data-mtab="join"]').click();
       pages.push(page);
     }
@@ -774,7 +775,8 @@ test('多人白板：一端画笔迹，另一端实时同步', { timeout: 60000 
     for (const page of [a, b]) {
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
-      await page.locator('#navMeet').click();
+      await page.locator('#navApps').click();
+      await page.locator('#appMeet').click();
       await page.locator('[data-mtab="join"]').click();
       await ensureMeeting('WBOARD');
       await page.locator('#meetRoomInput').fill('WBOARD');
@@ -814,7 +816,8 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
     for (const page of [a, b]) {
       await page.goto(baseUrl);
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
-      await page.locator('#navMeet').click();
+      await page.locator('#navApps').click();
+      await page.locator('#appMeet').click();
       await page.locator('[data-mtab="join"]').click();
       await ensureMeeting('FTROOM');
       await page.locator('#meetRoomInput').fill('FTROOM');
@@ -916,7 +919,8 @@ browserTest('移动端：加入会议后显示会议界面', { timeout: 60000 },
     for (const p of [p1, p2]) {
       await p.goto(baseUrl);
       await p.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
-      await p.locator('#navMeet').click();
+      await p.locator('#navApps').click();
+      await p.locator('#appsSwitchMeet').click();
       await p.locator('[data-mtab="join"]').click();
       await ensureMeeting('MOBILEMEET');
       await p.locator('#meetRoomInput').fill('MOBILEMEET');

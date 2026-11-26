@@ -18,6 +18,7 @@
    * @param {'chat'|'contacts'|'meet'} name
    */
   prototype._switchNav = function (name) {
+    const previousNav = this.activeNav;
     this.activeNav = name;
     // P9：一级菜单常驻——点任意导航项时关闭设置页/二级菜单，避免其全屏层盖住新视图
     window.SettingsPanel?.close?.();
@@ -92,6 +93,8 @@
     this._syncMobileMain();
     // 会议菜单收起只影响会议视图：切到聊天/通讯录必须把列表列还原
     this._syncMeetFocus();
+    // P40：一级菜单滑动 / 下级返回栈同步
+    window.WebthNavigation?.onNavChanged?.(name, previousNav);
   };
 
 
@@ -147,10 +150,12 @@
       this._switchNav('contacts');
       this.dom.contactsPanel.classList.remove('hidden');
       this.dom.viewContacts.classList.add('hidden');
+      window.WebthNavigation?.enter?.('addfriend');
     } else if (event === 'addfriend-close') {
       this._addFriendOpen = false;
       this.dom.contactsPanel.classList.add('hidden');
       this.dom.viewContacts.classList.remove('hidden');
+      window.WebthNavigation?.leave?.('addfriend');
     } else if (event === 'chat-open') {
       this._switchNav('chat');
     }
@@ -165,20 +170,31 @@
     this.dom.navContacts.addEventListener('click', () => this._switchNav('contacts'));
     this.dom.navMoments?.addEventListener('click', () => this._switchNav('moments'));
     this.dom.navApps?.addEventListener('click', () => this._switchNav('apps'));
+    // P40：会议/聊聊是应用中心前两项，点击直接切换到对应视图；其余仍是 iframe 应用
+    const openAppEntry = (app) => {
+      if (app === 'meet' || app === 'moments') {
+        this._switchNav(app);
+        return;
+      }
+      window.WebthNavigation?.enter?.('appframe', { returnNav: 'apps' });
+      this._openApp(app);
+    };
     document.querySelectorAll('.apps-nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
+      btn.addEventListener('click', () => openAppEntry(btn.dataset.app));
     });
     // P29：手机端主区域内的应用切换条（.listpanel 在手机端被隐藏）
     document.querySelectorAll('.apps-switch-item').forEach((btn) => {
-      btn.addEventListener('click', () => this._openApp(btn.dataset.app));
+      btn.addEventListener('click', () => openAppEntry(btn.dataset.app));
     });
     document.getElementById('appsRefresh')?.addEventListener('click', () => {
       if (this.dom.appsFrame?.src && this.dom.appsFrame.src !== 'about:blank') {
         this.dom.appsFrame.src = this.dom.appsFrame.src;
       }
     });
-    // 移动端聊聊全屏页的返回按钮
-    document.getElementById('momentsBack')?.addEventListener('click', () => this._switchNav('chat'));
+    // 移动端聊聊全屏页的返回按钮：统一走返回栈，回到打开它的应用中心
+    document.getElementById('momentsBack')?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) this._switchNav('apps');
+    });
     this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
     // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
     this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));

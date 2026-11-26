@@ -228,7 +228,8 @@ const probeControls = (page) => page.evaluate(() => {
 
     console.log('== 3. 会议收起菜单释放整列空间 ==');
     await a.page.evaluate(() => window.SettingsPanel?.close?.());
-    await a.page.locator('#navMeet').click();
+    await a.page.locator('#navApps').click();
+    await a.page.locator('#appMeet').click();
     await sleep(400);
     await a.page.locator('[data-mtab="start"]').click();
     await a.page.locator('#meetNewTopic').fill('P12菜单验收');
@@ -279,7 +280,8 @@ const probeControls = (page) => page.evaluate(() => {
       panelW: Math.round(document.querySelector('.listpanel').getBoundingClientRect().width),
     }));
     check('会议中切到聊聊自动恢复列表列', !chatNav.focus && chatNav.panelW > 200, JSON.stringify(chatNav));
-    await a.page.locator('#navMeet').click();
+    await a.page.locator('#navApps').click();
+    await a.page.locator('#appMeet').click();
     await sleep(400);
     const backMeet = await a.page.evaluate(() => Math.round(document.getElementById('meetStage').getBoundingClientRect().width));
     check('切回会议继续全宽', Math.abs(backMeet - (collapsed.vw - 64)) <= 3, `${backMeet}`);

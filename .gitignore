@@ -29,6 +29,9 @@ Dockerfile.p8
 _p8mods/
 .tmp-ui/
 coverage/
+.android-sdk/
+.jdk17/
+.jdk21/
 
 __pycache__/
 *.pyc

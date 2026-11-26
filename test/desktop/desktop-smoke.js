@@ -150,7 +150,8 @@ async function waitForCdp(timeout = 20_000) {
     await page.screenshot({ path: path.join(ARTIFACTS, '02-main.png') });
 
     // 5) 进入会议
-    await page.click('#navMeet');
+    await page.click('#navApps');
+    await page.click('#appMeet');
     await page.waitForTimeout(400);
     await page.click('[data-mtab="join"]');
     await page.fill('#meetRoomInput', 'DEMO01');

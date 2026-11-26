@@ -260,7 +260,8 @@ async function countFrames(page, selector, timeoutMs = 2500) {
     const railBox = await a.page.locator('nav.rail').boundingBox();
     check('桌面设置页打开时一级菜单可见', railVisible);
     check('桌面一级菜单位于左侧且可点击', Boolean(railBox && railBox.x < 2 && railBox.width >= 60), JSON.stringify(railBox));
-    await a.page.locator('#navMeet').click();
+    await a.page.locator('#navApps').click();
+    await a.page.locator('#appMeet').click();
     await sleep(300);
     check('点一级菜单可切走并关闭设置', !(await a.page.locator('#settingsPage').isVisible()));
 
@@ -331,7 +332,8 @@ async function countFrames(page, selector, timeoutMs = 2500) {
     check('桌面端发起会议', Boolean(roomId), JSON.stringify(startDiag));
     if (!roomId) throw new Error('会议发起失败：' + JSON.stringify(startDiag));
 
-    await b.page.locator('#navMeet').click();
+    await b.page.locator('#navApps').click();
+    await b.page.locator('#appMeet').click();
     await b.page.locator('[data-mtab="join"]').click();
     await b.page.locator('#meetRoomInput').fill(roomId);
     await b.page.locator('#joinMeetAudio').check();

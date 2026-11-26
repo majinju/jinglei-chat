@@ -274,6 +274,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     renderDm();
     renderConvList();
     onViewChanged?.('chat-open');
+    window.WebthNavigation?.enter?.('dm');
   }
 
   function closeDm() {
@@ -281,6 +282,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('chatWindow')?.classList.add('hidden');
     el('chatEmpty')?.classList.remove('hidden');
     onViewChanged?.('chat-close');
+    window.WebthNavigation?.leave?.('dm');
   }
 
   /** 打开会话或会话内收到新消息时，推进服务端已读水位并清零本地未读 */
@@ -493,6 +495,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     listPage?.classList.add('hidden');
     onViewChanged?.('contact-profile-open');
     send({ type: 'friend-profile', peerId });
+    window.WebthNavigation?.enter?.('contact-profile');
   }
   function closeContactProfile() {
     const page = el('contactProfile');
@@ -500,6 +503,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     page.classList.add('hidden');
     el('viewContacts')?.classList.remove('hidden');
     onViewChanged?.('contact-profile-close');
+    window.WebthNavigation?.leave?.('contact-profile');
   }
   function saveContactRemark() {
     if (!profilePeerId) return;
@@ -789,7 +793,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       files.forEach((f) => readChatFile(f, (url, name, size) => sendFile(url, name, size, false), false));
       fileInput.value = '';
     });
-    el('chatBackBtn')?.addEventListener('click', closeDm);
+    el('chatBackBtn')?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) closeDm();
+    });
     el('convFilter')?.addEventListener('input', renderConvList);
     // P8 需求9：启动时清掉浏览器对搜索框的自动填充（误当用户名）
     {
@@ -809,7 +815,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     });
 
     // P8 需求7：联系人个人资料页操作
-    el('contactProfileBack')?.addEventListener('click', closeContactProfile);
+    el('contactProfileBack')?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) closeContactProfile();
+    });
     el('cpSave')?.addEventListener('click', saveContactRemark);
     el('cpChat')?.addEventListener('click', () => {
       if (!profilePeerId) return;
@@ -830,7 +838,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
     // 通讯录
     el('contactsBtn')?.addEventListener('click', () => onViewChanged?.('addfriend-open'));
-    el('contactsClose')?.addEventListener('click', () => onViewChanged?.('addfriend-close'));
+    el('contactsClose')?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) onViewChanged?.('addfriend-close');
+    });
     el('contactSearchBtn')?.addEventListener('click', () => {
       const q = el('contactSearchInput')?.value.trim();
       if (q) send({ type: 'friend-search', q });

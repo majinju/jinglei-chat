@@ -72,11 +72,13 @@ async function shot(page, name) {
   const tabChecks = [
     ['聊天', '#navChat', ['系统消息', '体验账号二']],
     ['通讯录', '#navContacts', ['好友', '搜索好友', '通讯录']],
-    ['会议', '#navMeet', ['发起会议', '会议']],
-    ['聊聊', '#navMoments', ['发布', '动态']],
+    ['会议', '#appsSwitchMeet', ['发起会议', '会议']],
+    ['聊聊', '#appsSwitchMoments', ['发布', '动态']],
   ];
   for (const [tab, sel, markers] of tabChecks) {
     try {
+      // P40：会议/聊聊已移入应用中心，先打开应用中心再点对应入口
+      if (sel.startsWith('#app')) await page.locator('#navApps').click();
       const tabEl = page.locator(sel).first();
       if (await tabEl.count()) await tabEl.click();
       await page.waitForTimeout(500);

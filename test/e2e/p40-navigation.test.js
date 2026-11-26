@@ -1,0 +1,214 @@
+'use strict';
+
+/** P40：应用中心入口 + 移动端一级滑动 / 下级返回（真实浏览器点击 + CDP 触控） */
+const fs = require('node:fs');
+const path = require('node:path');
+const { before, after, test } = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright-core');
+const { loadConfig } = require('../../lib/config');
+const { createApp } = require('../../server');
+const { createDb, migrate, closeDb, createUser, sendFriendRequest, acceptFriendRequest } = require('../../lib/db');
+
+function findChrome() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  return [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].find((p) => fs.existsSync(p));
+}
+
+const chromePath = findChrome();
+const ARTIFACTS = path.join(__dirname, '..', 'artifacts', 'p40-navigation');
+let browser;
+let app;
+let db;
+let auth;
+let baseUrl;
+let seq = 0;
+
+before(async () => {
+  if (!chromePath) return;
+  fs.mkdirSync(ARTIFACTS, { recursive: true });
+  browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: true,
+    args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  });
+  const config = loadConfig({ NODE_ENV: 'development', AUTH_ENABLED: '1', DEMO_SHOW_CODE: 'true' });
+  db = createDb({ dataDir: ':memory:' });
+  migrate(db);
+  config.__db = db;
+  config.__mailer = { sendCode: async () => ({ skipped: true }) };
+  app = createApp({ config, onLog: () => {} });
+  auth = app.auth;
+  await new Promise((resolve, reject) => {
+    app.server.once('error', reject);
+    app.server.listen(0, '127.0.0.1', resolve);
+  });
+  baseUrl = `http://127.0.0.1:${app.server.address().port}`;
+});
+
+after(async () => {
+  if (browser) await browser.close();
+  if (app) await app.close();
+  if (db) await closeDb(db);
+});
+
+async function newUser(name) {
+  seq += 1;
+  return createUser(db, {
+    phone: `13940${String(Date.now()).slice(-6)}${String(seq).padStart(2, '0')}`,
+    email: `p40-${Date.now()}-${seq}@example.com`,
+    name,
+    passwordHash: 'H',
+  });
+}
+
+async function login(page, user) {
+  await page.goto(baseUrl);
+  await page.context().addCookies([{ name: 'session', value: await auth.issueSession(user.id), url: baseUrl }]);
+  await page.reload();
+  await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
+}
+
+async function swipe(page, x1, y1, x2, y2) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] });
+    for (let i = 1; i <= 6; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x1 + (x2 - x1) * i / 6, y: y1 + (y2 - y1) * i / 6 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+const navName = (page) => page.evaluate(() => window.__voiceClient?.activeNav);
+async function swipeTo(page, x1, y1, x2, y2, expectedNav) {
+  await swipe(page, x1, y1, x2, y2);
+  await page.waitForFunction((nav) => window.__voiceClient?.activeNav === nav, expectedNav, { timeout: 4000 });
+}
+
+test('PC：一级菜单只剩聊天/通讯录/应用中心，会议与聊聊位于应用中心前两项', { skip: !chromePath }, async () => {
+  const user = await newUser('P40桌面');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await login(page, user);
+    assert.equal(await page.locator('#navMeet').isVisible(), false);
+    assert.equal(await page.locator('#navMoments').isVisible(), false);
+    assert.equal(await page.locator('#navApps').isVisible(), true);
+
+    await page.locator('#navApps').click();
+    assert.equal(await page.locator('#viewApps').isVisible(), true);
+    const order = await page.locator('#appsNav .apps-nav-item').evaluateAll((nodes) => nodes.map((n) => n.id));
+    assert.deepEqual(order.slice(0, 2), ['appMeet', 'appMoments']);
+
+    await page.locator('#appMeet').click();
+    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'meet');
+    assert.equal(await page.locator('#viewMeet').isVisible(), true);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'pc-meet.png') });
+
+    await page.locator('#navApps').click();
+    await page.locator('#appMoments').click();
+    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments');
+    assert.equal(await page.locator('#momentsView').isVisible(), true);
+    await page.screenshot({ path: path.join(ARTIFACTS, 'pc-moments.png') });
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/聊聊返回上级', { skip: !chromePath }, async () => {
+  const me = await newUser('P40手机甲');
+  const friend = await newUser('P40手机乙');
+  await sendFriendRequest(db, me.id, friend.id);
+  await acceptFriendRequest(db, friend.id, me.id);
+
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  try {
+    await login(page, me);
+    const railCount = await page.locator('.rail-btn:visible').count();
+    assert.equal(railCount, 3, '一级菜单应为聊天/通讯录/应用中心三项');
+
+    // 左右滑动：chat -> contacts -> chat -> contacts -> apps
+    await swipeTo(page, 300, 360, 90, 360, 'contacts');
+    // 右滑起点避开浏览器自身的边缘返回手势区
+    await swipeTo(page, 200, 360, 360, 360, 'chat');
+    await swipeTo(page, 300, 360, 90, 360, 'contacts');
+    await swipeTo(page, 300, 360, 90, 360, 'apps');
+    assert.equal(await navName(page), 'apps');
+
+    // 联系人资料 -> 左边缘右滑返回通讯录
+    await page.locator('#navContacts').click();
+    await page.locator('.contact-row').first().click();
+    await page.waitForFunction(() => !document.getElementById('contactProfile').classList.contains('hidden'));
+    await swipe(page, 8, 400, 220, 400);
+    await page.waitForFunction(() => document.getElementById('contactProfile').classList.contains('hidden'), null, { timeout: 4000 });
+    assert.equal(await page.locator('#contactProfile').isVisible(), false);
+
+    // 通过资料页「发起聊天」进入会话 -> 左边缘右滑回到列表
+    await page.locator('.contact-row').first().click();
+    await page.locator('#cpChat').click();
+    await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
+    await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-dm.png') });
+    await swipe(page, 8, 400, 220, 400);
+    await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 4000 });
+    assert.equal(await page.locator('#chatWindow').isVisible(), false);
+    assert.equal(await navName(page), 'chat');
+
+    // 设置：头像 → 二级菜单 → 分区，逐级返回
+    await page.locator('#authUserInfo').click();
+    assert.equal(await page.locator('#settingsMenu').isVisible(), true);
+    await page.locator('[data-menu="profile"]').click();
+    assert.equal(await page.locator('#settingsPage').isVisible(), true);
+    await swipe(page, 8, 300, 220, 300);
+    await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 4000 });
+    assert.equal(await page.locator('#settingsMenu').isVisible(), true);
+    await swipe(page, 8, 300, 220, 300);
+    await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 4000 });
+    assert.equal(await page.locator('#settingsPage').isVisible(), false);
+
+    // 应用中心第二项聊聊 -> 手势返回应用中心
+    await page.locator('#navApps').click();
+    await page.locator('#appsSwitchMoments').click();
+    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'moments');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-moments.png') });
+    await swipeTo(page, 8, 400, 220, 400, 'apps');
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机：浏览器返回键从会话回到会话列表', { skip: !chromePath }, async () => {
+  const me = await newUser('P40浏览器甲');
+  const friend = await newUser('P40浏览器乙');
+  await sendFriendRequest(db, me.id, friend.id);
+  await acceptFriendRequest(db, friend.id, me.id);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  try {
+    await login(page, me);
+    await page.locator('#navContacts').click();
+    await page.locator('.contact-row').first().click();
+    await page.locator('#cpChat').click();
+    await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 5000 });
+    assert.equal(await page.locator('#chatWindow').isVisible(), false);
+  } finally {
+    await context.close();
+  }
+});

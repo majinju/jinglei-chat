@@ -77,6 +77,30 @@ public class MainActivity extends BridgeActivity {
             "window.dispatchEvent(new Event('" + event + "'))", null));
     }
 
+    /**
+     * P40：安卓实体/手势返回键先交给 Web 层处理下级页面返回。
+     * JS 返回 "handled" 表示已回到上一级；否则沿用 Capacitor 默认行为（退出/WebView 回退）。
+     */
+    @Override
+    public void onBackPressed() {
+        if (bridge == null || bridge.getWebView() == null) {
+            super.onBackPressed();
+            return;
+        }
+        WebView webView = bridge.getWebView();
+        webView.evaluateJavascript(
+            "(function(){try{return window.WebthNavigation && window.WebthNavigation.back() ? 'handled' : 'pass';}catch(e){return 'pass';}})()",
+            value -> {
+                if (!"\"handled\"".equals(value) && !"handled".equals(value)) {
+                    runOnUiThread(this::exitOnBack);
+                }
+            });
+    }
+
+    private void exitOnBack() {
+        super.onBackPressed();
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);

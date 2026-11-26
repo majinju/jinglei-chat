@@ -71,8 +71,7 @@ async function shot(page, name) {
   const tabs = [
     ['聊天', '#navChat'],
     ['通讯录', '#navContacts'],
-    ['会议', '#navMeet'],
-    ['聊聊', '#navMoments'],
+    ['应用中心', '#navApps'],
   ];
   for (const [name, sel] of tabs) {
     await step(`切换到「${name}」页`, async () => {
@@ -81,6 +80,16 @@ async function shot(page, name) {
       // 移动端底部导航用 .active 标记当前页，比文案/面板可见性更稳定。
       const ok = await page.locator(`${sel}.active, ${sel}[aria-current=page]`).count() > 0;
       check(`切换到「${name}」页`, ok);
+      await shot(page, `tab-${name}`);
+    });
+  }
+  // P40：会议/聊聊是应用中心第一、第二项，从应用中心进入而不是一级菜单
+  for (const [name, sel, view] of [['会议', '#appMeet', '#viewMeet'], ['聊聊', '#appMoments', '#momentsView']]) {
+    await step(`应用中心打开「${name}」`, async () => {
+      await page.locator('#navApps').click();
+      await page.locator(sel).click();
+      await page.waitForTimeout(600);
+      check(`应用中心打开「${name}」`, await page.locator(view).isVisible());
       await shot(page, `tab-${name}`);
     });
   }
@@ -155,7 +164,8 @@ async function shot(page, name) {
 
   // ---------- 5. 会议：发起 ----------
   await step('发起会议', async () => {
-    await page.locator('#navMeet').click();
+    await page.locator('#navApps').click();
+    await page.locator('#appMeet').click();
     await page.waitForTimeout(400);
     const startBtn = page.getByRole('button', { name: '发起会议' }).first();
     if (await startBtn.count()) {
@@ -174,7 +184,8 @@ async function shot(page, name) {
 
   // ---------- 6. 聊聊：动态列表 + 发布 + 点赞 ----------
   await step('聊聊动态发布与互动', async () => {
-    await page.locator('#navMoments').click();
+    await page.locator('#navApps').click();
+    await page.locator('#appMoments').click();
     await page.waitForTimeout(500);
     const textarea = page.locator('#momentsText');
     if (await textarea.count()) {
