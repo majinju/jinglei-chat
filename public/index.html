@@ -597,7 +597,10 @@
         <h2>设置</h2>
       </header>
       <nav class="settings-nav">
-        <button class="settings-nav-item active" type="button" data-settings="system">
+        <button class="settings-nav-item active" type="button" data-settings="profile">
+          <span class="settings-nav-ico">👤</span><span>个人设置</span>
+        </button>
+        <button class="settings-nav-item" type="button" data-settings="system">
           <span class="settings-nav-ico">⚙️</span><span>系统设置</span>
         </button>
         <button class="settings-nav-item" type="button" data-settings="records">
@@ -614,7 +617,7 @@
 
       <!-- 个人资料 -->
       <section class="settings-pane" data-settings-pane="profile">
-        <h3 class="settings-pane-title">个人资料</h3>
+        <h3 class="settings-pane-title">个人设置</h3>
         <div class="settings-profile">
           <div class="settings-avatar-wrap">
             <div id="settingsAvatar" class="settings-avatar">用</div>
@@ -665,7 +668,17 @@
             <button id="notifyToggle" class="btn btn-ghost btn-sm" type="button">开启</button>
           </div>
         </div>
-        <div class="settings-group" id="nativeSettingsGroup">
+        <div class="settings-group hidden" id="browserInstallGroup">
+          <h3>客户端</h3>
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-title">安卓原生客户端</div>
+              <div class="settings-note">安装后可使用系统通知、后台保活与摄像头/麦克风授权。</div>
+            </div>
+            <button id="browserInstallBtn" class="btn btn-primary btn-sm" type="button">安装客户端</button>
+          </div>
+        </div>
+        <div class="settings-group hidden" id="nativeSettingsGroup">
           <h3>原生能力 &amp; 客户端</h3>
           <div class="settings-row">
             <div>

@@ -238,7 +238,7 @@ test('手机：浏览器返回键从会话回到会话列表', { skip: !chromePa
   }
 });
 
-test('手机：设置分区左右切换且安装/保活入口可点击', { skip: !chromePath }, async () => {
+test('手机：设置分区左右切换且浏览器安装入口可见', { skip: !chromePath }, async () => {
   const user = await newUser('P42设置');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await context.newPage();
@@ -246,15 +246,15 @@ test('手机：设置分区左右切换且安装/保活入口可点击', { skip:
     await login(page, user);
     await page.locator('#authUserInfo').click();
     await page.locator('[data-menu="system"]').click();
-    assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').count(), 0, '设置分栏不应再有个人资料按钮');
-    assert.equal(await page.locator('#installClientBtn').isVisible(), true);
-    assert.equal(await page.locator('#nativePermBtn').isVisible(), true);
+    assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').isVisible(), true, '个人设置应在二级菜单');
+    assert.equal(await page.locator('#browserInstallBtn').isVisible(), true);
+    assert.equal(await page.locator('#nativeSettingsGroup').isVisible(), false, '浏览器不应显示原生能力与后台保活');
+    assert.equal(await page.locator('#browserInstallGroup').isVisible(), true);
     await swipe(page, 300, 160, 120, 160);
     await page.waitForFunction(() => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'), null, { timeout: 4000 });
     await swipe(page, 300, 160, 480, 160);
     await page.waitForFunction(() => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'), null, { timeout: 4000 });
-    await page.locator('#keepAliveBadge').click();
-    assert.equal(await page.locator('#keepAliveBadge').isVisible(), true);
+    assert.equal(await page.locator('#nativePermBtn').isVisible(), false, '浏览器不应显示原生授权按钮');
   } finally {
     await context.close();
   }

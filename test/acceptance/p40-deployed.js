@@ -142,9 +142,10 @@ async function swipeNav(page, x1, x2, expected) {
         await page.locator('#authUserInfo').click();
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
-        check('设置分区无个人资料按钮，安装/授权按钮可见',
-          (await page.locator('.settings-nav-item[data-settings="profile"]').count()) === 0 &&
-          (await page.locator('#installClientBtn').isVisible()) && (await page.locator('#nativePermBtn').isVisible()));
+        check('浏览器设置含个人设置/安装入口且隐藏原生面板',
+          (await page.locator('.settings-nav-item[data-settings="profile"]').isVisible()) &&
+          (await page.locator('#browserInstallBtn').isVisible()) &&
+          !(await page.locator('#nativeSettingsGroup').isVisible()));
         await swipe(page, 300, 160, 120, 160);
         await page.waitForFunction(() => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'), null, { timeout: 6000 });
         check('手机设置分区左右切换', true);

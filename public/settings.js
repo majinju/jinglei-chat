@@ -250,10 +250,12 @@
   // ---------- P17：原生能力 / 本地存储 ----------
   async function renderNativePanel() {
     const bridge = window.JingleiNativeBridge;
-    // P42：浏览器端也展示安装/授权入口，点击必须有真实动作
-    $('nativeSettingsGroup')?.classList.remove('hidden');
+    const isNative = Boolean(bridge?.isNative);
+    // P43：原生能力与后台保活只对 APP 有意义；浏览器只保留安装客户端入口
+    $('nativeSettingsGroup')?.classList.toggle('hidden', !isNative);
+    $('browserInstallGroup')?.classList.toggle('hidden', isNative);
     const installBtn = $('installClientBtn');
-    installBtn?.classList.toggle('hidden', Boolean(bridge?.isNative));
+    installBtn?.classList.toggle('hidden', !isNative);
     const title = $('nativeModeTitle');
     const note = $('nativeModeNote');
     const permBtn = $('nativePermBtn');
@@ -646,16 +648,17 @@
       setTimeout(runKeepAliveCheck, 1500);
     });
     $('nativePermBtn')?.addEventListener('click', requestNativePermissions);
-    $('installClientBtn')?.addEventListener('click', () => {
-      window.location.href = '/downloads/jinglei-chat.apk';
-    });
+    const downloadClient = () => { window.location.href = '/downloads/jinglei-chat.apk'; };
+    $('installClientBtn')?.addEventListener('click', downloadClient);
+    $('browserInstallBtn')?.addEventListener('click', downloadClient);
 
     // 设置分区左右滑动切换（边缘右滑交给 WebthNavigation 返回菜单）
     let paneTouch = null;
     const settingsPageEl = $('settingsPage');
     settingsPageEl?.addEventListener('touchstart', (e) => {
       if (!visible(settingsPageEl) || visible($('settingsMenu')) || e.touches.length !== 1) return;
-      if (e.target.closest?.('input, textarea, select, button')) return;
+      // 分区导航本身也是 button，不能因按钮而忽略滑动手势
+      if (e.target.closest?.('input, textarea, select')) return;
       const t = e.touches[0];
       paneTouch = { x: t.clientX, y: t.clientY, at: Date.now() };
     }, { passive: true });
@@ -666,8 +669,8 @@
       const t = e.changedTouches[0];
       const dx = t.clientX - start.x;
       const dy = t.clientY - start.y;
-      if (Date.now() - start.at > 700) return;
-      if (Math.abs(dx) < 64 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+      if (Date.now() - start.at > 2000) return;
+      if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
       if (start.x <= 40 && dx > 0) return; // 边缘右滑由导航层处理返回
       switchPaneByStep(dx < 0 ? 1 : -1);
     }, { passive: true });
