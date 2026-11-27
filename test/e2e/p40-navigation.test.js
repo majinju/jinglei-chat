@@ -354,10 +354,11 @@ test('手机：多附件合并为一条消息并可展开/下载全部', { skip:
     const firstUrl = await merge.locator('.chat-merge-file').first().getAttribute('href');
     const downloaded = await page.evaluate(async (href) => {
       const res = await fetch(href);
-      return { ok: res.ok, text: await res.text() };
+      return { ok: res.ok, text: await res.text(), disposition: res.headers.get('content-disposition') };
     }, firstUrl);
     assert.equal(downloaded.ok, true);
     assert.equal(downloaded.text, 'hello attachment');
+    assert.match(downloaded.disposition || '', /filename\*=UTF-8''%E8%AF%B4%E6%98%8E\.txt/, '下载响应应保留原始文件名');
     await merge.click({ button: 'right' });
     assert.equal(await page.locator('.chat-attach-menu').isVisible(), true, '右键应出现下载全部菜单');
     await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-merged-files.png') });

@@ -83,7 +83,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       body = `<img class="chat-img" src="${esc(msg.content)}" alt="图片" loading="lazy" data-img-idx="${index}" data-img-scope="${esc(list || 'dm')}">`;
     } else if (msg.kind === 'file') {
       const meta = msg.meta || {};
-      body = `<div class="chat-file">📎 <a href="${esc(msg.content)}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${formatSize(meta.size)})` : ''}</div>`;
+      body = `<div class="chat-file">📎 <a href="${esc(fileUrl(msg.content, meta.name || 'file'))}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${formatSize(meta.size)})` : ''}</div>`;
     } else if (msg.kind === 'uploading' && Array.isArray(msg.meta?.files) && msg.meta.files.length) {
       const files = msg.meta.files;
       const failed = msg.meta.status === 'failed';
@@ -111,7 +111,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const thumbs = images.slice(0, 9).map((f) =>
         `<img class="chat-merge-thumb" src="${esc(f.url)}" alt="${esc(f.name || '图片')}" loading="lazy" data-url="${esc(f.url)}">`).join('');
       const rows = files.map((f) =>
-        `<a class="chat-merge-file" href="${esc(f.url)}?download=1" download="${esc(f.name || 'file')}" data-url="${esc(f.url)}" data-name="${esc(f.name || 'file')}" data-size="${Number(f.size) || 0}">📎 <span>${esc(f.name || '文件')}</span><small>${formatSize(f.size)}</small></a>`).join('');
+        `<a class="chat-merge-file" href="${esc(fileUrl(f.url, f.name || 'file'))}" download="${esc(f.name || 'file')}" data-url="${esc(f.url)}" data-name="${esc(f.name || 'file')}" data-size="${Number(f.size) || 0}">📎 <span>${esc(f.name || '文件')}</span><small>${formatSize(f.size)}</small></a>`).join('');
       body = `<div class="chat-merge" data-merge="1">
         <div class="chat-merge-head">
           <span>📦 ${files.length} 个附件${images.length ? `（${images.length} 张图片）` : ''}</span>
@@ -158,6 +158,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (n < 1024) return `${n}B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
     return `${(n / 1024 / 1024).toFixed(1)}MB`;
+  }
+
+  /** 下载链接带上原始文件名，服务端据此设置 Content-Disposition */
+  function fileUrl(url, name, download = true) {
+    if (String(url).startsWith('data:')) return url; // 历史 data URL 直接由 download 属性命名
+    const q = `${download ? 'download=1&' : ''}name=${encodeURIComponent(name || 'file')}`;
+    return `${url}${url.includes('?') ? '&' : '?'}${q}`;
   }
 
   // ---------- 图片放大查看（多图左右切换） ----------
@@ -226,7 +233,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   function downloadAttachment(url, name) {
     if (!url) return;
     const a = document.createElement('a');
-    a.href = `${url}${url.includes('?') ? '&' : '?'}download=1`;
+    a.href = fileUrl(url, name, true);
     a.download = name || 'attachment';
     document.body.appendChild(a);
     a.click();
