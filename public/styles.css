@@ -433,6 +433,16 @@ body {
 .chat-img { max-width: 100%; max-height: 220px; border-radius: 8px; display: block; }
 .chat-file a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* P45：多附件合并消息（类微信图片合并） */
+.chat-upload { width: min(300px, 100%); text-align: left; }
+.chat-upload.failed .chat-merge-head { color: var(--danger, #e55); }
+.chat-upload-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.chat-upload-row { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.chat-upload-thumb { width: 26px; height: 26px; border-radius: 4px; object-fit: cover; flex: none; }
+.chat-upload-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-upload-name small { display: block; font-size: 10px; opacity: .65; }
+.chat-upload-bar { flex: none; width: 46px; height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.chat-upload-bar i { display: block; height: 100%; background: var(--accent); transition: width .15s linear; }
+.chat-upload-pct { flex: none; width: 30px; text-align: right; opacity: .75; }
 .chat-merge { width: min(288px, 100%); text-align: left; }
 .chat-merge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 1.4; }
 .chat-merge-actions { display: inline-flex; gap: 6px; flex: none; }
@@ -1284,10 +1294,6 @@ body {
 .settings-nav-item.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
 .settings-nav-ico { font-size: 16px; width: 20px; text-align: center; }
 .settings-main { padding: 28px clamp(20px, 5vw, 56px); min-height: 0; overflow-y: auto; }
-.settings-main.pane-slide-left > .settings-pane:not(.hidden) { animation: settingsPaneInLeft .34s cubic-bezier(.16,.84,.28,1); }
-.settings-main.pane-slide-right > .settings-pane:not(.hidden) { animation: settingsPaneInRight .34s cubic-bezier(.16,.84,.28,1); }
-@keyframes settingsPaneInLeft { from { opacity: .15; transform: translateX(72px); } to { opacity: 1; transform: none; } }
-@keyframes settingsPaneInRight { from { opacity: .15; transform: translateX(-72px); } to { opacity: 1; transform: none; } }
 .settings-pane { max-width: 760px; }
 .settings-pane-title { margin: 0 0 22px; font-size: 22px; font-weight: 700; }
 .settings-pane .settings-group { padding: 18px 0; }

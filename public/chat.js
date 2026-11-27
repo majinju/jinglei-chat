@@ -84,6 +84,27 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     } else if (msg.kind === 'file') {
       const meta = msg.meta || {};
       body = `<div class="chat-file">📎 <a href="${esc(msg.content)}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${formatSize(meta.size)})` : ''}</div>`;
+    } else if (msg.kind === 'uploading' && Array.isArray(msg.meta?.files) && msg.meta.files.length) {
+      const files = msg.meta.files;
+      const failed = msg.meta.status === 'failed';
+      const total = files.reduce((n, f) => n + (Number(f.size) || 0), 0) || 1;
+      const loaded = files.reduce((n, f) => n + (Number(f.size) || 0) * (Number(f.progress) || 0) / 100, 0);
+      const pct = Math.min(100, Math.round(loaded / total * 100));
+      const rows = files.map((f) => {
+        const p = Math.min(100, Math.max(0, Number(f.progress) || 0));
+        const isImg = f.image || /^image\//i.test(f.mime || '');
+        const thumb = isImg && f.localUrl ? `<img class="chat-upload-thumb" src="${esc(f.localUrl)}" alt="">` : '';
+        return `<div class="chat-upload-row">
+          ${thumb}
+          <span class="chat-upload-name">${esc(f.name || '文件')}<small>${formatSize(f.size)}</small></span>
+          <span class="chat-upload-bar"><i style="width:${p}%"></i></span>
+          <span class="chat-upload-pct">${failed ? '失败' : `${p}%`}</span>
+        </div>`;
+      }).join('');
+      body = `<div class="chat-upload${failed ? ' failed' : ''}">
+        <div class="chat-merge-head"><span>📦 ${files.length} 个附件 · ${failed ? '上传失败' : pct < 100 ? `上传中 ${pct}%` : '发送中…'}</span></div>
+        <div class="chat-upload-list">${rows}</div>
+      </div>`;
     } else if (msg.kind === 'files' && Array.isArray(msg.meta?.files) && msg.meta.files.length) {
       const files = msg.meta.files;
       const images = files.filter((f) => f && (f.image || /^image\//i.test(f.mime || '')));
@@ -809,52 +830,101 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     else sendDm('file', url, meta);
   }
 
-  /** P45：先经 HTTP 上传附件（支持 200MB），聊天里只传 URL，避免 dataURL 撑爆 WS/数据库 */
+  /** P45：HTTP 上传附件（支持 200MB），聊天里只传 URL；XHR 用于实时上传进度 */
   const CHAT_FILE_MAX = 200 * 1024 * 1024;
-  async function uploadChatFile(file) {
-    if (file.size > CHAT_FILE_MAX) { say(`「${file.name}」超过 200MB`); return null; }
-    if (!file.size) { say(`「${file.name}」是空文件`); return null; }
-    try {
+  function uploadChatFile(file, onProgress) {
+    return new Promise((resolve) => {
+      if (file.size > CHAT_FILE_MAX) { say(`「${file.name}」超过 200MB`); resolve(null); return; }
+      if (!file.size) { say(`「${file.name}」是空文件`); resolve(null); return; }
       const query = `name=${encodeURIComponent(file.name)}&mime=${encodeURIComponent(file.type || 'application/octet-stream')}`;
-      const resp = await fetch(`/api/chat/upload?${query}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file,
-        credentials: 'same-origin',
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) { say(data.message || `「${file.name}」上传失败`); return null; }
-      return { url: data.url, name: data.name, size: data.size, mime: data.mime, image: Boolean(data.image) };
-    } catch (err) {
-      say(`「${file.name}」上传失败：${err.message}`);
-      return null;
-    }
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/chat/upload?${query}`, true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(Math.min(99, Math.round(e.loaded / e.total * 100)));
+      };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* 非 JSON 响应 */ }
+        if (xhr.status >= 200 && xhr.status < 300 && data.url) {
+          onProgress?.(100);
+          resolve({ url: data.url, name: data.name, size: data.size, mime: data.mime, image: Boolean(data.image) });
+        } else {
+          say(data.message || `「${file.name}」上传失败`);
+          resolve(null);
+        }
+      };
+      xhr.onerror = () => { say(`「${file.name}」上传失败`); resolve(null); };
+      xhr.send(file);
+    });
   }
 
-  /** 多附件合并为一条消息：2 个及以上显示文件数，图片以缩略图网格呈现 */
+  function chatTargetList(toRoom) {
+    if (toRoom) return state.roomMessages;
+    return state.currentDm ? state.dmMessages.get(state.currentDm) : null;
+  }
+
+  /** 选文件后立即插入「上传中」消息，展示每个文件进度；完成后替换为正式消息 */
   async function sendChatFiles(files, toRoom) {
     const list = [...(files || [])];
     if (!list.length) return;
-    if (list.length > 1) say(`正在上传 ${list.length} 个附件…`);
-    const uploaded = [];
-    for (const file of list) {
-      const item = await uploadChatFile(file);
-      if (item) uploaded.push(item);
-    }
-    if (!uploaded.length) return;
-    if (uploaded.length === 1) {
-      const item = uploaded[0];
-      if (item.image) {
-        if (toRoom) sendRoom('image', item.url, { name: item.name });
-        else sendDm('image', item.url, { name: item.name });
-      } else {
-        sendFile(item.url, item.name, item.size, toRoom, item.mime);
+    const target = chatTargetList(toRoom);
+    if (!target) { say('请先选择一个会话'); return; }
+    const tempMid = `up-${mid()}`;
+    const optimistic = {
+      clientMid: tempMid, temp: true, mine: true, senderId: state.myUserId,
+      kind: 'uploading', content: `[${list.length}个附件]`, createdAt: new Date().toISOString(),
+      meta: {
+        status: 'uploading',
+        files: list.map((f) => ({
+          name: f.name, size: f.size, mime: f.type || 'application/octet-stream',
+          image: /^image\//i.test(f.type || ''), progress: 0, localUrl: URL.createObjectURL(f),
+        })),
+      },
+    };
+    target.push(optimistic);
+    const rerender = () => (toRoom ? renderRoom() : renderDm());
+    rerender();
+    let lastPaint = 0;
+    const tick = () => {
+      const now = Date.now();
+      if (now - lastPaint < 120) return;
+      lastPaint = now;
+      rerender();
+    };
+    try {
+      const results = await Promise.all(list.map((f, i) => uploadChatFile(f, (p) => {
+        optimistic.meta.files[i].progress = p;
+        tick();
+      })));
+      if (results.some((r) => !r)) {
+        optimistic.meta.status = 'failed';
+        rerender();
+        return;
       }
-      return;
+      const idx = target.findIndex((m) => m.clientMid === tempMid);
+      if (idx >= 0) target.splice(idx, 1);
+      optimistic.meta.files.forEach((f) => { if (f.localUrl) URL.revokeObjectURL(f.localUrl); });
+      rerender();
+      const uploaded = results;
+      if (uploaded.length === 1) {
+        const item = uploaded[0];
+        if (item.image) {
+          if (toRoom) sendRoom('image', item.url, { name: item.name });
+          else sendDm('image', item.url, { name: item.name });
+        } else {
+          sendFile(item.url, item.name, item.size, toRoom, item.mime);
+        }
+        return;
+      }
+      const meta = { files: uploaded, count: uploaded.length };
+      if (toRoom) sendRoom('files', `[${uploaded.length}个附件]`, meta);
+      else sendDm('files', `[${uploaded.length}个附件]`, meta);
+    } catch (err) {
+      optimistic.meta.status = 'failed';
+      rerender();
+      say(`上传失败：${err.message}`);
     }
-    const meta = { files: uploaded, count: uploaded.length };
-    if (toRoom) sendRoom('files', `[${uploaded.length}个附件]`, meta);
-    else sendDm('files', `[${uploaded.length}个附件]`, meta);
   }
 
   // 丰富的表情库（8 类，80+）

@@ -160,24 +160,19 @@ async function swipeNav(page, x1, x2, expected) {
         check('设置打开时头像高亮且一级菜单无高亮',
           (await page.locator('#authUserInfo.active').count()) === 1 && (await page.locator('.rail-btn.active').count()) === 0);
         check('个人设置默认选中', await page.locator('[data-menu="profile"].active').count() === 1);
-        await swipe(page, 300, 300, 120, 300);
-        await page.waitForTimeout(300);
-        check('二级菜单不响应左右切换动效',
-          (await page.locator('[data-menu="profile"].active').count()) === 1);
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
         check('浏览器设置含个人设置/安装入口且隐藏原生面板',
           (await page.locator('.settings-nav-item[data-settings="profile"]').count()) === 1 &&
           (await page.locator('#browserInstallBtn').isVisible()) &&
           !(await page.locator('#nativeSettingsGroup').isVisible()));
-        await swipe(page, 300, 160, 120, 160);
-        await page.waitForFunction(() => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'), null, { timeout: 6000 });
-        check('手机设置分区左右切换', true);
-        await swipe(page, 8, 300, 220, 300);
-        await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'), null, { timeout: 6000 });
-        await swipe(page, 8, 300, 220, 300);
-        await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 6000 });
-        check('手机设置分区/菜单逐级返回', true);
+        await page.evaluate(() => document.querySelector('[data-settings="records"]')?.click());
+        check('设置分区只通过点击切换', await page.locator('[data-settings-pane="records"]').isVisible());
+        await swipeUntil(page, 200, 300, 380, 300, () => {
+          const p = document.getElementById('settingsPage');
+          return Boolean(p && p.classList.contains('hidden'));
+        });
+        check('设置子页右滑直接回应用中心', await page.evaluate(() => window.__voiceClient?.activeNav) === 'apps');
 
         await page.locator('#navApps').click();
         check('手机应用中心只显示二级菜单',
@@ -190,11 +185,13 @@ async function swipeNav(page, x1, x2, expected) {
           return Boolean(p && !p.classList.contains('hidden'));
         });
         check('应用中心右滑进入设置', await page.locator('#settingsMenu').isVisible());
+        await page.locator('[data-menu="system"]').click();
+        await page.waitForFunction(() => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'));
         await swipeUntil(page, 200, 300, 380, 300, () => {
           const p = document.getElementById('settingsPage');
           return Boolean(p && p.classList.contains('hidden'));
         });
-        check('设置菜单右滑退出', await page.evaluate(() => window.__voiceClient?.activeNav) === 'apps');
+        check('设置子页右滑回应用中心', await page.evaluate(() => window.__voiceClient?.activeNav) === 'apps');
         await page.locator('#appMeet').click();
         await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet', null, { timeout: 8000 });
         await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-meet-entry.png') });

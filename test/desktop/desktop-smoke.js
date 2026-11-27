@@ -104,7 +104,12 @@ async function waitForCdp(timeout = 45_000) {
   check('本地服务可访问', true, baseUrl);
 
   // 3) 启动桌面端
-  const electron = spawn(process.execPath, [path.join(ROOT, 'scripts', 'dev', 'desktop.js'), `--remote-debugging-port=${CDP_PORT}`], {
+  const electron = spawn(process.execPath, [
+    path.join(ROOT, 'scripts', 'dev', 'desktop.js'),
+    `--remote-debugging-port=${CDP_PORT}`,
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+  ], {
     cwd: ROOT,
     env: { ...env, JINGLEI_CHAT_URL: baseUrl, JINGLEI_CHAT_NO_SPAWN: '1' },
     stdio: 'ignore',

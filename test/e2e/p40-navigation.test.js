@@ -235,7 +235,7 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
   }
 });
 
-test('手机：应用中心右滑进入设置，设置菜单右滑退出', { skip: !chromePath }, async () => {
+test('手机：应用中心右滑进入设置，设置子页右滑回应用中心', { skip: !chromePath }, async () => {
   const user = await newUser('P45右滑设置');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await context.newPage();
@@ -250,6 +250,9 @@ test('手机：应用中心右滑进入设置，设置菜单右滑退出', { ski
     });
     assert.equal(await page.locator('#settingsMenu').isVisible(), true, '右滑应进入设置二级菜单');
     assert.equal(await page.locator('#authUserInfo.active').count(), 1);
+    // 设置子页不参与内部滑动：进入系统设置后右滑直接回应用中心
+    await page.evaluate(() => document.querySelector('[data-menu="system"]')?.click());
+    await page.waitForFunction(() => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'));
     await swipeUntil(page, 200, 300, 380, 300, () => {
       const p = document.getElementById('settingsPage');
       return Boolean(p && p.classList.contains('hidden'));
@@ -283,7 +286,7 @@ test('手机：浏览器返回键从会话回到会话列表', { skip: !chromePa
   }
 });
 
-test('手机：设置分区左右切换且浏览器安装入口可见', { skip: !chromePath }, async () => {
+test('手机：设置分区点击切换且浏览器安装入口可见', { skip: !chromePath }, async () => {
   const user = await newUser('P42设置');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await context.newPage();
@@ -295,10 +298,6 @@ test('手机：设置分区左右切换且浏览器安装入口可见', { skip: 
     assert.equal(await page.locator('#authUserInfo.active').count(), 1, '设置打开时头像应高亮');
     assert.equal(await page.locator('.rail-btn.active').count(), 0, '设置打开时一级菜单不应保留高亮');
     assert.equal(await page.locator('[data-menu="profile"].active').count(), 1, '个人设置应默认选中');
-    // 二级菜单不再做左右切换动效：横滑不改变选中项
-    await swipe(page, 300, 300, 120, 300);
-    await page.waitForTimeout(300);
-    assert.equal(await page.locator('[data-menu="profile"].active').count(), 1, '二级菜单不响应左右滑动切换');
     await page.evaluate(() => document.querySelector('[data-menu="system"]')?.click());
     assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').count(), 1, '个人设置应在侧边分栏');
     assert.equal(await page.locator('#browserInstallBtn').count(), 1);
@@ -309,20 +308,9 @@ test('手机：设置分区左右切换且浏览器安装入口可见', { skip: 
     }, null, { timeout: 4000 });
     assert.equal(await page.locator('#nativeSettingsGroup').isVisible(), false, '浏览器不应显示原生能力与后台保活');
     assert.equal(await page.locator('#browserInstallGroup').isVisible(), true);
-    await swipeUntil(page, 300, 160, 120, 160, () => {
-      const p = document.querySelector('[data-settings-pane="records"]');
-      return Boolean(p && !p.classList.contains('hidden'));
-    });
-    await swipeUntil(page, 300, 160, 480, 160, () => {
-      const p = document.querySelector('[data-settings-pane="system"]');
-      return Boolean(p && !p.classList.contains('hidden'));
-    });
+    await page.evaluate(() => document.querySelector('[data-settings="records"]')?.click());
+    assert.equal(await page.locator('[data-settings-pane="records"]').isVisible(), true, '分区只通过点击切换');
     assert.equal(await page.locator('#nativePermBtn').isVisible(), false, '浏览器不应显示原生授权按钮');
-    await page.waitForTimeout(300);
-    await swipeUntil(page, 300, 160, 480, 160, () => {
-      const p = document.querySelector('[data-settings-pane="profile"]');
-      return Boolean(p && !p.classList.contains('hidden'));
-    });
     assert.equal(await page.locator('#settingsMenuBack').count(), 0, '设置二级菜单不应有返回按钮');
   } finally {
     await context.close();
@@ -343,12 +331,22 @@ test('手机：多附件合并为一条消息并可展开/下载全部', { skip:
     await page.locator('#cpChat').click();
     await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+    // 监听 DOM，验证选文件后先出现「上传中」气泡，再被正式消息替换
+    await page.evaluate(() => {
+      window.__sawUploading = false;
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('#chatLog .chat-upload')) window.__sawUploading = true;
+      });
+      observer.observe(document.getElementById('chatLog'), { childList: true, subtree: true });
+    });
     await page.locator('#chatFileInput').setInputFiles([
       { name: '说明.txt', mimeType: 'text/plain', buffer: Buffer.from('hello attachment') },
       { name: '截图.png', mimeType: 'image/png', buffer: png },
     ]);
     const merge = page.locator('.chat-merge').last();
     await merge.waitFor({ timeout: 10000 });
+    assert.equal(await page.evaluate(() => window.__sawUploading), true, '应先显示上传中消息');
+    assert.equal(await page.locator('.chat-upload').count(), 0, '上传完成后临时气泡应被替换');
     assert.match(await merge.locator('.chat-merge-head').innerText(), /2 个附件/);
     assert.equal(await merge.locator('.chat-merge-thumb').count(), 1, '图片附件应展示缩略图');
     await merge.locator('.chat-merge-toggle').click();

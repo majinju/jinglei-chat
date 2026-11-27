@@ -178,14 +178,30 @@
     }
   }
 
+  /** 四个一级菜单的滑动顺序：聊天 / 通讯录 / 应用 / 设置（头像） */
+  function nextPrimary(current, delta) {
+    if (current === 'settings') return delta > 0 ? 'chat' : 'apps';
+    if (current === 'apps' && delta < 0) return 'settings';
+    const index = PRIMARY_NAVS.indexOf(current);
+    if (index < 0) return null;
+    const next = index + delta;
+    if (next >= PRIMARY_NAVS.length) return 'settings';
+    if (next < 0) return 'settings';
+    return PRIMARY_NAVS[next];
+  }
+
   function switchPrimary(delta) {
     const c = client();
     if (!c) return;
-    const index = PRIMARY_NAVS.indexOf(c.activeNav);
-    if (index < 0) return;
-    const next = Math.max(0, Math.min(PRIMARY_NAVS.length - 1, index + delta));
-    if (next === index) return;
-    c._switchNav(PRIMARY_NAVS[next], delta);
+    const current = window.SettingsPanel?.isOpen?.() ? 'settings' : c.activeNav;
+    const next = nextPrimary(current, delta);
+    if (!next || next === current) return;
+    if (next === 'settings') {
+      window.SettingsPanel?.open?.();
+      return;
+    }
+    if (current === 'settings') window.SettingsPanel?.close?.();
+    c._switchNav(next, delta);
   }
 
   function ignoredTarget(target) {
@@ -216,20 +232,19 @@
     if (Date.now() - start.at > SWIPE_MAX_MS) return;
     if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
 
-    // 设置页自己处理分区/菜单滑动与右滑返回，避免和这里重复消费
-    if (window.SettingsPanel?.isOpen?.()) return;
+    // 设置是一级菜单，其菜单页/分区页都不再自行处理滑动，统一由这里切换四个一级菜单
+    if (window.SettingsPanel?.isOpen?.()) {
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      switchPrimary(dx < 0 ? 1 : -1);
+      return;
+    }
     if (subpageOpen()) {
       // 下级页面：仅左边缘右滑返回，避免误触页面内横向滚动
       if (start.x <= EDGE_MAX && dx > 0) back({ useHistory: false });
       return;
     }
     if (start.ignored) return;
-    // 应用中心首页右滑直达设置（等价于点底部头像），返回仍由设置页手势/返回键处理
-    if (client()?.activeNav === 'apps' && dx > 0) {
-      window.SettingsPanel?.open?.();
-      return;
-    }
-    // 一级菜单：左滑下一个、右滑上一个
+    // 一级菜单：左滑下一个、右滑上一个（含第四个「设置」）
     switchPrimary(dx < 0 ? 1 : -1);
   }
 
