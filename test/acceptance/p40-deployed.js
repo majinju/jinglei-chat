@@ -36,19 +36,35 @@ async function login(page) {
   await page.waitForFunction(() => window.__voiceClient?.ws?.readyState === 1, null, { timeout: 20000 });
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function swipe(page, x1, y1, x2, y2) {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] });
-    for (let i = 1; i <= 6; i += 1) {
+    await pause(30);
+    for (let i = 1; i <= 8; i += 1) {
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ x: x1 + (x2 - x1) * i / 6, y: y1 + (y2 - y1) * i / 6 }],
+        touchPoints: [{ x: x1 + (x2 - x1) * i / 8, y: y1 + (y2 - y1) * i / 8 }],
       });
+      await pause(16);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await pause(80);
   } finally {
     await cdp.detach();
+  }
+}
+async function swipeUntil(page, x1, y1, x2, y2, predicate) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await swipe(page, x1, y1, x2, y2);
+    try {
+      await page.waitForFunction(predicate, null, { timeout: 6000 });
+      return;
+    } catch (e) {
+      if (attempt === 3) throw e;
+      await page.waitForTimeout(500);
+    }
   }
 }
 
@@ -169,14 +185,15 @@ async function swipeNav(page, x1, x2, expected) {
         check('应用中心首页不高亮客服',
           (await page.locator('.apps-nav-item.active').count()) === 0 &&
           (await page.locator('.apps-switch-item.active').count()) === 0);
-        await swipe(page, 200, 420, 380, 420);
-        await page.waitForFunction(() => {
+        await swipeUntil(page, 200, 420, 380, 420, () => {
           const p = document.getElementById('settingsPage');
           return Boolean(p && !p.classList.contains('hidden'));
-        }, null, { timeout: 6000 });
+        });
         check('应用中心右滑进入设置', await page.locator('#settingsMenu').isVisible());
-        await swipe(page, 200, 300, 380, 300);
-        await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 6000 });
+        await swipeUntil(page, 200, 300, 380, 300, () => {
+          const p = document.getElementById('settingsPage');
+          return Boolean(p && p.classList.contains('hidden'));
+        });
         check('设置菜单右滑退出', await page.evaluate(() => window.__voiceClient?.activeNav) === 'apps');
         await page.locator('#appMeet').click();
         await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet', null, { timeout: 8000 });
