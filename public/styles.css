@@ -106,16 +106,46 @@ body {
 
 /* ============ 客户端外壳：信号轨 | 列表栏 | 主区域 ============ */
 .app {
+  position: relative;
   display: grid;
   grid-template-columns: 64px 296px 1fr;
   height: 100dvh;
   min-height: 0;
 }
-/* P42：一级菜单/应用页面切换的轻量过渡 */
-.app.nav-slide-left .listpanel, .app.nav-slide-left .mainarea { animation: navInLeft .34s cubic-bezier(.2,.8,.2,1); }
-.app.nav-slide-right .listpanel, .app.nav-slide-right .mainarea { animation: navInRight .34s cubic-bezier(.2,.8,.2,1); }
-@keyframes navInLeft { from { opacity: .12; transform: translateX(88px) scale(.98); } to { opacity: 1; transform: none; } }
-@keyframes navInRight { from { opacity: .12; transform: translateX(-88px) scale(.98); } to { opacity: 1; transform: none; } }
+/* P45：一级菜单切换——PPT 式「推入 + 光带扫过」 */
+.app.nav-slide-left .listpanel { animation: navPanelIn .42s cubic-bezier(.16,.84,.28,1) both; }
+.app.nav-slide-right .listpanel { animation: navPanelIn .42s cubic-bezier(.16,.84,.28,1) both; }
+.app.nav-slide-left .mainarea { animation: navPushLeft .46s cubic-bezier(.16,.84,.28,1) both; }
+.app.nav-slide-right .mainarea { animation: navPushRight .46s cubic-bezier(.16,.84,.28,1) both; }
+.app.nav-slide-left::after, .app.nav-slide-right::after {
+  content: ''; position: absolute; inset: 0; z-index: 80; pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.16) 50%, transparent 100%);
+  opacity: 0;
+}
+.app.nav-slide-left::after { animation: navSweepRight .46s ease-out; }
+.app.nav-slide-right::after { animation: navSweepLeft .46s ease-out; }
+@keyframes navPanelIn {
+  from { opacity: .35; transform: translateX(-18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes navPushLeft {
+  from { opacity: .2; transform: translateX(42%) scale(.96); filter: blur(3px); }
+  70% { opacity: 1; filter: none; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes navPushRight {
+  from { opacity: .2; transform: translateX(-42%) scale(.96); filter: blur(3px); }
+  70% { opacity: 1; filter: none; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes navSweepRight {
+  from { transform: translateX(-100%); opacity: .95; }
+  to { transform: translateX(100%); opacity: 0; }
+}
+@keyframes navSweepLeft {
+  from { transform: translateX(100%); opacity: .95; }
+  to { transform: translateX(-100%); opacity: 0; }
+}
 
 /* ---- ① 信号轨 ---- */
 .rail {
@@ -402,6 +432,35 @@ body {
 .chat-bubble.theirs { background: var(--surface-2); border: 1px solid var(--line); color: var(--text); border-bottom-left-radius: 5px; }
 .chat-img { max-width: 100%; max-height: 220px; border-radius: 8px; display: block; }
 .chat-file a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* P45：多附件合并消息（类微信图片合并） */
+.chat-merge { width: min(288px, 100%); text-align: left; }
+.chat-merge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 1.4; }
+.chat-merge-actions { display: inline-flex; gap: 6px; flex: none; }
+.chat-merge-head button {
+  border: 0; border-radius: 6px; padding: 2px 7px; cursor: pointer;
+  font-size: 11px; background: var(--surface-3); color: var(--text);
+}
+.chat-merge-head button:hover { background: var(--accent-dim); color: var(--accent); }
+.chat-bubble.mine .chat-merge-head button { background: rgba(255,255,255,.16); color: #fff; }
+.chat-merge-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+.chat-merge-thumb { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; cursor: pointer; display: block; }
+.chat-merge-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; max-height: 220px; overflow-y: auto; }
+.chat-merge-file {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 7px; border-radius: 6px; background: var(--surface-3);
+  color: inherit; text-decoration: none; font-size: 12px;
+}
+.chat-merge-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-merge-file small { flex: none; opacity: .7; }
+.chat-attach-menu {
+  position: fixed; z-index: 300; padding: 4px; border-radius: 8px;
+  background: var(--surface-2); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2);
+}
+.chat-attach-menu button {
+  border: 0; background: transparent; color: var(--text); cursor: pointer;
+  padding: 6px 12px; border-radius: 6px; font-size: 12px; white-space: nowrap;
+}
+.chat-attach-menu button:hover { background: var(--accent-dim); color: var(--accent); }
 .chat-emoji { font-size: 30px; line-height: 1.2; }
 
 .chat-emoji-picker {
@@ -1225,10 +1284,8 @@ body {
 .settings-nav-item.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
 .settings-nav-ico { font-size: 16px; width: 20px; text-align: center; }
 .settings-main { padding: 28px clamp(20px, 5vw, 56px); min-height: 0; overflow-y: auto; }
-.settings-main.pane-slide-left > .settings-pane:not(.hidden),
-.settings-menu-list.pane-slide-left .settings-menu-item.active { animation: settingsPaneInLeft .3s cubic-bezier(.2,.8,.2,1); }
-.settings-main.pane-slide-right > .settings-pane:not(.hidden),
-.settings-menu-list.pane-slide-right .settings-menu-item.active { animation: settingsPaneInRight .3s cubic-bezier(.2,.8,.2,1); }
+.settings-main.pane-slide-left > .settings-pane:not(.hidden) { animation: settingsPaneInLeft .34s cubic-bezier(.16,.84,.28,1); }
+.settings-main.pane-slide-right > .settings-pane:not(.hidden) { animation: settingsPaneInRight .34s cubic-bezier(.16,.84,.28,1); }
 @keyframes settingsPaneInLeft { from { opacity: .15; transform: translateX(72px); } to { opacity: 1; transform: none; } }
 @keyframes settingsPaneInRight { from { opacity: .15; transform: translateX(-72px); } to { opacity: 1; transform: none; } }
 .settings-pane { max-width: 760px; }

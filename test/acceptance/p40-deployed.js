@@ -145,8 +145,9 @@ async function swipeNav(page, x1, x2, expected) {
           (await page.locator('#authUserInfo.active').count()) === 1 && (await page.locator('.rail-btn.active').count()) === 0);
         check('个人设置默认选中', await page.locator('[data-menu="profile"].active').count() === 1);
         await swipe(page, 300, 300, 120, 300);
-        await page.waitForFunction(() => document.querySelector('[data-menu="system"]')?.classList.contains('active'), null, { timeout: 6000 });
-        check('手机二级菜单可左右滑动切换', true);
+        await page.waitForTimeout(300);
+        check('二级菜单不响应左右切换动效',
+          (await page.locator('[data-menu="profile"].active').count()) === 1);
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.getElementById('settingsPage').classList.contains('hidden'));
         check('浏览器设置含个人设置/安装入口且隐藏原生面板',
@@ -165,6 +166,18 @@ async function swipeNav(page, x1, x2, expected) {
         await page.locator('#navApps').click();
         check('手机应用中心只显示二级菜单',
           (await page.locator('#viewApps').isVisible()) && !(await page.locator('#mainArea').isVisible()));
+        check('应用中心首页不高亮客服',
+          (await page.locator('.apps-nav-item.active').count()) === 0 &&
+          (await page.locator('.apps-switch-item.active').count()) === 0);
+        await swipe(page, 200, 420, 380, 420);
+        await page.waitForFunction(() => {
+          const p = document.getElementById('settingsPage');
+          return Boolean(p && !p.classList.contains('hidden'));
+        }, null, { timeout: 6000 });
+        check('应用中心右滑进入设置', await page.locator('#settingsMenu').isVisible());
+        await swipe(page, 200, 300, 380, 300);
+        await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'), null, { timeout: 6000 });
+        check('设置菜单右滑退出', await page.evaluate(() => window.__voiceClient?.activeNav) === 'apps');
         await page.locator('#appMeet').click();
         await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet', null, { timeout: 8000 });
         await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-meet-entry.png') });

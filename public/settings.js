@@ -89,21 +89,6 @@
     document.querySelector(`.settings-nav-item[data-settings="${currentPane}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
-  // 手机二级菜单状态：左右滑动切换菜单项（不直接进分区）
-  function switchMenuByStep(delta) {
-    const items = [...document.querySelectorAll('.settings-menu-item')];
-    if (!items.length) return false;
-    const i = items.findIndex((b) => b.classList.contains('active'));
-    const next = Math.max(0, Math.min(items.length - 1, (i < 0 ? 0 : i) + delta));
-    if (next === i) return false;
-    items.forEach((b, idx) => b.classList.toggle('active', idx === next));
-    const list = document.querySelector('.settings-menu-list');
-    list?.classList.remove('pane-slide-left', 'pane-slide-right');
-    void list?.offsetWidth;
-    list?.classList.add(delta > 0 ? 'pane-slide-left' : 'pane-slide-right');
-    return true;
-  }
-
   // ---------- 姓名行内编辑 ----------
   function startNameEdit() {
     const editor = $('settingsNameEditor');
@@ -671,17 +656,17 @@
     $('installClientBtn')?.addEventListener('click', downloadClient);
     $('browserInstallBtn')?.addEventListener('click', downloadClient);
 
-    // 设置页手势：菜单态左右切菜单项；分区态左滑下一分区、右滑上一分区/回菜单
+    // 设置分区手势：左滑下一分区、右滑上一分区/回菜单；二级菜单本身不响应滑动
     let paneTouch = null;
     const settingsPageEl = $('settingsPage');
     const settingsMenuEl = $('settingsMenu');
-    const trackStart = (e) => {
-      if (e.touches.length !== 1) return;
+    settingsPageEl?.addEventListener('touchstart', (e) => {
+      if (!visible(settingsPageEl) || visible(settingsMenuEl) || e.touches.length !== 1) return;
       if (e.target.closest?.('input, textarea, select')) return;
       const t = e.touches[0];
       paneTouch = { x: t.clientX, y: t.clientY, at: Date.now() };
-    };
-    const trackEnd = (e) => {
+    }, { passive: true });
+    settingsPageEl?.addEventListener('touchend', (e) => {
       if (!paneTouch || !e.changedTouches?.length) return;
       const start = paneTouch;
       paneTouch = null;
@@ -690,25 +675,33 @@
       const dy = t.clientY - start.y;
       if (Date.now() - start.at > 2000) return;
       if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+      e.stopPropagation();
       const delta = dx < 0 ? 1 : -1;
-      if (visible(settingsMenuEl)) {
-        const items = [...settingsMenuEl.querySelectorAll('.settings-menu-item')];
-        if (delta < 0 && items[0]?.classList.contains('active')) close();
-        else switchMenuByStep(delta);
-      }
-      else if (delta < 0 && PANE_ORDER.indexOf(currentPane) <= 0) {
+      if (delta > 0 && PANE_ORDER.indexOf(currentPane) <= 0) {
         showMenu(true);
         window.WebthNavigation?.leave?.('settings-pane');
       } else switchPaneByStep(delta);
-    };
-    settingsPageEl?.addEventListener('touchstart', (e) => {
-      if (visible(settingsPageEl) && !visible(settingsMenuEl)) trackStart(e);
     }, { passive: true });
-    settingsPageEl?.addEventListener('touchend', (e) => {
-      if (visible(settingsPageEl) && !visible(settingsMenuEl)) trackEnd(e);
+    // 二级菜单不参与左右切换动画；仅保留右滑退出设置（无返回按钮时的手势返回）
+    let menuTouch = null;
+    settingsMenuEl?.addEventListener('touchstart', (e) => {
+      if (!visible(settingsMenuEl) || e.touches.length !== 1) return;
+      if (e.target.closest?.('input, textarea, select')) return;
+      const t = e.touches[0];
+      menuTouch = { x: t.clientX, y: t.clientY, at: Date.now() };
     }, { passive: true });
-    settingsMenuEl?.addEventListener('touchstart', trackStart, { passive: true });
-    settingsMenuEl?.addEventListener('touchend', trackEnd, { passive: true });
+    settingsMenuEl?.addEventListener('touchend', (e) => {
+      if (!menuTouch || !e.changedTouches?.length) return;
+      const start = menuTouch;
+      menuTouch = null;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (Date.now() - start.at > 2000 || dx < 56 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+      // 同一手势不能再被一级导航消费，否则刚关掉的设置会被立刻重新打开
+      e.stopPropagation();
+      close();
+    }, { passive: true });
     $('localClearBtn')?.addEventListener('click', clearLocalStore);
     // 退出
     $('settingsLogout')?.addEventListener('click', askLogout);

@@ -74,17 +74,21 @@ async function login(page, user) {
   await page.waitForFunction(() => window.__voiceClient?.state === 'idle', null, { timeout: 10000 });
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function swipe(page, x1, y1, x2, y2) {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] });
-    for (let i = 1; i <= 6; i += 1) {
+    await pause(30);
+    for (let i = 1; i <= 8; i += 1) {
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ x: x1 + (x2 - x1) * i / 6, y: y1 + (y2 - y1) * i / 6 }],
+        touchPoints: [{ x: x1 + (x2 - x1) * i / 8, y: y1 + (y2 - y1) * i / 8 }],
       });
+      await pause(16);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await pause(80);
   } finally {
     await cdp.detach();
   }
@@ -96,14 +100,14 @@ async function swipeTo(page, x1, y1, x2, y2, expectedNav) {
 }
 
 async function swipeUntil(page, x1, y1, x2, y2, predicate, arg) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     await swipe(page, x1, y1, x2, y2);
     try {
-      await page.waitForFunction(predicate, arg, { timeout: 4000 });
+      await page.waitForFunction(predicate, arg, { timeout: 6000 });
       return;
     } catch (e) {
-      if (attempt === 2) throw e;
-      await page.waitForTimeout(400);
+      if (attempt === 3) throw e;
+      await page.waitForTimeout(500);
     }
   }
 }
@@ -120,6 +124,8 @@ test('PC：一级菜单只剩聊天/通讯录/应用中心，会议与聊聊位�
 
     await page.locator('#navApps').click();
     assert.equal(await page.locator('#viewApps').isVisible(), true);
+    assert.equal(await page.locator('.apps-nav-item.active').count(), 0, '应用中心首页不应默认高亮客服');
+    assert.equal(await page.locator('.apps-switch-item.active').count(), 0, '应用切换条不应默认高亮客服');
     const order = await page.locator('#appsNav .apps-nav-item').evaluateAll((nodes) => nodes.map((n) => n.id));
     assert.deepEqual(order.slice(0, 2), ['appMeet', 'appMoments']);
 
@@ -229,6 +235,31 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
   }
 });
 
+test('手机：应用中心右滑进入设置，设置菜单右滑退出', { skip: !chromePath }, async () => {
+  const user = await newUser('P45右滑设置');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  try {
+    await login(page, user);
+    await page.locator('#navApps').click();
+    assert.equal(await navName(page), 'apps');
+    assert.equal(await page.locator('.apps-nav-item.active').count(), 0, '进入应用中心不应有默认高亮');
+    await swipeUntil(page, 200, 360, 380, 360, () => {
+      const p = document.getElementById('settingsPage');
+      return Boolean(p && !p.classList.contains('hidden'));
+    });
+    assert.equal(await page.locator('#settingsMenu').isVisible(), true, '右滑应进入设置二级菜单');
+    assert.equal(await page.locator('#authUserInfo.active').count(), 1);
+    await swipeUntil(page, 200, 300, 380, 300, () => {
+      const p = document.getElementById('settingsPage');
+      return Boolean(p && p.classList.contains('hidden'));
+    });
+    assert.equal(await navName(page), 'apps', '退出设置后仍停留在应用中心');
+  } finally {
+    await context.close();
+  }
+});
+
 test('手机：浏览器返回键从会话回到会话列表', { skip: !chromePath }, async () => {
   const me = await newUser('P40浏览器甲');
   const friend = await newUser('P40浏览器乙');
@@ -264,9 +295,10 @@ test('手机：设置分区左右切换且浏览器安装入口可见', { skip: 
     assert.equal(await page.locator('#authUserInfo.active').count(), 1, '设置打开时头像应高亮');
     assert.equal(await page.locator('.rail-btn.active').count(), 0, '设置打开时一级菜单不应保留高亮');
     assert.equal(await page.locator('[data-menu="profile"].active').count(), 1, '个人设置应默认选中');
-    await swipeUntil(page, 300, 300, 120, 300, () => document.querySelector('[data-menu="system"]')?.classList.contains('active'));
-    await swipeUntil(page, 120, 300, 300, 300, () => document.querySelector('[data-menu="profile"]')?.classList.contains('active'));
-    await page.waitForTimeout(400);
+    // 二级菜单不再做左右切换动效：横滑不改变选中项
+    await swipe(page, 300, 300, 120, 300);
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-menu="profile"].active').count(), 1, '二级菜单不响应左右滑动切换');
     await page.evaluate(() => document.querySelector('[data-menu="system"]')?.click());
     assert.equal(await page.locator('.settings-nav-item[data-settings="profile"]').count(), 1, '个人设置应在侧边分栏');
     assert.equal(await page.locator('#browserInstallBtn').count(), 1);
@@ -277,11 +309,60 @@ test('手机：设置分区左右切换且浏览器安装入口可见', { skip: 
     }, null, { timeout: 4000 });
     assert.equal(await page.locator('#nativeSettingsGroup').isVisible(), false, '浏览器不应显示原生能力与后台保活');
     assert.equal(await page.locator('#browserInstallGroup').isVisible(), true);
-    await swipeUntil(page, 300, 160, 120, 160, () => !document.querySelector('[data-settings-pane="records"]').classList.contains('hidden'));
-    await swipeUntil(page, 300, 160, 480, 160, () => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'));
+    await swipeUntil(page, 300, 160, 120, 160, () => {
+      const p = document.querySelector('[data-settings-pane="records"]');
+      return Boolean(p && !p.classList.contains('hidden'));
+    });
+    await swipeUntil(page, 300, 160, 480, 160, () => {
+      const p = document.querySelector('[data-settings-pane="system"]');
+      return Boolean(p && !p.classList.contains('hidden'));
+    });
     assert.equal(await page.locator('#nativePermBtn').isVisible(), false, '浏览器不应显示原生授权按钮');
-    await swipeUntil(page, 300, 160, 480, 160, () => !document.querySelector('[data-settings-pane="profile"]').classList.contains('hidden'));
+    await page.waitForTimeout(300);
+    await swipeUntil(page, 300, 160, 480, 160, () => {
+      const p = document.querySelector('[data-settings-pane="profile"]');
+      return Boolean(p && !p.classList.contains('hidden'));
+    });
     assert.equal(await page.locator('#settingsMenuBack').count(), 0, '设置二级菜单不应有返回按钮');
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机：多附件合并为一条消息并可展开/下载全部', { skip: !chromePath }, async () => {
+  const me = await newUser('P45附件甲');
+  const friend = await newUser('P45附件乙');
+  await sendFriendRequest(db, me.id, friend.id);
+  await acceptFriendRequest(db, friend.id, me.id);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await login(page, me);
+    await page.locator('#navContacts').click();
+    await page.locator('.contact-row').first().click();
+    await page.locator('#cpChat').click();
+    await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+    await page.locator('#chatFileInput').setInputFiles([
+      { name: '说明.txt', mimeType: 'text/plain', buffer: Buffer.from('hello attachment') },
+      { name: '截图.png', mimeType: 'image/png', buffer: png },
+    ]);
+    const merge = page.locator('.chat-merge').last();
+    await merge.waitFor({ timeout: 10000 });
+    assert.match(await merge.locator('.chat-merge-head').innerText(), /2 个附件/);
+    assert.equal(await merge.locator('.chat-merge-thumb').count(), 1, '图片附件应展示缩略图');
+    await merge.locator('.chat-merge-toggle').click();
+    assert.equal(await merge.locator('.chat-merge-file:visible').count(), 2, '展开后应列出全部附件');
+    const firstUrl = await merge.locator('.chat-merge-file').first().getAttribute('href');
+    const downloaded = await page.evaluate(async (href) => {
+      const res = await fetch(href);
+      return { ok: res.ok, text: await res.text() };
+    }, firstUrl);
+    assert.equal(downloaded.ok, true);
+    assert.equal(downloaded.text, 'hello attachment');
+    await merge.click({ button: 'right' });
+    assert.equal(await page.locator('.chat-attach-menu').isVisible(), true, '右键应出现下载全部菜单');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-merged-files.png') });
   } finally {
     await context.close();
   }

@@ -83,7 +83,25 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       body = `<img class="chat-img" src="${esc(msg.content)}" alt="图片" loading="lazy" data-img-idx="${index}" data-img-scope="${esc(list || 'dm')}">`;
     } else if (msg.kind === 'file') {
       const meta = msg.meta || {};
-      body = `<div class="chat-file">📎 <a href="${esc(msg.content)}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${Math.round(meta.size / 1024)}KB)` : ''}</div>`;
+      body = `<div class="chat-file">📎 <a href="${esc(msg.content)}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${formatSize(meta.size)})` : ''}</div>`;
+    } else if (msg.kind === 'files' && Array.isArray(msg.meta?.files) && msg.meta.files.length) {
+      const files = msg.meta.files;
+      const images = files.filter((f) => f && (f.image || /^image\//i.test(f.mime || '')));
+      const thumbs = images.slice(0, 9).map((f) =>
+        `<img class="chat-merge-thumb" src="${esc(f.url)}" alt="${esc(f.name || '图片')}" loading="lazy" data-url="${esc(f.url)}">`).join('');
+      const rows = files.map((f) =>
+        `<a class="chat-merge-file" href="${esc(f.url)}?download=1" download="${esc(f.name || 'file')}" data-url="${esc(f.url)}" data-name="${esc(f.name || 'file')}" data-size="${Number(f.size) || 0}">📎 <span>${esc(f.name || '文件')}</span><small>${formatSize(f.size)}</small></a>`).join('');
+      body = `<div class="chat-merge" data-merge="1">
+        <div class="chat-merge-head">
+          <span>📦 ${files.length} 个附件${images.length ? `（${images.length} 张图片）` : ''}</span>
+          <span class="chat-merge-actions">
+            <button type="button" class="chat-merge-download" title="下载全部附件">下载全部</button>
+            <button type="button" class="chat-merge-toggle">展开</button>
+          </span>
+        </div>
+        ${images.length ? `<div class="chat-merge-grid">${thumbs}</div>` : ''}
+        <div class="chat-merge-list hidden">${rows}</div>
+      </div>`;
     } else if (msg.kind === 'emoji') {
       body = `<span class="chat-emoji">${esc(msg.content)}</span>`;
     } else if (msg.kind === 'call') {
@@ -112,6 +130,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const s = Math.max(0, Math.round(Number(sec) || 0));
     const m = Math.floor(s / 60);
     return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function formatSize(bytes) {
+    const n = Math.max(0, Number(bytes) || 0);
+    if (n < 1024) return `${n}B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+    return `${(n / 1024 / 1024).toFixed(1)}MB`;
   }
 
   // ---------- 图片放大查看（多图左右切换） ----------
@@ -177,6 +202,82 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     imgs.forEach((im, i) => im.addEventListener('click', () => openLightbox(srcs, i)));
   }
 
+  function downloadAttachment(url, name) {
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = `${url}${url.includes('?') ? '&' : '?'}download=1`;
+    a.download = name || 'attachment';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  /** 合并附件的右键菜单：整条消息的所有附件/图片一次下载 */
+  let attachMenu = null;
+  function ensureAttachMenu() {
+    if (attachMenu) return attachMenu;
+    const menu = document.createElement('div');
+    menu.className = 'chat-attach-menu hidden';
+    menu.innerHTML = '<button type="button" data-act="all">下载全部附件</button>';
+    menu.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-act="all"]')) return;
+      (menu._files || []).forEach((f, i) => setTimeout(() => downloadAttachment(f.url, f.name), i * 180));
+      menu.classList.add('hidden');
+    });
+    document.addEventListener('click', () => menu.classList.add('hidden'));
+    document.addEventListener('scroll', () => menu.classList.add('hidden'), true);
+    document.body.appendChild(menu);
+    attachMenu = menu;
+    return menu;
+  }
+
+  function openAttachMenu(e, files) {
+    if (!files.length) return;
+    const menu = ensureAttachMenu();
+    menu._files = files;
+    menu.style.left = `${Math.min(e.clientX, window.innerWidth - 180)}px`;
+    menu.style.top = `${Math.min(e.clientY, window.innerHeight - 56)}px`;
+    menu.classList.remove('hidden');
+  }
+
+  function bindMergedFiles(log) {
+    if (!log) return;
+    log.querySelectorAll('.chat-merge').forEach((box) => {
+      const files = [...box.querySelectorAll('.chat-merge-file')].map((a) => ({
+        url: a.dataset.url, name: a.dataset.name, size: Number(a.dataset.size) || 0,
+      }));
+      box._files = files;
+      const toggle = box.querySelector('.chat-merge-toggle');
+      const list = box.querySelector('.chat-merge-list');
+      toggle?.addEventListener('click', () => {
+        const hidden = list.classList.toggle('hidden');
+        toggle.textContent = hidden ? '展开' : '收起';
+      });
+      box.querySelector('.chat-merge-download')?.addEventListener('click', () => {
+        files.forEach((f, i) => setTimeout(() => downloadAttachment(f.url, f.name), i * 180));
+        say(`已开始下载 ${files.length} 个附件`);
+      });
+      const thumbs = [...box.querySelectorAll('.chat-merge-thumb')];
+      thumbs.forEach((img) => img.addEventListener('click', () => {
+        const srcs = thumbs.map((t) => t.dataset.url || t.src);
+        openLightbox(srcs, Math.max(0, srcs.indexOf(img.dataset.url || img.src)));
+      }));
+      box.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openAttachMenu(e, files);
+      });
+    });
+    // 单文件消息也支持右键下载，保持行为一致
+    log.querySelectorAll('.chat-file').forEach((box) => {
+      const a = box.querySelector('a[href]');
+      if (!a) return;
+      box.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openAttachMenu(e, [{ url: a.getAttribute('href'), name: a.getAttribute('download') || 'attachment' }]);
+      });
+    });
+  }
+
   // ---------- 聊天首页：会话列表 ----------
   function renderConvList() {
     const box = el('convList');
@@ -228,6 +329,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       ? more + msgs.map((m, i) => bubbleHtml(m, m.mine, i, 'dm')).join('')
       : '<div class="chat-empty">还没有消息，打个招呼吧～</div>';
     bindImageViewer(log);
+    bindMergedFiles(log);
     // P42：语音/视频通话记录点击后按原类型重新发起呼叫
     log.querySelectorAll('[data-call-record]').forEach((btn) => btn.addEventListener('click', () => {
       if (peerId) onCallFriend?.(Number(peerId), btn.dataset.callKind === 'video');
@@ -315,7 +417,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const conv = state.dmList.find((c) => Number(c.peerId) === id);
       if (conv) conv.unread = (conv.unread || 0) + 1;
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
-      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60);
+      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
       announceMessage(friendName(id), body, `${friendName(id)}：${body}`, id);
       renderConvList();
@@ -336,6 +438,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       ? more + state.roomMessages.map((m, i) => bubbleHtml(m, m.mine, i, 'room')).join('')
       : '<div class="chat-empty">还没有消息，来说第一句吧～</div>';
     bindImageViewer(log);
+    bindMergedFiles(log);
     window.JingleiLocal?.ensureAssets?.(log);
     const loadBtn = log.querySelector('[data-load-more="room"]');
     if (loadBtn) loadBtn.addEventListener('click', loadMoreRoom);
@@ -700,14 +803,58 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     send({ type: 'chat-send', roomId, kind, content, meta, clientMid: mid() });
   }
 
-  function sendImage(dataUrl, name, toRoom) {
-    if (toRoom) sendRoom('image', dataUrl, { name });
-    else sendDm('image', dataUrl, { name });
+  function sendFile(url, name, size, toRoom, mime) {
+    const meta = { name, size, mime };
+    if (toRoom) sendRoom('file', url, meta);
+    else sendDm('file', url, meta);
   }
 
-  function sendFile(dataUrl, name, size, toRoom) {
-    if (toRoom) sendRoom('file', dataUrl, { name, size });
-    else sendDm('file', dataUrl, { name, size });
+  /** P45：先经 HTTP 上传附件（支持 200MB），聊天里只传 URL，避免 dataURL 撑爆 WS/数据库 */
+  const CHAT_FILE_MAX = 200 * 1024 * 1024;
+  async function uploadChatFile(file) {
+    if (file.size > CHAT_FILE_MAX) { say(`「${file.name}」超过 200MB`); return null; }
+    if (!file.size) { say(`「${file.name}」是空文件`); return null; }
+    try {
+      const query = `name=${encodeURIComponent(file.name)}&mime=${encodeURIComponent(file.type || 'application/octet-stream')}`;
+      const resp = await fetch(`/api/chat/upload?${query}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+        credentials: 'same-origin',
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) { say(data.message || `「${file.name}」上传失败`); return null; }
+      return { url: data.url, name: data.name, size: data.size, mime: data.mime, image: Boolean(data.image) };
+    } catch (err) {
+      say(`「${file.name}」上传失败：${err.message}`);
+      return null;
+    }
+  }
+
+  /** 多附件合并为一条消息：2 个及以上显示文件数，图片以缩略图网格呈现 */
+  async function sendChatFiles(files, toRoom) {
+    const list = [...(files || [])];
+    if (!list.length) return;
+    if (list.length > 1) say(`正在上传 ${list.length} 个附件…`);
+    const uploaded = [];
+    for (const file of list) {
+      const item = await uploadChatFile(file);
+      if (item) uploaded.push(item);
+    }
+    if (!uploaded.length) return;
+    if (uploaded.length === 1) {
+      const item = uploaded[0];
+      if (item.image) {
+        if (toRoom) sendRoom('image', item.url, { name: item.name });
+        else sendDm('image', item.url, { name: item.name });
+      } else {
+        sendFile(item.url, item.name, item.size, toRoom, item.mime);
+      }
+      return;
+    }
+    const meta = { files: uploaded, count: uploaded.length };
+    if (toRoom) sendRoom('files', `[${uploaded.length}个附件]`, meta);
+    else sendDm('files', `[${uploaded.length}个附件]`, meta);
   }
 
   // 丰富的表情库（8 类，80+）
@@ -741,14 +888,6 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       onPick(b.dataset.emoji);
       picker.classList.add('hidden');
     }));
-  }
-
-  /** 读取文件为 dataURL 并校验大小（聊天内小文件 ≤2MB） */
-  function readChatFile(file, onDone, toRoom) {
-    if (file.size > 10 * 1024 * 1024) { say('聊天内文件不能超过 10MB'); return; }
-    const reader = new FileReader();
-    reader.onload = () => onDone(reader.result, file.name, file.size);
-    reader.readAsDataURL(file);
   }
 
   /** P8：textarea 多行输入——Enter 提交，Shift+Enter / Ctrl+Enter 换行；输入时自动增高 */
@@ -788,14 +927,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     });
     const imgInput = el('chatImageInput');
     imgInput?.addEventListener('change', () => {
-      const files = [...(imgInput.files || [])];
-      files.forEach((f) => readChatFile(f, (url, name) => sendImage(url, name, false), false));
+      sendChatFiles(imgInput.files, false);
       imgInput.value = '';
     });
     const fileInput = el('chatFileInput');
     fileInput?.addEventListener('change', () => {
-      const files = [...(fileInput.files || [])];
-      files.forEach((f) => readChatFile(f, (url, name, size) => sendFile(url, name, size, false), false));
+      sendChatFiles(fileInput.files, false);
       fileInput.value = '';
     });
     el('chatBackBtn')?.addEventListener('click', () => {
@@ -871,11 +1008,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       buildEmojiPicker(picker, (emoji) => sendRoom('emoji', emoji));
     });
     el('meetChatImageInput')?.addEventListener('change', (e) => {
-      [...(e.target.files || [])].forEach((f) => readChatFile(f, (url, name) => sendImage(url, name, true), true));
+      sendChatFiles(e.target.files, true);
       e.target.value = '';
     });
     el('meetChatFileInput')?.addEventListener('change', (e) => {
-      [...(e.target.files || [])].forEach((f) => readChatFile(f, (url, name, size) => sendFile(url, name, size, true), true));
+      sendChatFiles(e.target.files, true);
       e.target.value = '';
     });
 

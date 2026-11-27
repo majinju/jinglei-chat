@@ -121,9 +121,7 @@
       if (c) {
         c._appsSubOpen = false;
         c.activeApp = 'duty';
-        // 手机端回到「只有二级菜单」的应用中心首页；PC 端回到主区域首页
-        if (isMobile()) c._switchNav('apps');
-        else c._openApp('duty');
+        c._switchNav('apps');
       }
       const view = document.getElementById('appsView');
       const frame = document.getElementById('appsFrame');
@@ -131,7 +129,7 @@
       view?.classList.remove('hidden');
       view?.classList.add('apps-home');
       if (c?.dom?.appsViewTitle) c.dom.appsViewTitle.textContent = '应用中心';
-      document.querySelectorAll('.apps-switch-item').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.apps-nav-item, .apps-switch-item').forEach((b) => b.classList.remove('active'));
       c?.chat?.refresh?.();
       return true;
     }
@@ -226,6 +224,11 @@
       return;
     }
     if (start.ignored) return;
+    // 应用中心首页右滑直达设置（等价于点底部头像），返回仍由设置页手势/返回键处理
+    if (client()?.activeNav === 'apps' && dx > 0) {
+      window.SettingsPanel?.open?.();
+      return;
+    }
     // 一级菜单：左滑下一个、右滑上一个
     switchPrimary(dx < 0 ? 1 : -1);
   }

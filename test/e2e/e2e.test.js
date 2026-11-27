@@ -840,7 +840,9 @@ test('会议文件传输：一端发送，另一端接收并落地文件', { tim
         null, { timeout: 10000 },
       );
       const href = await page.locator('#meetChatLog .chat-file a').getAttribute('href');
-      assert.equal(Buffer.from(String(href).split(',')[1] || '', 'base64').toString('utf8'), content);
+      // P45：文件改走 HTTP 上传，气泡里只带下载地址，不再内嵌 data URL
+      const text = await page.evaluate(async (url) => (await fetch(url)).text(), href);
+      assert.equal(text, content);
     }
   } finally {
     await context.close();

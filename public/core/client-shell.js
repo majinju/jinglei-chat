@@ -30,7 +30,7 @@
       shell.classList.remove('nav-slide-left', 'nav-slide-right');
       void shell.offsetWidth;
       shell.classList.add(slideDir > 0 ? 'nav-slide-left' : 'nav-slide-right');
-      setTimeout(() => shell.classList.remove('nav-slide-left', 'nav-slide-right'), 260);
+      setTimeout(() => shell.classList.remove('nav-slide-left', 'nav-slide-right'), 480);
     }
     // P9：一级菜单常驻——点任意导航项时关闭设置页/二级菜单，避免其全屏层盖住新视图
     window.SettingsPanel?.close?.();
@@ -44,6 +44,11 @@
       this._appsSubOpen = false;
       this.activeApp = 'duty';
       this.dom.appShell?.classList.remove('apps-meet', 'apps-moments');
+    } else if (previousNav === 'apps') {
+      // 已在此页再点应用中心：回到不带任何选中态的入口首页
+      this._appsSubOpen = false;
+      this._closeAppsPanel?.();
+      window.WebthNavigation?.clear?.();
     }
     // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
     if (!isContacts && this._addFriendOpen) {
@@ -100,7 +105,14 @@
       this.dom.momentsView?.classList.add('hidden');
       this.dom.contactsEmpty?.classList.add('hidden');
       this.dom.appsView?.classList.remove('hidden');
-      this._openApp(this.activeApp || 'duty');
+      if (this._appsSubOpen) {
+        this._openApp(this.activeApp || 'duty');
+      } else {
+        // 应用中心首页不高亮任何应用；点选某项才直接进入对应下级页
+        this.dom.appsView?.classList.add('apps-home');
+        if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = '应用中心';
+        document.querySelectorAll('.apps-nav-item, .apps-switch-item').forEach((b) => b.classList.remove('active'));
+      }
     } else {
       this.dom.chatWindow.classList.add('hidden');
       this.dom.chatEmpty.classList.add('hidden');
