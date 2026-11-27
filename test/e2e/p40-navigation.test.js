@@ -235,7 +235,7 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
   }
 });
 
-test('手机：应用中心右滑进入设置，设置子页右滑回应用中心', { skip: !chromePath }, async () => {
+test('手机：四个一级菜单循环滑动，设置子页右滑回应用中心', { skip: !chromePath }, async () => {
   const user = await newUser('P45右滑设置');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const page = await context.newPage();
@@ -244,11 +244,15 @@ test('手机：应用中心右滑进入设置，设置子页右滑回应用中�
     await page.locator('#navApps').click();
     assert.equal(await navName(page), 'apps');
     assert.equal(await page.locator('.apps-nav-item.active').count(), 0, '进入应用中心不应有默认高亮');
-    await swipeUntil(page, 200, 360, 380, 360, () => {
+    // 右滑回到通讯录；左滑依次到应用、设置
+    await swipeUntil(page, 200, 360, 380, 360, () => window.__voiceClient?.activeNav === 'contacts');
+    assert.equal(await navName(page), 'contacts');
+    await swipeUntil(page, 300, 360, 120, 360, () => window.__voiceClient?.activeNav === 'apps');
+    await swipeUntil(page, 300, 360, 120, 360, () => {
       const p = document.getElementById('settingsPage');
       return Boolean(p && !p.classList.contains('hidden'));
     });
-    assert.equal(await page.locator('#settingsMenu').isVisible(), true, '右滑应进入设置二级菜单');
+    assert.equal(await page.locator('#settingsMenu').isVisible(), true, '左滑应进入设置二级菜单');
     assert.equal(await page.locator('#authUserInfo.active').count(), 1);
     // 设置子页不参与内部滑动：进入系统设置后右滑直接回应用中心
     await page.evaluate(() => document.querySelector('[data-menu="system"]')?.click());
@@ -359,6 +363,17 @@ test('手机：多附件合并为一条消息并可展开/下载全部', { skip:
     assert.equal(downloaded.ok, true);
     assert.equal(downloaded.text, 'hello attachment');
     assert.match(downloaded.disposition || '', /filename\*=UTF-8''%E8%AF%B4%E6%98%8E\.txt/, '下载响应应保留原始文件名');
+    // APP 内点击附件应走原生桥接下载（浏览器中仍走 <a download>）
+    await page.evaluate(() => {
+      window.JingleiNativeBridge = {
+        isNative: true,
+        downloadFile: (url, name) => { window.__nativeDownload = { url, name }; return Promise.resolve(); },
+      };
+    });
+    await merge.locator('.chat-merge-file').first().click();
+    const nativeDownload = await page.evaluate(() => window.__nativeDownload);
+    assert.equal(nativeDownload?.name, '说明.txt', '原生下载应传入原始文件名');
+    assert.match(nativeDownload?.url || '', /name=%E8%AF%B4%E6%98%8E\.txt/);
     await merge.click({ button: 'right' });
     assert.equal(await page.locator('.chat-attach-menu').isVisible(), true, '右键应出现下载全部菜单');
     await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-merged-files.png') });

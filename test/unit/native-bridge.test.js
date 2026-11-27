@@ -39,6 +39,8 @@ test('浏览器模式下原生桥接安全降级', async () => {
   await bridge.storeSet('k', 'v');
   assert.equal(await bridge.storeGet('k'), 'v');
   assert.equal(await bridge.notify({ title: 't', body: 'b' }), false);
+  assert.equal(typeof bridge.downloadFile, 'function', 'APP 附件下载应通过原生桥接');
+  await assert.rejects(() => bridge.downloadFile('https://example.com/a', 'a.txt'));
   const net = await bridge.networkStatus();
   assert.equal(net.connected, true);
 });

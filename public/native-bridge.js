@@ -306,6 +306,8 @@
     getKeepAliveStatus,
     openKeepAliveSettings,
     restartKeepAlive,
+    /** 原生下载附件：url 需为同源完整地址，name 为原始文件名 */
+    downloadFile: (url, name) => call('JingleiNative', 'downloadFile', { url: String(url), name: String(name || 'attachment') }),
     getSafeInsets,
   };
 })();

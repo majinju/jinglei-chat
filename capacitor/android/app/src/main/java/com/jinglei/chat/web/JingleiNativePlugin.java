@@ -5,12 +5,18 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.media.MediaScannerConnection;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.webkit.CookieManager;
+import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSObject;
@@ -21,7 +27,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import org.json.JSONObject;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
+import java.util.concurrent.Executors;
 
 /**
  * 静雷聊天原生增强插件。
@@ -315,6 +328,85 @@ public class JingleiNativePlugin extends Plugin {
         // 后台信使不再代振铃——表现为「退后台几秒后呼叫说对方离线」。
         // 前后台状态只由 MainActivity.onPause/onResume 权威维护，忽略 JS 建议值。
         call.resolve();
+    }
+
+    /**
+     * P48：安卓 WebView 对 <a download> 支持不稳定，聊天附件改由原生下载。
+     * 带上 WebView 的 Cookie 请求同源文件，流式写到系统下载目录；不把会话令牌暴露到 URL。
+     */
+    @PluginMethod
+    public void downloadFile(PluginCall call) {
+        String url = call.getString("url");
+        String rawName = call.getString("name");
+        if (url == null || !url.startsWith("https://")) {
+            call.reject("下载地址不合法");
+            return;
+        }
+        final String downloadName = rawName == null ? "attachment" : rawName.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_");
+        final String safeName = downloadName.trim().isEmpty() ? "attachment" : downloadName;
+        // 只允许下载当前站点文件，避免被恶意链接当作任意 URL fetch 通道
+        String pageUrl = getBridge().getWebView() == null ? null : getBridge().getWebView().getUrl();
+        if (pageUrl != null) {
+            String pageHost = Uri.parse(pageUrl).getHost();
+            String fileHost = Uri.parse(url).getHost();
+            if (pageHost == null || fileHost == null || !pageHost.equalsIgnoreCase(fileHost)) {
+                call.reject("只能下载本站文件");
+                return;
+            }
+        }
+        Executors.newSingleThreadExecutor().execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String cookie = CookieManager.getInstance().getCookie(url);
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                String mime = conn.getContentType();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mime == null ? "application/octet-stream" : mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri target = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (target == null) throw new IOException("无法创建下载文件");
+                    try (InputStream in = conn.getInputStream();
+                         OutputStream out = getContext().getContentResolver().openOutputStream(target)) {
+                        if (out == null) throw new IOException("无法写入下载目录");
+                        copyStream(in, out);
+                    }
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "静雷聊天");
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+                    File target = new File(dir, safeName);
+                    try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(target)) {
+                        copyStream(in, out);
+                    }
+                    MediaScannerConnection.scanFile(getContext(), new String[]{target.getAbsolutePath()}, null, null);
+                }
+                final String done = safeName;
+                getBridge().getActivity().runOnUiThread(() -> {
+                    Toast.makeText(getContext(), "已保存到下载目录：" + done, Toast.LENGTH_LONG).show();
+                    JSObject result = new JSObject();
+                    result.put("name", done);
+                    call.resolve(result);
+                });
+            } catch (Exception ex) {
+                final String message = ex.getMessage() == null ? "下载失败" : ex.getMessage();
+                getBridge().getActivity().runOnUiThread(() -> call.reject("下载失败：" + message));
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private static void copyStream(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
     }
 
     /** 清理本地缓存目录（聊天记录与文件由 Web 层 IndexedDB 自行清理）。 */

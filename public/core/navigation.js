@@ -181,7 +181,6 @@
   /** 四个一级菜单的滑动顺序：聊天 / 通讯录 / 应用 / 设置（头像） */
   function nextPrimary(current, delta) {
     if (current === 'settings') return delta > 0 ? 'chat' : 'apps';
-    if (current === 'apps' && delta < 0) return 'settings';
     const index = PRIMARY_NAVS.indexOf(current);
     if (index < 0) return null;
     const next = index + delta;

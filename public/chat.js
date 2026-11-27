@@ -230,8 +230,23 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     imgs.forEach((im, i) => im.addEventListener('click', () => openLightbox(srcs, i)));
   }
 
+  /** APP 内 WebView 的 download 属性不可靠，交给原生带 Cookie 下载；浏览器走 <a download> */
+  function triggerDownload(url, name) {
+    if (!url) return false;
+    const bridge = window.JingleiNativeBridge;
+    if (bridge?.isNative && typeof bridge.downloadFile === 'function') {
+      const href = fileUrl(url, name, true);
+      if (href.startsWith('data:')) return false; // 历史内嵌文件仍走浏览器下载
+      const absolute = new URL(href, window.location.href).href;
+      bridge.downloadFile(absolute, name || 'attachment').catch((err) => say(`下载失败：${err?.message || err}`));
+      return true;
+    }
+    return false;
+  }
+
   function downloadAttachment(url, name) {
     if (!url) return;
+    if (triggerDownload(url, name)) return;
     const a = document.createElement('a');
     a.href = fileUrl(url, name, true);
     a.download = name || 'attachment';
@@ -275,6 +290,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         url: a.dataset.url, name: a.dataset.name, size: Number(a.dataset.size) || 0,
       }));
       box._files = files;
+      box.querySelectorAll('.chat-merge-file').forEach((a) => a.addEventListener('click', (e) => {
+        if (triggerDownload(a.dataset.url, a.dataset.name)) e.preventDefault();
+      }));
       const toggle = box.querySelector('.chat-merge-toggle');
       const list = box.querySelector('.chat-merge-list');
       toggle?.addEventListener('click', () => {
@@ -299,6 +317,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     log.querySelectorAll('.chat-file').forEach((box) => {
       const a = box.querySelector('a[href]');
       if (!a) return;
+      a.addEventListener('click', (e) => {
+        const name = a.getAttribute('download') || 'attachment';
+        if (triggerDownload(a.getAttribute('href'), name)) e.preventDefault();
+      });
       box.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         openAttachMenu(e, [{ url: a.getAttribute('href'), name: a.getAttribute('download') || 'attachment' }]);

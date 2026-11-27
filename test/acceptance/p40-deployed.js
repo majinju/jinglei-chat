@@ -180,11 +180,14 @@ async function swipeNav(page, x1, x2, expected) {
         check('应用中心首页不高亮客服',
           (await page.locator('.apps-nav-item.active').count()) === 0 &&
           (await page.locator('.apps-switch-item.active').count()) === 0);
-        await swipeUntil(page, 200, 420, 380, 420, () => {
+        await swipeUntil(page, 200, 360, 380, 360, () => window.__voiceClient?.activeNav === 'contacts');
+        check('应用中心右滑回到通讯录', await page.evaluate(() => window.__voiceClient?.activeNav) === 'contacts');
+        await swipeUntil(page, 300, 360, 120, 360, () => window.__voiceClient?.activeNav === 'apps');
+        await swipeUntil(page, 300, 360, 120, 360, () => {
           const p = document.getElementById('settingsPage');
           return Boolean(p && !p.classList.contains('hidden'));
         });
-        check('应用中心右滑进入设置', await page.locator('#settingsMenu').isVisible());
+        check('应用中心左滑进入设置', await page.locator('#settingsMenu').isVisible());
         await page.locator('[data-menu="system"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-settings-pane="system"]').classList.contains('hidden'));
         await swipeUntil(page, 200, 300, 380, 300, () => {
