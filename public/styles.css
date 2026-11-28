@@ -168,6 +168,9 @@ body {
 .rail-btn:hover { color: var(--text); background: var(--surface-2); }
 .rail-btn.active { color: var(--accent); background: var(--accent-dim); }
 .rail-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 网关入口专属：返回消防大屏（仅 from=gateway 显示，触屏大按钮） */
+.rail-back-screen { color: var(--accent); border: 1px solid var(--accent); background: var(--accent-dim); }
+.rail-back-screen:hover { color: #fff; background: var(--accent); }
 .rail-badge {
   position: absolute; top: 4px; right: 4px;
   min-width: 16px; height: 16px; padding: 0 4px;

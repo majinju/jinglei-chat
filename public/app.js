@@ -123,6 +123,31 @@
   // 供自动化测试读取内部状态
   window.__voiceClient = client;
 
+  // 网关管理入口（大屏「会议」按钮）：自动进会议「加入会议」标签 +
+  // 左侧一级菜单显示「返回大屏」。会议只是培训/开会的非核心功能，票据来自
+  // 网关且不预检坐席在线；返回时跳回网关传来的 back 地址（大屏 alarm 页）。
+  try {
+    if (window.webthDutyGateway?.fromGateway?.()) {
+      const back = window.webthDutyGateway.backUrl?.() || '';
+      const backBtn = document.getElementById('navBackToScreen');
+      if (backBtn) {
+        backBtn.classList.remove('hidden');
+        backBtn.addEventListener('click', () => {
+          // 只允许 http(s) 或站内相对地址，避免被当作开放重定向跳板
+          if (/^https?:\/\//i.test(back) || /^\/(?!\/)/.test(back)) window.location.href = back;
+        });
+      }
+      // 切到会议应用并停在「加入会议」标签。延迟一拍确保 client 绑定完成。
+      setTimeout(() => {
+        try {
+          client._switchNav('apps');
+          client._openApp?.('meet');
+          client._showMeetTab?.('join');
+        } catch { /* 会议模块未就绪时保持默认视图，不影响登录 */ }
+      }, 50);
+    }
+  } catch { /* 来源识别失败时按普通首页使用 */ }
+
   // P22：消费冷启动期间暂存的"点通知进来"意图，打开对应会话
   const pending = window.__pendingNotificationPeer;
   if (pending?.peerId) {

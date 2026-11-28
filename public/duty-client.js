@@ -120,6 +120,9 @@
     widget: () => new URL(window.location.href).searchParams.get('widget') === '1',
     // P30：常驻待命模式（网关大屏保持在线，等坐席反叫），不自动发起呼叫
     standby: () => new URL(window.location.href).searchParams.get('stay') === '1',
+    // 网关管理入口：大屏「会议」按钮带 from=gateway 进来，切到会议页并显示「返回大屏」
+    fromGateway: () => new URL(window.location.href).searchParams.get('from') === 'gateway',
+    backUrl: () => new URL(window.location.href).searchParams.get('back') || '',
     showError,
   };
 })();
