@@ -325,7 +325,16 @@ browserTest('⑧ 会议文件传输：A 发送 → B 接收确认 → 落地内�
         { timeout: 20000 },
       );
       const href = await page.locator('#meetChatLog .chat-file a').getAttribute('href');
-      assert.equal(Buffer.from(String(href).split(',')[1] || '', 'base64').toString('utf8'), content);
+      // P7 起文件上传走服务端：href 是 /api/chat/file/<name>?download=1&name=...
+      // 只有更早的历史消息才用 data URL。两种方案都要能校验落地内容。
+      const downloaded = String(href).startsWith('data:')
+        ? Buffer.from(String(href).split(',')[1] || '', 'base64').toString('utf8')
+        : await (async () => {
+            const res = await page.request.get(new URL(href, DEPLOY_URL).toString());
+            assert.equal(res.status(), 200, `文件下载应 200，实际 ${res.status()}`);
+            return res.text();
+          })();
+      assert.equal(downloaded, content);
     }
   } finally {
     for (const { page } of [a, b]) await leaveMeeting(page);
