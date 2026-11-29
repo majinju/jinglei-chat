@@ -101,6 +101,17 @@ async function cookieCtx(browser, viewport) {
     const hasReply = await page.locator('.chat-msg').count() > 1;
     check('会话中出现智能体回复', hasReply);
     await page.screenshot({ path: path.join(OUT, 'chat-mention.png') });
+
+    const before = await page.locator('.chat-action').count();
+    await page.locator('#chatInput').fill('@风扇管家 打开风扇');
+    await page.locator('#chatForm').evaluate((f) => f.requestSubmit());
+    try {
+      await page.waitForFunction((n) => document.querySelectorAll('.chat-action').length > n, before, { timeout: 30000 });
+      check('MCP 风扇工具真实执行（工具回执卡片）', true);
+    } catch {
+      check('MCP 风扇工具真实执行（工具回执卡片）', false, '30s 内未出现 chat-action');
+    }
+    await page.screenshot({ path: path.join(OUT, 'chat-fan-tool.png') });
     await ctx.close();
   } finally {
     await browser.close();
