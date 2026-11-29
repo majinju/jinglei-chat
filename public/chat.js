@@ -126,6 +126,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         ${images.length ? `<div class="chat-merge-grid">${thumbs}</div>` : ''}
         <div class="chat-merge-list hidden">${rows}</div>
       </div>`;
+    } else if (msg.kind === 'voice') {
+      const v = msg.meta || {};
+      const dur = formatVoiceDuration(v.durationMs || 0);
+      const url = fileUrl(msg.content, 'voice.wav', false);
+      body = `<button type="button" class="chat-voice-bubble" data-voice-url="${esc(url)}" data-voice-dur="${Number(v.durationMs) || 0}" title="点击播放语音">
+        <span class="chat-voice-wave"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="chat-voice-dur">${esc(dur)}</span>
+      </button>${v.transcript ? `<div class="chat-voice-transcript">${esc(v.transcript)}</div>` : ''}`;
     } else if (msg.kind === 'emoji') {
       body = `<span class="chat-emoji">${esc(msg.content)}</span>`;
     } else if (msg.kind === 'agent-action') {
@@ -157,6 +165,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const s = Math.max(0, Math.round(Number(sec) || 0));
     const m = Math.floor(s / 60);
     return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  /** 语音消息时长：秒数带引号，如 3″ / 1′05″ */
+  function formatVoiceDuration(ms) {
+    const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000));
+    if (sec < 60) return `${sec}″`;
+    return `${Math.floor(sec / 60)}′${String(sec % 60).padStart(2, '0')}″`;
   }
 
   function formatSize(bytes) {
@@ -372,6 +387,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   // ---------- 私聊窗口 ----------
   function renderDm(opts = {}) {
+    // 语音气泡是动态渲染的，用事件委托统一处理播放
+    el('chatLog')?.addEventListener('click', (e) => {
+      const bubble = e.target.closest?.('.chat-voice-bubble');
+      if (bubble?.dataset.voiceUrl) playVoice(bubble.dataset.voiceUrl, bubble);
+    });
     const log = el('chatLog');
     if (!log) return;
     const peerId = state.currentDm;
@@ -473,7 +493,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const conv = state.dmList.find((c) => Number(c.peerId) === id);
       if (conv) conv.unread = (conv.unread || 0) + 1;
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
-      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : msg.kind === 'agent-action' ? `[工具：${String(msg.meta?.summary || '').slice(0, 40)}]` : String(msg.content || '').slice(0, 60);
+      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'voice' ? '[语音]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : msg.kind === 'agent-action' ? `[工具：${String(msg.meta?.summary || '').slice(0, 40)}]` : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
       announceMessage(friendName(id), body, `${friendName(id)}：${body}`, id);
       if (msg.kind === 'text' && state.agents.some((a) => Number(a.userId) === id)) {
@@ -975,29 +995,57 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (btn) btn.title = '按住说话（点击开始/结束）';
     if (!voice) return;
     const sampleRate = voice.ctx.sampleRate;
+    const chunks = voice.chunks;
     voice.processor.disconnect();
     voice.source.disconnect();
     voice.stream.getTracks().forEach((t) => t.stop());
     await voice.ctx.close();
-    if (!voice.chunks.length) { say('没有录到声音'); return; }
+    const samples = chunks.reduce((n, c) => n + c.length, 0);
+    if (!samples) { say('没有录到声音'); return; }
+    const durationMs = Math.round(samples / sampleRate * 1000);
+    const wav = encodeWav(chunks, sampleRate);
+
+    // 1) 先上传音频——这是语音消息的本体，不依赖 ASR。
+    let url;
     try {
-      const res = await fetch('/api/agents/transcribe', {
-        method: 'POST', headers: { 'Content-Type': 'audio/wav' },
-        body: encodeWav(voice.chunks, sampleRate),
+      const q = new URLSearchParams({ name: 'voice.wav', mime: 'audio/wav' });
+      const up = await fetch(`/api/chat/upload?${q}`, {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav,
       });
-      if (!res.ok) { say('语音转写失败：' + (await res.text()).slice(0, 80)); return; }
-      const data = await res.json();
-      const text = String(data.text || '').trim();
-      if (!text) { say('未识别到语音内容'); return; }
-      const input = el('chatInput');
-      if (input) {
-        input.value = (input.value ? `${input.value} ` : '') + text;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        el('chatForm')?.requestSubmit?.();
-      }
+      if (!up.ok) throw new Error(`上传失败（${up.status}）`);
+      url = (await up.json()).url;
     } catch (err) {
-      say('语音转写失败：' + (err?.message || '网络错误'));
+      say('语音发送失败：' + (err?.message || '网络错误'));
+      return;
     }
+
+    // 2) 后台尽力转写：成功则让智能体/会话能读到文字；429 或未配置时静默降级，不影响收发。
+    let transcript = '';
+    try {
+      const tr = await fetch('/api/agents/transcribe', {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav,
+      });
+      if (tr.ok) transcript = String((await tr.json()).text || '').trim();
+    } catch { /* 转写失败不影响语音消息本身 */ }
+
+    const meta = { durationMs, size: wav.size, mime: 'audio/wav' };
+    if (transcript) meta.transcript = transcript;
+    sendDm('voice', url, meta);
+  }
+
+  /** 语音气泡点击播放；同一时间只播一条 */
+  let voiceAudio = null;
+  function playVoice(url, button) {
+    if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
+    document.querySelectorAll('.chat-voice-bubble.playing').forEach((b) => b.classList.remove('playing'));
+    const audio = new Audio(url);
+    voiceAudio = audio;
+    button?.classList.add('playing');
+    audio.onended = audio.onerror = () => {
+      button?.classList.remove('playing');
+      if (voiceAudio === audio) voiceAudio = null;
+    };
+    audio.play().catch(() => { button?.classList.remove('playing'); say('语音播放失败'); });
   }
 
   async function speakAgentReply(text) {

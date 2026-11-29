@@ -476,6 +476,31 @@ body {
 .chat-attach-menu button:hover { background: var(--accent-dim); color: var(--accent); }
 .chat-emoji { font-size: 30px; line-height: 1.2; }
 
+/* 微信式语音消息气泡 */
+.chat-voice-bubble {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-width: 84px; padding: 9px 12px; border: 0; border-radius: 18px;
+  background: var(--accent); color: var(--on-accent);
+  font: inherit; font-size: 13px; cursor: pointer; line-height: 1;
+}
+.chat-bubble.theirs .chat-voice-bubble { background: var(--surface-3); color: var(--text); }
+.chat-voice-bubble.playing { animation: voicePulse 1s ease-in-out infinite; }
+@keyframes voicePulse { 50% { opacity: .65; } }
+.chat-voice-wave { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.chat-voice-wave i { width: 2px; height: 6px; border-radius: 2px; background: currentColor; opacity: .75; }
+.chat-voice-wave i:nth-child(2) { height: 11px; }
+.chat-voice-wave i:nth-child(3) { height: 14px; }
+.chat-voice-wave i:nth-child(4) { height: 9px; }
+.chat-voice-wave i:nth-child(5) { height: 5px; }
+.chat-voice-bubble.playing .chat-voice-wave i { animation: voiceWave .9s ease-in-out infinite alternate; }
+.chat-voice-bubble.playing .chat-voice-wave i:nth-child(2) { animation-delay: .12s; }
+.chat-voice-bubble.playing .chat-voice-wave i:nth-child(3) { animation-delay: .24s; }
+.chat-voice-bubble.playing .chat-voice-wave i:nth-child(4) { animation-delay: .36s; }
+.chat-voice-bubble.playing .chat-voice-wave i:nth-child(5) { animation-delay: .48s; }
+@keyframes voiceWave { to { height: 3px; } }
+.chat-voice-dur { font-variant-numeric: tabular-nums; }
+.chat-voice-transcript { margin-top: 5px; font-size: 12px; opacity: .85; line-height: 1.5; }
+
 /* 智能体工具执行回执：与普通文字气泡区分，白名单外/失败用红色左边框 */
 .chat-action {
   display: inline-flex; align-items: flex-start; gap: 6px; max-width: 100%;
