@@ -43,6 +43,16 @@ test('rag: query 走 Bearer 鉴权并返回答案与引用', async () => {
   assert.equal(body.mode, 'query');
 });
 
+test('rag: query 剥离模型 think 标签，只返回可见答案', async () => {
+  const { impl } = fakeFetch([
+    jsonResponse({ textResponse: '<think>不要暴露推理过程</think>根据规定，年假 5 天', sources: [] }),
+  ]);
+  const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'k', workspace: 'kb', fetchImpl: impl });
+  const result = await client.query('年假几天');
+  assert.equal(result.answer, '根据规定，年假 5 天');
+  assert.ok(!result.answer.includes('<think>'));
+});
+
 test('rag: query 非 2xx 抛 RagError，错误不泄露 apiKey', async () => {
   const { impl } = fakeFetch([jsonResponse({ error: 'bad key secret-key' }, 401)]);
   const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'secret-key', workspace: 'kb', fetchImpl: impl });
@@ -53,17 +63,17 @@ test('rag: query 非 2xx 抛 RagError，错误不泄露 apiKey', async () => {
   });
 });
 
-test('rag: 列出工作区与文档', async () => {
+test('rag: 列出工作区与文档（AnythingLLM 文档在工作区详情里）', async () => {
   const { impl, calls } = fakeFetch([
     jsonResponse({ workspaces: [{ slug: 'kb', name: '知识库' }] }),
-    jsonResponse({ documents: [{ id: 1, title: '手册.pdf' }] }),
+    jsonResponse({ workspace: [{ slug: 'kb', documents: [{ id: 1, title: '手册.pdf' }] }] }),
   ]);
   const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'k', workspace: 'kb', fetchImpl: impl });
   const ws = await client.listWorkspaces();
   assert.equal(ws[0].slug, 'kb');
   const docs = await client.listDocuments('kb');
   assert.equal(docs[0].title, '手册.pdf');
-  assert.match(calls[1].url, /\/workspace\/kb\/documents$/);
+  assert.match(calls[1].url, /\/workspace\/kb$/);
 });
 
 test('rag: 文本入库走 /document/raw-text，带工作区与标题', async () => {
