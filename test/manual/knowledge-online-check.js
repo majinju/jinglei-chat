@@ -68,19 +68,37 @@ async function api(path, token, body) {
   await ctx.addCookies([{ name: 'session', value: token, domain: new URL(BASE).hostname, path: '/' }]);
   const page = await ctx.newPage();
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  const browserCfg = await page.evaluate(async () => {
+    const r = await fetch('/api/duty/config', { credentials: 'same-origin' });
+    return r.ok ? r.json() : { admin: false, status: r.status };
+  });
+  if (!browserCfg.admin) throw new Error(`浏览器会话不是管理员：${JSON.stringify(browserCfg)}`);
   await page.locator('#navApps').click();
-  await page.waitForSelector('#appKnowledge:not(.hidden)', { timeout: 10000 });
+  await page.waitForSelector('#appAgents:not(.hidden)', { timeout: 20000 });
+  await page.locator('#appAgents').click();
+  await page.waitForFunction(() => document.getElementById('appsViewTitle')?.textContent === '智能体管理', null, { timeout: 10000 });
+  const agentSrc = await page.locator('#appsFrame').getAttribute('src');
+  if (!agentSrc || !agentSrc.includes('agent-admin.html')) throw new Error(`智能体管理路由错误：${agentSrc}`);
+  console.log(`智能体管理路由✓ ${agentSrc}`);
+
+  await page.waitForSelector('#appKnowledge:not(.hidden)', { timeout: 20000 });
   await page.locator('#appKnowledge').click();
   await page.waitForFunction(() => document.getElementById('appsViewTitle')?.textContent === '知识库', null, { timeout: 10000 });
   const frameSrc = await page.locator('#appsFrame').getAttribute('src');
   if (!frameSrc || !frameSrc.includes('knowledge-admin.html')) throw new Error(`应用中心路由错误：${frameSrc}`);
+  await page.waitForFunction(() => {
+    const doc = document.getElementById('appsFrame')?.contentDocument;
+    return /已连接|未配置/.test(doc?.getElementById('kaStatus')?.textContent || '');
+  }, null, { timeout: 20000 });
   const frame = page.frameLocator('#appsFrame');
-  await frame.locator('#kaStatus').waitFor({ state: 'visible', timeout: 15000 });
   const status = await frame.locator('#kaStatus').innerText();
   if (!status.includes('已连接')) throw new Error(`知识库 iframe 状态异常：${status}`);
   await frame.locator('#kaQuery').fill(QUERY);
   await frame.locator('#kaAsk').click();
-  await frame.waitForFunction(() => document.getElementById('kaAnswer')?.textContent.includes('5'), null, { timeout: 30000 });
+  await page.waitForFunction(() => {
+    const doc = document.getElementById('appsFrame')?.contentDocument;
+    return doc?.getElementById('kaAnswer')?.textContent.includes('5');
+  }, null, { timeout: 30000 });
   console.log(`应用中心路由✓ ${frameSrc} | ${status}`);
   console.log('线上知识库验收全部通过');
   await browser.close();
