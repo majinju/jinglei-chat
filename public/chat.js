@@ -60,13 +60,19 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (!shown) say(text);
   }
 
+  function agentOf(peerId) {
+    return (state.agents || []).find((a) => Number(a.userId) === Number(peerId)) || null;
+  }
+
   function friendName(peerId) {
     const f = state.friends.find((x) => x.id === Number(peerId));
-    return f?.name || String(peerId);
+    return f?.name || agentOf(peerId)?.name || String(peerId);
   }
 
   function friendOf(peerId) {
-    return state.friends.find((x) => x.id === Number(peerId)) || null;
+    const a = agentOf(peerId);
+    return state.friends.find((x) => x.id === Number(peerId))
+      || (a ? { id: a.userId, name: a.name, avatarUrl: a.avatarUrl } : null);
   }
 
   function avatarChar(name) { return (name || '?')[0]; }
@@ -495,7 +501,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
       const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'voice' ? '[语音]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : msg.kind === 'agent-action' ? `[工具：${String(msg.meta?.summary || '').slice(0, 40)}]` : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
-      announceMessage(friendName(id), body, `${friendName(id)}：${body}`, id);
+      const senderLabel = agentOf(msg.senderId)?.name || friendName(id);
+      announceMessage(senderLabel, body, `${senderLabel}：${body}`, id);
       if (msg.kind === 'text' && state.agents.some((a) => Number(a.userId) === id)) {
         void speakAgentReply(msg.content);
       }
@@ -965,7 +972,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  async function startVoice() {
+  async function startVoice(mode = 'voice') {
+    if (state.voice) return;
     if (!navigator.mediaDevices?.getUserMedia) { say('当前浏览器不支持语音输入'); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -977,11 +985,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       processor.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
       source.connect(processor);
       processor.connect(ctx.destination);
-      state.voice = { stream, ctx, source, processor, chunks };
-      const btn = el('chatVoiceBtn');
+      state.voice = { stream, ctx, source, processor, chunks, mode };
+      const btn = el(mode === 'asr' ? 'chatVoiceBtn' : 'chatVoiceSendBtn');
       btn?.classList.add('recording');
-      if (btn) btn.title = '再次点击结束并发送';
-      say('正在录音，再次点击发送');
+      say(mode === 'asr' ? '正在录音，再次点击转成文字' : '正在录音，再次点击发送语音');
     } catch (err) {
       say('无法使用麦克风：' + (err?.message || '未知错误'));
     }
@@ -990,9 +997,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   async function stopVoice() {
     const voice = state.voice;
     state.voice = null;
-    const btn = el('chatVoiceBtn');
-    btn?.classList.remove('recording');
-    if (btn) btn.title = '按住说话（点击开始/结束）';
+    el('chatVoiceBtn')?.classList.remove('recording');
+    el('chatVoiceSendBtn')?.classList.remove('recording');
     if (!voice) return;
     const sampleRate = voice.ctx.sampleRate;
     const chunks = voice.chunks;
@@ -1004,6 +1010,27 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (!samples) { say('没有录到声音'); return; }
     const durationMs = Math.round(samples / sampleRate * 1000);
     const wav = encodeWav(chunks, sampleRate);
+
+    if (voice.mode === 'asr') {
+      try {
+        const tr = await fetch('/api/agents/transcribe', {
+          method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav,
+        });
+        if (!tr.ok) throw new Error(tr.status === 429 ? '当前人数较多' : '服务异常');
+        const text = String((await tr.json()).text || '').trim();
+        if (!text) { say('没有识别到文字，请再试一次'); return; }
+        const input = el('chatInput');
+        if (input) {
+          input.value = (input.value.trim() ? `${input.value.trim()} ` : '') + text;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        }
+        say('已转成文字，可编辑后发送');
+      } catch (err) {
+        say(`语音转文字暂不可用（${err?.message || '网络错误'}），请稍后再试`);
+      }
+      return;
+    }
 
     // 1) 先上传音频——这是语音消息的本体，不依赖 ASR。
     let url;
@@ -1036,16 +1063,25 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   /** 语音气泡点击播放；同一时间只播一条 */
   let voiceAudio = null;
   function playVoice(url, button) {
+    if (voiceAudio && button?.classList.contains('playing')) {
+      voiceAudio.pause(); voiceAudio = null; button.classList.remove('playing'); return;
+    }
     if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
     document.querySelectorAll('.chat-voice-bubble.playing').forEach((b) => b.classList.remove('playing'));
     const audio = new Audio(url);
     voiceAudio = audio;
     button?.classList.add('playing');
-    audio.onended = audio.onerror = () => {
+    const cleanup = () => {
       button?.classList.remove('playing');
       if (voiceAudio === audio) voiceAudio = null;
     };
-    audio.play().catch(() => { button?.classList.remove('playing'); say('语音播放失败'); });
+    audio.onended = cleanup;
+    audio.onerror = () => cleanup();
+    audio.play().catch((err) => {
+      cleanup();
+      // 切换/停止导致的 AbortError 不是播放失败，不打扰用户
+      if (err?.name !== 'AbortError') say('语音播放失败，请检查文件是否有效');
+    });
   }
 
   async function speakAgentReply(text) {
@@ -1238,8 +1274,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         // 正文解析优先：避免「先点选 A、又手动改成 @B」时路由到旧目标
         const target = resolveMentionFromText(v.trim()) || state.mentionTarget;
         const meta = target ? { mention: target.userId, mentionName: target.name } : undefined;
-        if (target && Number(state.currentDm) !== Number(target.userId)) openDm(target.userId, target.name);
-        sendDm('text', v.trim(), meta, target?.userId);
+        // 原地回复：在哪个会话 @，智能体就在哪个会话回答，不跳到智能体单聊
+        sendDm('text', v.trim(), meta);
       }
       state.mentionTarget = null;
       closeAgentMention();
@@ -1261,8 +1297,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       buildEmojiPicker(picker, (e) => sendDm('emoji', e));
     });
     el('chatVoiceBtn')?.addEventListener('click', () => {
-      if (state.voice) void stopVoice();
-      else void startVoice();
+      if (state.voice?.mode === 'asr') void stopVoice();
+      else if (!state.voice) void startVoice('asr');
+    });
+    el('chatVoiceSendBtn')?.addEventListener('click', () => {
+      if (state.voice?.mode === 'voice') void stopVoice();
+      else if (!state.voice) void startVoice('voice');
     });
     const imgInput = el('chatImageInput');
     imgInput?.addEventListener('change', () => {

@@ -46,10 +46,24 @@ test('智能体回复落库并推送给发起用户', async () => {
   assert.equal(engine.replyCalls.length, 1);
   assert.equal(calls.appended[0].senderId, 7);
   assert.equal(calls.appended[0].content, '你好');
-  const dm = calls.pushed.find((x) => x.type === 'dm-message');
-  assert.equal(dm.userId, 2);
-  assert.equal(dm.payload.peerId, 7);
-  assert.equal(calls.lists, 1);
+  const dms = calls.pushed.filter((x) => x.type === 'dm-message');
+  assert.equal(dms.length, 2);
+  assert.deepEqual(dms.map((x) => [x.userId, x.payload.peerId]), [[2, 7], [7, 2]]);
+  assert.equal(calls.lists, 2);
+});
+
+test('普通会话中 @智能体：原地回复并推送给会话双方', async () => {
+  const { hook, calls, engine } = setup();
+  await hook.afterDmSend({
+    fromUserId: 2, toUserId: 3, convId: 'dm:2:3', mentionId: 7,
+    message: { kind: 'text', content: '@风扇管家 现在几点', meta: { mention: 7 } },
+  });
+  assert.equal(engine.replyCalls.length, 1);
+  assert.equal(engine.replyCalls[0].convId, 'dm:2:3');
+  assert.equal(calls.appended[0].convId, 'dm:2:3');
+  assert.equal(calls.appended[0].senderId, 7);
+  const dms = calls.pushed.filter((x) => x.type === 'dm-message');
+  assert.deepEqual(dms.map((x) => [x.userId, x.payload.peerId]), [[2, 3], [3, 2]]);
 });
 
 test('工具动作以独立消息回写会话', async () => {

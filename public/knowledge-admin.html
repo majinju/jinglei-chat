@@ -6,6 +6,7 @@
   <title>知识库管理</title>
   <link rel="stylesheet" href="/styles.css">
   <style>
+    html, body { overflow: auto; }
     .ka-wrap { max-width: 980px; margin: 0 auto; padding: 24px; }
     .ka-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
     .ka-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -57,8 +58,13 @@
       <div id="kaDocs">加载中…</div>
     </div>
 
-    <p><a href="./index.html">返回应用中心</a></p>
+    <p id="kaBack"><a href="./index.html">返回应用中心</a></p>
   </div>
+  <script>
+    if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.getElementById('kaBack')?.remove();
+    }
+  </script>
   <script src="/theme.js"></script>
   <script src="/knowledge-admin-ui.js"></script>
 </body>

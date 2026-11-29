@@ -13,6 +13,68 @@
     box.style.color = bad ? 'var(--danger)' : 'var(--text)';
   };
   const DEFAULT_MODEL = 'glm-5.3-flash';
+  const KNOWN_COMMANDS = ['node', 'python', 'npx', 'uvx', 'custom'];
+
+  function setChoosable(selectId, customId, value, known) {
+    const sel = $(selectId), custom = $(customId);
+    if (!sel) return;
+    if (value && !known.includes(value)) {
+      if (![...sel.options].some((o) => o.value === value)) sel.add(new Option(value, value));
+      sel.value = value;
+    } else sel.value = value || known[0];
+    if (custom) {
+      custom.classList.toggle('hidden', sel.value !== 'custom');
+      if (sel.value === 'custom') custom.value = value || '';
+    }
+  }
+  function readChoosable(selectId, customId) {
+    const sel = $(selectId);
+    return sel?.value === 'custom' ? ($(customId)?.value.trim() || '') : (sel?.value || '');
+  }
+  function linesToArray(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    if (text.startsWith('[')) return parseJsonArray(text);
+    return text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  }
+  function linesToObject(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return {};
+    if (text.startsWith('{')) return parseJsonObject(text);
+    const out = {};
+    for (const line of text.split(/\r?\n/)) {
+      const i = line.indexOf('=');
+      if (i < 1) throw new Error(`环境变量格式错误：${line}（应为 KEY=VALUE）`);
+      out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    return out;
+  }
+  function showAvatar(url) {
+    const img = $('#aaAgentAvatarPreview');
+    if (!img) return;
+    img.hidden = !url;
+    img.src = url || '';
+  }
+  async function uploadAvatar(file) {
+    if (!file) return;
+    if (!editingAgentId) { msg('请先从列表点击「编辑」选中智能体，再上传头像', true); return; }
+    if (file.size > 5 * 1024 * 1024) { msg('图片不能超过 5MB', true); return; }
+    msg('正在上传头像…');
+    const res = await fetch(`/api/admin/agents/avatar?agentId=${encodeURIComponent(editingAgentId)}`, {
+      method: 'POST', headers: { 'Content-Type': file.type || 'image/png' }, body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || data.error || '头像上传失败');
+    $('#aaAgentAvatar').value = data.url;
+    showAvatar(data.url);
+    await loadAgents();
+    msg('头像已上传，记得点击「保存」');
+  }
+  function arrayToLines(arr) { return (Array.isArray(arr) ? arr : []).join('\n'); }
+  function objectToLines(obj) {
+    return obj && typeof obj === 'object' && !Array.isArray(obj)
+      ? Object.entries(obj).map(([k, v]) => `${k}=${v}`).join('\n') : '';
+  }
 
   let editingAgentId = null;
   let editingSkillId = null;
@@ -88,16 +150,30 @@
     });
     const box = $('#aaAgentToolsDiscovered');
     if (!box) return;
-    if (!discoveredTools.length) {
-      box.innerHTML = '<span style="font-size:12px;color:var(--muted)">暂无已发现的 MCP 工具，可在下方手动输入</span>';
-      return;
+    if (!discoveredTools.some((t) => t.name === 'knowledge.search')) {
+      discoveredTools.push({ name: 'knowledge.search', description: '内置：检索 AnythingLLM 知识库（需已配置）' });
     }
     box.innerHTML = discoveredTools.map((t) => (
       `<label title="${esc(t.description || t.name)}"><input type="checkbox" class="aa-tool-cb" value="${esc(t.name)}"> ${esc(t.name)}</label>`
-    )).join('');
+    )).join('') + '<span style="font-size:12px;color:var(--muted)">未发现的工具可在下方手动填写</span>';
   }
 
   // ---------- 智能体 ----------
+  async function loadModels() {
+    const sel = $('#aaAgentModel');
+    if (!sel) return;
+    try {
+      const data = await api('/api/admin/agents/models');
+      const models = Array.isArray(data.models) ? data.models : [];
+      if (!models.length) return;
+      const cur = sel.value;
+      sel.innerHTML = models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+      sel.add(new Option('自定义…', 'custom'));
+      sel.value = models.includes(cur) ? cur : models[0];
+      $('#aaAgentModelCustom')?.classList.add('hidden');
+    } catch { /* 接口失败时保留内置默认值 */ }
+  }
+
   async function loadAgents() {
     const data = await api('/api/admin/agents');
     agents = Array.isArray(data.agents) ? data.agents : [];
@@ -137,11 +213,14 @@
     if (!a) return;
     editingAgentId = a.id;
     $('#aaAgentName').value = a.name || '';
-    $('#aaAgentModel').value = a.model || DEFAULT_MODEL;
+    setChoosable('#aaAgentModel', '#aaAgentModelCustom', a.model || DEFAULT_MODEL,
+      [...document.querySelectorAll('#aaAgentModel option')].map((o) => o.value).filter((v) => v !== 'custom'));
     $('#aaAgentDesc').value = a.description || '';
-    $('#aaAgentTemp').value = a.temperature ?? '';
+    $('#aaAgentTemp').value = a.temperature ?? 0.7;
+    $('#aaAgentTempVal').textContent = $('#aaAgentTemp').value;
     $('#aaAgentMaxTokens').value = a.maxTokens ?? '';
     $('#aaAgentAvatar').value = a.avatarUrl || '';
+    showAvatar(a.avatarUrl || '');
     $('#aaAgentWelcome').value = a.welcomeMessage || '';
     $('#aaAgentPrompt').value = a.systemPrompt || '';
     $('#aaAgentEnabled').checked = a.enabled !== false;
@@ -158,8 +237,11 @@
   function resetAgentForm() {
     editingAgentId = null;
     ['#aaAgentName', '#aaAgentDesc', '#aaAgentAvatar', '#aaAgentWelcome', '#aaAgentPrompt', '#aaAgentTools'].forEach((s) => { $(s).value = ''; });
-    $('#aaAgentModel').value = DEFAULT_MODEL;
+    setChoosable('#aaAgentModel', '#aaAgentModelCustom', DEFAULT_MODEL,
+      [...document.querySelectorAll('#aaAgentModel option')].map((o) => o.value).filter((v) => v !== 'custom'));
     $('#aaAgentTemp').value = '0.7';
+    $('#aaAgentTempVal').textContent = '0.7';
+    showAvatar('');
     $('#aaAgentMaxTokens').value = '4096';
     $('#aaAgentEnabled').checked = true;
     document.querySelectorAll('#aaAgentToolsDiscovered .aa-tool-cb').forEach((cb) => { cb.checked = false; });
@@ -175,7 +257,7 @@
       description: $('#aaAgentDesc').value.trim(),
       avatarUrl: $('#aaAgentAvatar').value.trim(),
       systemPrompt: $('#aaAgentPrompt').value,
-      model: $('#aaAgentModel').value.trim() || DEFAULT_MODEL,
+      model: readChoosable('#aaAgentModel', '#aaAgentModelCustom') || DEFAULT_MODEL,
       temperature: Number($('#aaAgentTemp').value) || 0,
       maxTokens: Number($('#aaAgentMaxTokens').value) || 0,
       tools: Array.from(new Set([...manual, ...checked])),
@@ -200,7 +282,7 @@
       description: a.description || '',
       avatarUrl: a.avatarUrl || '',
       systemPrompt: a.systemPrompt || '',
-      model: a.model || DEFAULT_MODEL,
+      model: readChoosable('#aaAgentModel', '#aaAgentModelCustom') || a.model || DEFAULT_MODEL,
       temperature: a.temperature ?? 0,
       maxTokens: a.maxTokens ?? 0,
       tools: toolNames(a.tools),
@@ -361,10 +443,10 @@
     if (!s) return;
     editingMcpId = s.id;
     $('#aaMcpName').value = s.name || '';
-    $('#aaMcpCommand').value = s.command || '';
-    $('#aaMcpArgs').value = JSON.stringify(Array.isArray(s.args) ? s.args : []);
+    setChoosable('#aaMcpCommand', '#aaMcpCommandCustom', s.command || 'node', KNOWN_COMMANDS);
+    $('#aaMcpArgs').value = arrayToLines(s.args);
     $('#aaMcpCwd').value = s.cwd || '';
-    $('#aaMcpEnv').value = JSON.stringify(s.env && typeof s.env === 'object' && !Array.isArray(s.env) ? s.env : {});
+    $('#aaMcpEnv').value = objectToLines(s.env);
     $('#aaMcpEnabled').checked = s.enabled !== false;
     msg(`正在编辑：${s.name || s.id}`);
     $('#aaMcpFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -372,20 +454,21 @@
 
   function resetMcpForm() {
     editingMcpId = null;
-    ['#aaMcpName', '#aaMcpCommand', '#aaMcpCwd'].forEach((s) => { $(s).value = ''; });
-    $('#aaMcpArgs').value = '[]';
-    $('#aaMcpEnv').value = '{}';
+    ['#aaMcpName', '#aaMcpCwd'].forEach((s) => { $(s).value = ''; });
+    setChoosable('#aaMcpCommand', '#aaMcpCommandCustom', 'node', KNOWN_COMMANDS);
+    $('#aaMcpArgs').value = '';
+    $('#aaMcpEnv').value = '';
     $('#aaMcpEnabled').checked = true;
   }
 
   async function saveMcp() {
     const name = $('#aaMcpName').value.trim();
-    const command = $('#aaMcpCommand').value.trim();
+    const command = readChoosable('#aaMcpCommand', '#aaMcpCommandCustom');
     if (!name || !command) { msg('名称与命令必填', true); return; }
     let args, env;
     try {
-      args = parseJsonArray($('#aaMcpArgs').value);
-      env = parseJsonObject($('#aaMcpEnv').value);
+      args = linesToArray($('#aaMcpArgs').value);
+      env = linesToObject($('#aaMcpEnv').value);
     } catch (err) { msg(err.message, true); return; }
     const body = {
       name,
@@ -432,6 +515,18 @@
   function bind() {
     document.querySelectorAll('.aa-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
     $('#aaAgentSave')?.addEventListener('click', () => { saveAgent(); });
+    $('#aaAgentTemp')?.addEventListener('input', (e) => { $('#aaAgentTempVal').textContent = e.target.value; });
+    $('#aaAgentAvatarFile')?.addEventListener('change', (e) => {
+      uploadAvatar(e.target.files?.[0]).catch((err) => msg(err.message, true));
+      e.target.value = '';
+    });
+    $('#aaAgentAvatarClear')?.addEventListener('click', () => { $('#aaAgentAvatar').value = ''; showAvatar(''); });
+    $('#aaAgentModel')?.addEventListener('change', (e) => {
+      $('#aaAgentModelCustom')?.classList.toggle('hidden', e.target.value !== 'custom');
+    });
+    $('#aaMcpCommand')?.addEventListener('change', (e) => {
+      $('#aaMcpCommandCustom')?.classList.toggle('hidden', e.target.value !== 'custom');
+    });
     $('#aaAgentReset')?.addEventListener('click', () => { resetAgentForm(); msg(''); });
     $('#aaSkillSave')?.addEventListener('click', () => { saveSkill(); });
     $('#aaSkillReset')?.addEventListener('click', () => { resetSkillForm(); msg(''); });
@@ -447,13 +542,17 @@
       const result = await auth.bootstrap();
       if (!result.allowed) return;
     }
-    if (new URLSearchParams(location.search).get('embed') === '1') $('#aaLogout')?.remove();
+    if (new URLSearchParams(location.search).get('embed') === '1') {
+      $('#aaLogout')?.remove();
+      document.querySelector('.aa-footer')?.remove();
+    }
     $('#appShell')?.classList.remove('hidden');
     bind();
     try {
       const cfg = await api('/api/duty/config');
       if (!cfg.admin) { msg('仅管理员可访问智能体管理', true); return; }
     } catch { /* 配置接口不可用时继续加载，接口自身会校验权限 */ }
+    await loadModels();
     try { await loadMcp(); } catch (err) { msg(err.message, true); }
     renderDiscoveredTools();
     try { await loadAgents(); } catch (err) { msg(err.message, true); }

@@ -580,6 +580,12 @@ body {
   transition: border-color var(--dur-fast), background var(--dur-fast);
 }
 .chat-input-area:focus { border-color: var(--accent); background: var(--surface); }
+.chat-voice-send {
+  position: absolute; right: 76px; bottom: 8px;
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--surface-3); color: var(--muted);
+}
+.chat-voice-send.recording { background: var(--danger, #c0392b); color: #fff; }
 .chat-send-inline {
   position: absolute; right: 8px; bottom: 8px;
   height: 30px; padding: 0 16px; border-radius: 999px;

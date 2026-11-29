@@ -9,6 +9,13 @@
   <link rel="stylesheet" href="/styles.css?v=__V__">
   <style>
     html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
+    .aa-help { display:inline-flex; width:16px; height:16px; align-items:center; justify-content:center; border:1px solid var(--line-strong); border-radius:50%; font-size:11px; color:var(--muted); cursor:help; }
+    .aa-range-row { display:flex; align-items:center; gap:8px; }
+    .aa-range-row input { flex:1; min-width:0; }
+    .aa-range-row output { min-width:28px; text-align:right; font-size:13px; color:var(--text); }
+    .aa-avatar-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .aa-avatar-row input[type=file] { flex:1; min-width:120px; font-size:12px; }
+    .aa-avatar-preview { width:40px; height:40px; border-radius:50%; object-fit:cover; border:1px solid var(--line-strong); }
     .aa-shell { max-width: 1120px; margin: 0 auto; padding: 20px 18px 50px; color: var(--text); }
     .aa-shell.embedded { padding: 14px 16px 40px; }
     .aa-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -75,17 +82,23 @@
         <h2 class="aa-h2">新增 / 编辑智能体</h2>
         <div class="aa-row">
           <label>名称<input id="aaAgentName" placeholder="智能体名称"></label>
-          <label>模型<input id="aaAgentModel" placeholder="glm-5.3-flash" value="glm-5.3-flash"></label>
+          <label>模型<select id="aaAgentModel"><option value="glm-5.3-flash">glm-5.3-flash</option></select>
+            <input id="aaAgentModelCustom" class="hidden" placeholder="自定义模型名"></label>
         </div>
         <div class="aa-row">
           <label class="aa-full">描述<input id="aaAgentDesc" placeholder="一句话描述该智能体"></label>
         </div>
         <div class="aa-row">
-          <label>温度<input id="aaAgentTemp" type="number" step="0.1" min="0" max="2" value="0.7"></label>
+          <label>温度 <span class="aa-help" title="控制回答的随机性：0 最稳定、适合事实问答；数值越大越发散、适合创意写作。推荐 0.7。">?</span>
+            <span class="aa-range-row"><input id="aaAgentTemp" type="range" step="0.1" min="0" max="2" value="0.7"><output id="aaAgentTempVal">0.7</output></span></label>
           <label>最大 token<input id="aaAgentMaxTokens" type="number" step="1" min="1" value="4096"></label>
         </div>
         <div class="aa-row">
-          <label>头像 URL<input id="aaAgentAvatar" placeholder="https://example.com/avatar.png"></label>
+          <label>头像
+            <span class="aa-avatar-row"><img id="aaAgentAvatarPreview" class="aa-avatar-preview" alt="" hidden>
+              <input id="aaAgentAvatarFile" type="file" accept="image/jpeg,image/png,image/gif,image/webp">
+              <button id="aaAgentAvatarClear" class="aa-btn ghost" type="button">清除</button></span>
+            <input id="aaAgentAvatar" placeholder="头像地址（上传后自动填入）"></label>
           <label>欢迎语<input id="aaAgentWelcome" placeholder="会话开始时展示"></label>
         </div>
         <div class="aa-row">
@@ -102,7 +115,7 @@
           <button id="aaAgentSave" class="aa-btn" type="button">保存</button>
           <button id="aaAgentReset" class="aa-btn ghost" type="button">清空</button>
         </div>
-        <p class="hint">工具白名单：勾选已发现的 MCP 工具，或在输入框手动填写工具名（逗号分隔）。编辑时请先点击列表中的「编辑」。</p>
+        <p class="hint">工具白名单 = 该智能体允许调用的工具集合（勾选后才可以调用），包含已发现的 MCP 工具与内置知识库检索 knowledge.search；手动输入用于尚未发现的自定义工具（逗号分隔）。</p>
       </div>
       <div class="aa-card">
         <h2 class="aa-h2">智能体列表</h2>
@@ -151,23 +164,29 @@
         <h2 class="aa-h2">新增 / 编辑 MCP 服务</h2>
         <div class="aa-row">
           <label>名称<input id="aaMcpName" placeholder="服务名称"></label>
-          <label>命令<input id="aaMcpCommand" placeholder="如 npx / python"></label>
+          <label>命令<select id="aaMcpCommand">
+            <option value="node">node（Node.js 程序）</option>
+            <option value="python">python（Python 程序）</option>
+            <option value="npx">npx（临时拉取并运行 npm 包）</option>
+            <option value="uvx">uvx（临时拉取并运行 Python 包）</option>
+            <option value="custom">自定义（填写绝对路径）</option>
+          </select><input id="aaMcpCommandCustom" class="hidden" placeholder="容器内的可执行文件路径"></label>
         </div>
         <div class="aa-row">
-          <label class="aa-full">参数（JSON 数组）<input id="aaMcpArgs" value="[]" placeholder='["-y", "@scope/server"]'></label>
+          <label class="aa-full">参数（每行一个，如 -y 或 /data/mqtt-mcp/dist/index.js）<textarea id="aaMcpArgs" rows="4" placeholder="-y&#10;@scope/server"></textarea></label>
         </div>
         <div class="aa-row">
           <label class="aa-full">工作目录 cwd<input id="aaMcpCwd" placeholder="可选，留空使用默认"></label>
         </div>
         <div class="aa-row">
-          <label class="aa-full">环境变量（JSON 对象）<input id="aaMcpEnv" value="{}" placeholder='{"KEY": "value"}'></label>
+          <label class="aa-full">环境变量（每行 KEY=VALUE）<textarea id="aaMcpEnv" rows="4" placeholder="MQTT_HOST=192.168.1.1&#10;MQTT_PORT=1883"></textarea></label>
         </div>
         <div class="aa-row">
           <label class="aa-check-label"><input id="aaMcpEnabled" type="checkbox" checked> 启用</label>
           <button id="aaMcpSave" class="aa-btn" type="button">保存</button>
           <button id="aaMcpReset" class="aa-btn ghost" type="button">清空</button>
         </div>
-        <p class="hint">参数需为 JSON 数组，环境变量需为 JSON 对象；留空分别表示空数组与空对象。</p>
+        <p class="hint">保存仅记录启动命令与参数，<b>不会自动下载/安装 MCP 服务</b>；程序必须已存在于运行环境中（线上为容器内路径）。点击「刷新工具」才会实际启动一次并发现工具。参数每行一个；环境变量每行 KEY=VALUE。</p>
       </div>
       <div class="aa-card">
         <h2 class="aa-h2">MCP 服务列表</h2>
