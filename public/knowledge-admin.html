@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>知识库管理</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .ka-wrap { max-width: 980px; margin: 0 auto; padding: 24px; }
+    .ka-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    .ka-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .ka-row > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 160px; }
+    .ka-row input, .ka-row textarea { background: var(--surface-2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; }
+    .ka-row textarea { width: 100%; min-height: 130px; resize: vertical; }
+    .ka-msg { padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; display: none; }
+    .ka-msg.show { display: block; }
+    .ka-msg.err { background: var(--danger-bg); color: var(--danger); }
+    .ka-msg.ok { background: var(--success-bg); color: var(--success); }
+    .ka-item { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+    .ka-item small { color: var(--muted); display: block; margin-top: 3px; }
+    .ka-src { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .ka-answer { white-space: pre-wrap; line-height: 1.6; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="ka-wrap">
+    <h2>知识库管理</h2>
+    <div id="kaMsg" class="ka-msg"></div>
+
+    <div class="ka-card">
+      <h3>状态</h3>
+      <div id="kaStatus">加载中…</div>
+    </div>
+
+    <div class="ka-card">
+      <h3>添加文档</h3>
+      <div class="ka-row" style="margin-bottom:10px">
+        <label>文档标题<input id="kaTitle" placeholder="例如：员工手册.md" value="知识文档.md"></label>
+      </div>
+      <div class="ka-row">
+        <label>正文内容<textarea id="kaText" placeholder="粘贴要入库的文本，系统会切分并向量化…"></textarea></label>
+      </div>
+      <p><button id="kaAdd" class="btn btn-primary" type="button">加入知识库</button></p>
+    </div>
+
+    <div class="ka-card">
+      <h3>检索测试</h3>
+      <div class="ka-row">
+        <label>问题<input id="kaQuery" placeholder="例如：年假有几天？"></label>
+        <button id="kaAsk" class="btn btn-primary" type="button">检索</button>
+      </div>
+      <div id="kaAnswer"></div>
+    </div>
+
+    <div class="ka-card">
+      <h3>已入库文档</h3>
+      <div id="kaDocs">加载中…</div>
+    </div>
+
+    <p><a href="./index.html">返回应用中心</a></p>
+  </div>
+  <script src="/theme.js"></script>
+  <script src="/knowledge-admin-ui.js"></script>
+</body>
+</html>

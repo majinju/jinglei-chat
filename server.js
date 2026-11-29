@@ -213,7 +213,7 @@ function createApp(options = {}) {
   let apiHandler;
   // 对接规范页（/openapi.html）只给管理员：这是对第三方的承诺，普通客服看到只会更困惑。
   // 页面是静态文件，鉴权必须在服务端做——只靠前端隐藏入口挡不住直接敲地址。
-  const ADMIN_PAGES = new Set(['/openapi.html', '/agent-admin.html']);
+  const ADMIN_PAGES = new Set(['/openapi.html', '/agent-admin.html', '/knowledge-admin.html']);
   const guardAdminPage = async (pathname, req, res) => {
     if (!ADMIN_PAGES.has(pathname)) return false;
     if (!config.auth.enabled) return false; // 开发模式（未开鉴权）直接放行
