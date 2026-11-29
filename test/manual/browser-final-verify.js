@@ -47,6 +47,12 @@ async function cookieCtx(browser, viewport) {
       const frame = page.frameLocator('#aaKnowledgeFrame');
       await frame.locator('text=知识库管理').first().waitFor({ timeout: 20000 });
       check(`${label}: 知识库已合并进智能体页`, true);
+      await frame.locator('body').evaluate((b) => new Promise((res) => {
+        const t = setInterval(() => {
+          if (b.scrollHeight > b.clientHeight + 10) { clearInterval(t); res(); }
+        }, 100);
+        setTimeout(() => { clearInterval(t); res(); }, 8000);
+      }));
       const scroll = await frame.locator('body').evaluate((b) => ({
         overflow: getComputedStyle(b).overflowY, h: b.scrollHeight, c: b.clientHeight,
       }));

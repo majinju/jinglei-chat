@@ -393,11 +393,6 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   // ---------- 私聊窗口 ----------
   function renderDm(opts = {}) {
-    // 语音气泡是动态渲染的，用事件委托统一处理播放
-    el('chatLog')?.addEventListener('click', (e) => {
-      const bubble = e.target.closest?.('.chat-voice-bubble');
-      if (bubble?.dataset.voiceUrl) playVoice(bubble.dataset.voiceUrl, bubble);
-    });
     const log = el('chatLog');
     if (!log) return;
     const peerId = state.currentDm;
@@ -1267,6 +1262,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   // ---------- 绑定 UI ----------
   function bindUI() {
+    // 语音气泡是动态渲染的：事件委托只绑定一次，避免每次 renderDm 重复绑定导致播放被立刻暂停
+    el('chatLog')?.addEventListener('click', (e) => {
+      const bubble = e.target.closest?.('.chat-voice-bubble');
+      if (bubble?.dataset.voiceUrl) playVoice(bubble.dataset.voiceUrl, bubble);
+    });
     // 私聊窗口
     const form = el('chatForm');
     form?.addEventListener('submit', (e) => {
