@@ -1,0 +1,126 @@
+'use strict';
+
+/** 模型配置管理页：供应商 CRUD、模型拉取、连通性测试。 */
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+  let editingId = null;
+  let providers = [];
+
+  function msg(text, bad = false) {
+    const box = $('#maMsg');
+    if (!box) return;
+    box.textContent = text || '';
+    box.className = `ma-msg ${text ? (bad ? 'err' : 'ok') : ''}`;
+  }
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || data.error || '操作失败');
+    return data;
+  }
+  function modelsFromText() {
+    return $('#maModels').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  }
+  function payload() {
+    return {
+      name: $('#maName').value.trim(), baseUrl: $('#maBaseUrl').value.trim(),
+      apiKey: $('#maApiKey').value.trim(), models: modelsFromText(),
+      enabled: $('#maEnabled').checked, isDefault: $('#maDefault').checked,
+    };
+  }
+  function fill(p) {
+    editingId = p.id;
+    $('#maName').value = p.name || '';
+    $('#maBaseUrl').value = p.baseUrl || '';
+    $('#maApiKey').value = '';
+    $('#maApiKey').placeholder = p.apiKeySet ? `已保存：${p.apiKey}（留空保持不变）` : '请输入 API Key';
+    $('#maModels').value = (p.models || []).join('\n');
+    $('#maEnabled').checked = p.enabled !== false;
+    $('#maDefault').checked = !!p.isDefault;
+    msg(`正在编辑：${p.name}`);
+  }
+  function reset() {
+    editingId = null;
+    ['#maName', '#maBaseUrl', '#maApiKey', '#maModels'].forEach((s) => { $(s).value = ''; });
+    $('#maApiKey').placeholder = '留空且已保存时保持原密钥';
+    $('#maEnabled').checked = true;
+    $('#maDefault').checked = false;
+  }
+
+  async function load() {
+    const data = await api('/api/admin/models');
+    providers = Array.isArray(data.providers) ? data.providers : [];
+    const body = $('#maBody');
+    if (!providers.length) { body.innerHTML = '<tr><td colspan="5">暂无模型供应商</td></tr>'; return; }
+    body.innerHTML = providers.map((p, i) => `<tr>
+      <td>${esc(p.name)}</td><td class="ma-url">${esc(p.baseUrl)}</td>
+      <td>${(p.models || []).map((m) => `<span class="ma-tag">${esc(m)}</span>`).join('') || '—'}</td>
+      <td>${p.isDefault ? '<span class="ma-tag">默认</span>' : ''}${p.enabled ? '<span class="ma-tag">启用</span>' : '<span class="ma-tag gray">停用</span>'}<br><small>${esc(p.apiKey || '未配置密钥')}</small></td>
+      <td><button class="btn" type="button" data-edit="${i}">编辑</button>
+        <button class="btn" type="button" data-refresh="${i}">拉取模型</button>
+        <button class="btn danger" type="button" data-del="${i}">删除</button></td>
+    </tr>`).join('');
+    body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => fill(providers[Number(b.dataset.edit)])));
+    body.querySelectorAll('[data-refresh]').forEach((b) => b.addEventListener('click', () => refresh(Number(b.dataset.refresh))));
+    body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => remove(Number(b.dataset.del))));
+  }
+
+  async function save() {
+    const body = payload();
+    if (!body.name || !body.baseUrl) { msg('名称与 Base URL 必填', true); return; }
+    if (editingId) body.id = editingId;
+    try {
+      await api('/api/admin/models', { method: 'POST', body: JSON.stringify(body) });
+      msg('模型配置已保存');
+      reset();
+      await load();
+    } catch (err) { msg(err.message, true); }
+  }
+  async function refresh(index) {
+    const p = providers[index];
+    const body = p ? { id: p.id } : payload();
+    msg(`正在拉取 ${p ? p.name : '当前表单'} 的模型列表…`);
+    try {
+      const data = await api('/api/admin/models/refresh', {
+        method: 'POST', body: JSON.stringify(body),
+      });
+      const models = data.models || [];
+      $('#maModels').value = models.join('\n');
+      if (p) fill({ ...p, models });
+      msg(`已拉取 ${models.length} 个模型`);
+      await load();
+    } catch (err) { msg(err.message, true); }
+  }
+  async function test() {
+    const body = payload();
+    if (editingId) body.id = editingId;
+    msg('正在测试连通性…');
+    try {
+      const data = await api('/api/admin/models/test', { method: 'POST', body: JSON.stringify(body) });
+      msg(data.ok ? '连通性测试通过' : `测试失败：${data.detail || data.message || data.status}`, !data.ok);
+    } catch (err) { msg(err.message, true); }
+  }
+  async function remove(index) {
+    const p = providers[index];
+    if (!p || !window.confirm(`确认删除模型供应商「${p.name}」？`)) return;
+    try {
+      await api(`/api/admin/models?id=${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+      if (editingId === p.id) reset();
+      msg('已删除');
+      await load();
+    } catch (err) { msg(err.message, true); }
+  }
+
+  $('#maSave')?.addEventListener('click', () => { save(); });
+  $('#maReset')?.addEventListener('click', () => { reset(); msg(''); });
+  $('#maRefresh')?.addEventListener('click', () => { refresh(providers.findIndex((p) => p.id === editingId)); });
+  $('#maTest')?.addEventListener('click', () => { test(); });
+
+  window.Theme?.apply?.('light', { persist: false });
+  load().catch((err) => msg(err.message, true));
+})();

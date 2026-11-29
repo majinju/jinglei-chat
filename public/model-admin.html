@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型配置管理</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    html, body { overflow: auto; height: auto; min-height: 100%; }
+    .ma-wrap { max-width: 1080px; margin: 0 auto; padding: 24px; }
+    .ma-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    .ma-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+    .ma-row > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 180px; }
+    .ma-row input, .ma-row textarea { background: var(--surface-2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%; box-sizing: border-box; }
+    .ma-row textarea { min-height: 110px; resize: vertical; }
+    .ma-msg { padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; display: none; }
+    .ma-msg.show { display: block; }
+    .ma-msg.err { background: var(--danger-bg); color: var(--danger); }
+    .ma-msg.ok { background: var(--success-bg); color: var(--success); }
+    .ma-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .ma-table th, .ma-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .ma-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 11px; margin: 2px; }
+    .ma-tag.gray { background: var(--surface-3); color: var(--muted); }
+    .ma-hint { font-size: 12px; color: var(--muted); line-height: 1.7; }
+    .ma-row > label.ma-full { flex-basis: 100%; }
+    .ma-row > label.ma-check-label { flex: none; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
+    .ma-row > label.ma-check-label input { width: auto; }
+  </style>
+</head>
+<body>
+  <div class="ma-wrap">
+    <h2>模型配置管理</h2>
+    <div id="maMsg" class="ma-msg"></div>
+    <div class="ma-card">
+      <h3>新增 / 编辑模型供应商</h3>
+      <div class="ma-row">
+        <label>名称<input id="maName" placeholder="如：智谱 GLM / DeepSeek / OpenAI"></label>
+        <label>Base URL<input id="maBaseUrl" placeholder="https://open.bigmodel.cn/api/paas/v4"></label>
+      </div>
+      <div class="ma-row">
+        <label class="ma-full">API Key<input id="maApiKey" type="password" placeholder="留空且已保存时保持原密钥"></label>
+      </div>
+      <div class="ma-row">
+        <label class="ma-full">模型列表（每行一个；可用「从接口拉取」自动填充）<textarea id="maModels" placeholder="glm-5.3-flash&#10;glm-4.6"></textarea></label>
+      </div>
+      <div class="ma-row">
+        <label class="ma-check-label"><input id="maEnabled" type="checkbox" checked> 启用</label>
+        <label class="ma-check-label"><input id="maDefault" type="checkbox"> 设为默认</label>
+        <button id="maSave" class="btn btn-primary" type="button">保存</button>
+        <button id="maReset" class="btn" type="button">清空</button>
+        <button id="maRefresh" class="btn" type="button">从接口拉取模型</button>
+        <button id="maTest" class="btn" type="button">测试连通性</button>
+      </div>
+      <p class="ma-hint">所有智能体的模型下拉都来自这里；模型调用按所选模型自动匹配对应供应商的 Base URL 与密钥。密钥只保存在服务端，页面仅显示掩码。</p>
+    </div>
+    <div class="ma-card">
+      <h3>已配置供应商</h3>
+      <div class="ma-wrap"><table class="ma-table">
+        <thead><tr><th>名称</th><th>Base URL</th><th>模型</th><th>默认/状态</th><th>操作</th></tr></thead>
+        <tbody id="maBody"><tr><td colspan="5">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+    <p id="maBack"><a href="./index.html">返回应用中心</a></p>
+  </div>
+  <script>
+    if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.getElementById('maBack')?.remove();
+    }
+  </script>
+  <script src="/theme.js"></script>
+  <script src="/model-admin-ui.js"></script>
+</body>
+</html>
