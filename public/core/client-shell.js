@@ -265,7 +265,7 @@
    * 一级导航始终是 apps，返回时由 WebthNavigation 回到二级菜单。
    */
   prototype._openApp = function (app) {
-    const name = ['meet', 'moments', 'users', 'openapi'].includes(app) ? app : 'duty';
+    const name = ['meet', 'moments', 'users', 'openapi', 'agents'].includes(app) ? app : 'duty';
     this.activeApp = name;
     const isMeet = name === 'meet';
     const isMoments = name === 'moments';
@@ -292,7 +292,9 @@
       this._syncMobileMain();
       return;
     }
-    const title = name === 'users' ? '用户管理' : (name === 'openapi' ? '第三方对接' : '客服中心');
+    const title = name === 'users' ? '用户管理'
+      : (name === 'agents' ? '智能体管理'
+        : (name === 'openapi' ? '第三方对接' : '客服中心'));
     if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
     this.dom.appsView?.classList.remove('hidden');
     this.dom.appsView?.classList.remove('apps-home');
