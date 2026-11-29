@@ -63,8 +63,26 @@ async function cookieCtx(browser, viewport) {
       check(`${label}: 参数/环境变量为多行`, await page.locator('#aaMcpArgs').evaluate((e) => e.tagName === 'TEXTAREA') && await page.locator('#aaMcpEnv').evaluate((e) => e.tagName === 'TEXTAREA'));
       check(`${label}: MCP安装依赖按钮存在`, await page.locator('#aaMcpInstall').count() === 1);
       check(`${label}: 无JS异常`, errs.length === 0, errs.slice(0, 2).join(' | '));
+      await page.goto(`${BASE}/model-admin.html?embed=1`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => !document.querySelector('#maBody')?.textContent.includes('加载中'), { timeout: 15000 });
+      check(`${label}: 独立模型管理页含智谱配置`, await page.locator('#maBody').textContent().then((t) => /智谱/.test(t)));
+      check(`${label}: 模型页无返回按钮`, await page.locator('#maBack').count() === 0);
+      check(`${label}: 模型供应商字段齐全`, await page.locator('#maName').count() === 1 && await page.locator('#maBaseUrl').count() === 1 && await page.locator('#maApiKey').count() === 1 && await page.locator('#maModels').count() === 1);
       await ctx.close();
     }
+
+    const mctx = await cookieCtx(browser, { width: 1440, height: 900 });
+    const mp = await mctx.newPage();
+    const created = await mp.request.post(`${BASE}/api/admin/models`, {
+      data: { name: '__verify_model__', baseUrl: 'https://example.invalid/v1', apiKey: 'x', models: ['verify-model-x'], enabled: true },
+    });
+    const createdData = await created.json();
+    const testId = createdData.provider?.id;
+    await mp.goto(`${BASE}/agent-admin.html?embed=1`);
+    await mp.waitForFunction(() => [...document.querySelectorAll('#aaAgentModel option')].some((o) => o.value === 'verify-model-x'), { timeout: 15000 }).catch(() => {});
+    check('模型配置变更实时反映到智能体下拉', await mp.locator('#aaAgentModel option[value="verify-model-x"]').count() === 1);
+    if (testId) await mp.request.delete(`${BASE}/api/admin/models?id=${testId}`);
+    await mctx.close();
 
     const ctx = await cookieCtx(browser, { width: 1440, height: 900 });
     const page = await ctx.newPage();

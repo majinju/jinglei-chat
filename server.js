@@ -292,7 +292,7 @@ function createApp(options = {}) {
   const openapi = createOpenApiService({ db, auth, duty, config, hub });
 
   // 智能体运行期：大模型 + 内嵌 MCP + 工具注册表；未配置 API Key 时功能自动降级
-  const agentRuntime = options.agentRuntime ?? createAgentRuntime({ config, db, hub });
+  const agentRuntime = options.agentRuntime ?? createAgentRuntime({ config, db, hub, ready });
   agentRuntimeRef = agentRuntime;
   if (config.agent?.apiKey) {
     ready.then(() => agentRuntime.store.listAgents()).catch(() => {});
