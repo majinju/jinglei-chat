@@ -55,7 +55,7 @@ async function checkPage(browser, token, { name, viewport, isMobile }) {
   const context = await browser.newContext({
     viewport, isMobile, hasTouch: isMobile, deviceScaleFactor: isMobile ? 2 : 1,
   });
-  await context.addCookies([{ name: 'session', value: token, domain: '127.0.0.1', path: '/' }]);
+  await context.addCookies([{ name: 'session', value: token, domain: new URL(BASE).hostname, path: '/' }]);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

@@ -26,13 +26,21 @@ async function checkPage(browser, token, { name, viewport, isMobile }) {
     viewport, isMobile, hasTouch: isMobile, deviceScaleFactor: isMobile ? 2 : 1,
     permissions: ['microphone'],
   });
-  await context.addCookies([{ name: 'session', value: token, domain: '127.0.0.1', path: '/' }]);
+  await context.addCookies([{ name: 'session', value: token, domain: new URL(BASE).hostname, path: '/' }]);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.locator('#navChat').click();
   await page.locator('#navContacts').click();
+  const contactsShown = () => page.waitForFunction(
+    () => !document.getElementById('viewContacts')?.classList.contains('hidden'),
+    null, { timeout: 6000 },
+  );
+  await contactsShown().catch(async () => {
+    await page.locator('#navContacts').click();
+    await contactsShown();
+  });
   await page.waitForSelector('[data-dm]', { timeout: 15000 });
   await page.locator('.contact-row', { hasText: '风扇管家' }).first().locator('[data-dm]').click();
   await page.waitForSelector('#chatVoiceBtn:visible', { timeout: 15000 });

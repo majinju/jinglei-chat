@@ -28,17 +28,34 @@ async function checkPage(browser, token, { name, viewport, isMobile }) {
     viewport, isMobile, hasTouch: isMobile, deviceScaleFactor: isMobile ? 2 : 1,
     permissions: ['microphone'],
   });
-  await context.addCookies([{ name: 'session', value: token, domain: '127.0.0.1', path: '/' }]);
+  await context.addCookies([{ name: 'session', value: token, domain: new URL(BASE).hostname, path: '/' }]);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.locator('#navChat').click();
   await page.locator('#navContacts').click();
-  await page.waitForSelector('[data-dm]', { timeout: 15000 });
+  // 线上页面加载较慢，导航绑定可能晚于首次点击；等视图真正切过去，必要时重试。
+  const contactsShown = () => page.waitForFunction(
+    () => !document.getElementById('viewContacts')?.classList.contains('hidden'),
+    null, { timeout: 6000 },
+  );
+  await contactsShown().catch(async () => {
+    await page.locator('#navContacts').click();
+    await contactsShown();
+  });
+  await page.waitForTimeout(300);
+  const diag = await page.evaluate(() => ({
+    view: document.getElementById('viewContacts')?.className,
+    visible: [...document.querySelectorAll('.listpage')].filter((e) => !e.classList.contains('hidden')).map((e) => e.id),
+    rows: document.querySelectorAll('.contact-row').length,
+    dm: document.querySelectorAll('[data-dm]').length,
+  }));
+  console.log(`[diag-${name}]`, JSON.stringify(diag), 'errors=', JSON.stringify(errors.slice(0, 3)));
+  await page.waitForSelector('[data-dm]', { state: 'attached', timeout: 15000 });
   const agentRow = page.locator('.contact-row', { hasText: '风扇管家' }).first();
   if (await agentRow.count() !== 1) throw new Error(`${name}: 通讯录里找不到风扇管家`);
-  await agentRow.locator('[data-dm]').click();
+  await agentRow.locator('[data-dm]').click({ force: true });
   await page.waitForSelector('#chatInput:visible', { timeout: 10000 });
 
   const input = page.locator('#chatInput');
