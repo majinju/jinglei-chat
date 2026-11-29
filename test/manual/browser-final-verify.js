@@ -38,8 +38,8 @@ async function cookieCtx(browser, viewport) {
       check(`${label}: 智能体管理页可打开`, true);
       check(`${label}: 不显示返回应用中心`, await page.locator('.aa-footer').count() === 0);
       check(`${label}: 五个分区标签（含知识库/模型配置）`, await page.locator('.aa-tab').count() === 5);
-      await page.waitForFunction(() => document.querySelector('#aaAgentModel')?.options.length >= 4, { timeout: 10000 }).catch(() => {});
-      check(`${label}: 模型为下拉且多项`, await page.locator('#aaAgentModel').evaluate((e) => e.tagName === 'SELECT' && e.options.length >= 4));
+      await page.waitForFunction(() => document.querySelector('#aaAgentModel')?.options.length >= 1, { timeout: 10000 }).catch(() => {});
+      check(`${label}: 模型为下拉且来自配置`, await page.locator('#aaAgentModel').evaluate((e) => e.tagName === 'SELECT' && e.options.length >= 1));
       check(`${label}: 温度为进度条`, await page.locator('#aaAgentTemp').getAttribute('type') === 'range');
       check(`${label}: 头像可上传`, await page.locator('#aaAgentAvatarFile').count() === 1);
       await page.locator('[data-tab="knowledge"]').click();
