@@ -3,9 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadConfig } = require('../../lib/config');
+const path = require('node:path');
+
+// 本地调试 .env 不应影响默认值断言；显式指向不存在的文件以隔离自动探测。
+const NO_ENV = { envFile: path.join(__dirname, '__no-env-file__') };
 
 test('config: 默认值与历史 server.js 逐字一致', async () => {
-  const c = loadConfig({});
+  const c = loadConfig({}, NO_ENV);
   assert.equal(c.server.port, 3000);
   assert.equal(c.server.nodeEnv, '');
   assert.equal(c.sfu.enable, false);
@@ -40,7 +44,7 @@ test('config: 环境变量覆盖与逗号拆分', async () => {
     TLS_KEY: '/k.pem',
     TLS_CERT: '/c.pem',
     DATA_DIR: '/data',
-  });
+  }, NO_ENV);
   assert.equal(c.server.port, 4567);
   assert.equal(c.sfu.enable, true);
   assert.equal(c.sfu.announcedIp, 'example.com');
@@ -58,16 +62,16 @@ test('config: 环境变量覆盖与逗号拆分', async () => {
 });
 
 test('config: 非法数字回退到默认值', async () => {
-  const c = loadConfig({ PORT: 'abc', SLEEP_TIMEOUT: 'NaN', SFU_RTC_MIN_PORT: 'xx' });
+  const c = loadConfig({ PORT: 'abc', SLEEP_TIMEOUT: 'NaN', SFU_RTC_MIN_PORT: 'xx' }, NO_ENV);
   assert.equal(c.server.port, 3000);
   assert.equal(c.timeouts.sleep, 90_000);
   assert.equal(c.sfu.rtcMinPort, undefined);
 });
 
 test('config: 演示模式开发环境可开、生产环境强制关闭', async () => {
-  const dev = loadConfig({ NODE_ENV: 'development', DEMO_SHOW_CODE: 'true' });
+  const dev = loadConfig({ NODE_ENV: 'development', DEMO_SHOW_CODE: 'true' }, NO_ENV);
   assert.equal(dev.demo.showCode, true);
-  const prod = loadConfig({ NODE_ENV: 'production', DEMO_SHOW_CODE: 'true' });
+  const prod = loadConfig({ NODE_ENV: 'production', DEMO_SHOW_CODE: 'true' }, NO_ENV);
   assert.equal(prod.demo.showCode, false);
 });
 
@@ -77,7 +81,7 @@ test('config: P2/P3 预留键（auth/mail/seed）结构齐全', async () => {
     SEED_NAME: '管理员', SEED_PASSWORD: 'pw',
     SMTP_HOST: 'smtp.qq.com', SMTP_PORT: '465', SMTP_SECURE: 'true',
     SMTP_USER: 'user@example.com', SMTP_PASS: 'code', SMTP_FROM: 'a@b.c',
-  });
+  }, NO_ENV);
   assert.equal(c.auth.sessionSecret, 's');
   assert.deepEqual(c.auth.seed, {
     phone: '13900001111', email: 'user@example.com', name: '管理员', password: 'pw',
@@ -91,7 +95,7 @@ test('config: P2/P3 预留键（auth/mail/seed）结构齐全', async () => {
 });
 
 test('config: 种子账号默认值（姓名管理员，密码空由脚本生成）', async () => {
-  const c = loadConfig({});
+  const c = loadConfig({}, NO_ENV);
   assert.equal(c.auth.seed.phone, '13800000000');
   assert.equal(c.auth.seed.email, 'admin@example.com');
   assert.equal(c.auth.seed.name, '管理员');

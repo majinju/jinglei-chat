@@ -42,7 +42,7 @@ test('客服：密钥建号 + 一次性票据自动登录', async (t) => {
   await assert.rejects(() => duty.provisionGateway({ account: 'GW001', token: 'wrong' }), /密钥/);
   const user = await duty.provisionGateway({ account: 'GW001', token: 'test-token' });
   assert.equal(user.phone, 'GW001');
-  assert.equal(user.isGateway, true);
+  assert.equal(user.accountType, 4);
   // 幂等：重复初始化不报错、不产生第二个账号
   const again = await duty.provisionGateway({ account: 'GW001', token: 'test-token' });
   assert.equal(again.id, user.id);

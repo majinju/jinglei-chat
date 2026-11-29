@@ -240,6 +240,13 @@
             </span>
             <span class="apps-nav-txt">第三方对接</span>
           </button>
+          <button id="appAgents" class="apps-nav-item hidden" type="button" data-app="agents">
+            <span class="apps-nav-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/></svg>
+            </span>
+            <span class="apps-nav-txt">智能体管理</span>
+            <span class="apps-nav-badge">管理员</span>
+          </button>
           <button id="appUsers" class="apps-nav-item hidden" type="button" data-app="users">
             <span class="apps-nav-ico" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11v6M19 14h6"/></svg>
@@ -272,6 +279,9 @@
           <!-- P8 需求8：功能按钮上移到独立一栏（含音视频发起） -->
           <div class="chat-toolbar">
             <button id="chatEmojiBtn" class="icon-btn" type="button" title="表情">😊</button>
+            <button id="chatVoiceBtn" class="icon-btn" type="button" title="按住说话（点击开始/结束）" aria-label="语音输入">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+            </button>
             <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
             <label class="icon-btn chat-file-label" title="发文件">📎<input id="chatFileInput" type="file" multiple class="hidden"></label>
             <span class="chat-toolbar-sep"></span>
@@ -283,8 +293,9 @@
             </button>
           </div>
           <div class="chat-input-row">
-            <textarea id="chatInput" class="chat-input-area" placeholder="输入消息，Enter 发送，Shift+Enter 换行" autocomplete="off" maxlength="2000" rows="2"></textarea>
+            <textarea id="chatInput" class="chat-input-area" placeholder="输入消息，Enter 发送，Shift+Enter 换行；输入 @ 可呼叫智能体" autocomplete="off" maxlength="2000" rows="2"></textarea>
             <button id="chatSend" class="btn btn-primary chat-send-inline" type="submit">发送</button>
+            <div id="agentMention" class="agent-mention hidden" role="listbox" aria-label="选择智能体"></div>
           </div>
         </form>
         <div id="chatToast" class="chat-toast hidden"></div>
@@ -488,6 +499,7 @@
           <button id="appsSwitchMoments" class="apps-switch-item" type="button" data-app="moments">聊聊</button>
           <button class="apps-switch-item" type="button" data-app="duty">客服</button>
           <button class="apps-switch-item" type="button" data-app="openapi">第三方对接</button>
+          <button class="apps-switch-item" type="button" data-app="agents" id="appsSwitchAgents">智能体管理</button>
           <button class="apps-switch-item" type="button" data-app="users" id="appsSwitchUsers">用户管理</button>
         </nav>
         <iframe id="appsFrame" class="apps-frame" title="应用" src="about:blank"></iframe>

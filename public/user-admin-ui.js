@@ -40,10 +40,12 @@
       body.innerHTML = rows.map((u) => {
         const tags = [
           u.isAdmin ? '<span class="ua-tag">管理员</span>' : '',
-          u.isSystem ? '<span class="ua-tag gray">系统账号</span>' : '',
-          u.isGateway ? '<span class="ua-tag gray">网关</span>' : '',
+          u.accountType === 2 ? '<span class="ua-tag gray">系统账号</span>' : '',
+          u.accountType === 3 ? '<span class="ua-tag gray">智能体</span>' : '',
+          u.accountType === 4 ? '<span class="ua-tag gray">网关</span>' : '',
         ].join('');
-        const canEdit = !u.isSystem;
+        // 系统账号与智能体连资料也不编辑；网关可编辑但不能删除
+        const canEdit = u.accountType !== 2 && u.accountType !== 3;
         return `<tr>
           <td>${u.id}</td>
           <td>${esc(u.phone || u.email || '')}</td>
@@ -51,7 +53,7 @@
           <td>${esc(u.email || '')}</td>
           <td>${tags || '<span class="ua-tag gray">普通用户</span>'}</td>
           <td>${canEdit ? `<button class="ua-btn ghost" type="button" data-edit="${u.id}">编辑</button>
-            ${u.isAdmin || u.isGateway ? '' : `<button class="ua-btn danger" type="button" data-del="${u.id}">删除</button>`}` : '—'}</td>
+            ${u.isAdmin || u.accountType !== 1 ? '' : `<button class="ua-btn danger" type="button" data-del="${u.id}">删除</button>`}` : '—'}</td>
         </tr>`;
       }).join('');
       body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => fillForm(rows, Number(b.dataset.edit))));

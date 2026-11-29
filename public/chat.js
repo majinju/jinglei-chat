@@ -30,6 +30,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     pending: [],
     groups: [],
     searchResult: [],
+    agents: [],               // 可 @ 的智能体（来自 /api/agents）
+    mentionTarget: null,      // 当前输入里 @ 选中的智能体
+    voice: null,              // 当前录音会话
   };
 
   /** 静默发送：初始拉取与刷新不弹"连接断开"提示 */
@@ -125,6 +128,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       </div>`;
     } else if (msg.kind === 'emoji') {
       body = `<span class="chat-emoji">${esc(msg.content)}</span>`;
+    } else if (msg.kind === 'agent-action') {
+      const ok = msg.meta?.ok !== false;
+      body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>`;
     } else if (msg.kind === 'call') {
       const m = msg.meta || {};
       const callName = m.callKind === 'video' ? '视频通话' : '语音通话';
@@ -467,9 +473,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const conv = state.dmList.find((c) => Number(c.peerId) === id);
       if (conv) conv.unread = (conv.unread || 0) + 1;
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
-      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : String(msg.content || '').slice(0, 60);
+      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : msg.kind === 'agent-action' ? `[工具：${String(msg.meta?.summary || '').slice(0, 40)}]` : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
       announceMessage(friendName(id), body, `${friendName(id)}：${body}`, id);
+      if (msg.kind === 'text' && state.agents.some((a) => Number(a.userId) === id)) {
+        void speakAgentReply(msg.content);
+      }
       renderConvList();
       updateBadges();
     }
@@ -842,9 +851,163 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   // ---------- 发送 ----------
   function mid() { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
 
-  function sendDm(kind, content, meta) {
-    if (!state.currentDm) { say('请先选择一个会话'); return; }
-    send({ type: 'dm-send', toUserId: state.currentDm, kind, content, meta, clientMid: mid() });
+  /** 拉取可 @ 的智能体列表；失败时静默降级为没有 @ 功能 */
+  async function loadAgents() {
+    try {
+      const res = await fetch('/api/agents', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const data = await res.json();
+      state.agents = Array.isArray(data.agents) ? data.agents : [];
+    } catch { /* 离线或未部署时不影响普通聊天 */ }
+  }
+
+  function closeAgentMention() {
+    const box = el('agentMention');
+    if (box) box.classList.add('hidden');
+  }
+
+  /** 输入 @ 后弹出智能体选择；只在 caret 前匹配独立的 @ 词 */
+  function updateAgentMention(input) {
+    const box = el('agentMention');
+    if (!box || !input) return;
+    const value = input.value || '';
+    const caret = input.selectionStart ?? value.length;
+    const match = value.slice(0, caret).match(/(^|\s)@([^\s@]*)$/);
+    if (!match) {
+      state.mentionTarget = null;
+      closeAgentMention();
+      return;
+    }
+    const query = match[2].toLowerCase();
+    const matches = state.agents.filter((a) => {
+      const name = String(a.name || '').toLowerCase();
+      return !query || name.includes(query) || String(a.description || '').toLowerCase().includes(query);
+    });
+    if (!matches.length) {
+      box.innerHTML = '<div class="agent-mention-empty">没有匹配的智能体</div>';
+      box.classList.remove('hidden');
+      return;
+    }
+    box.innerHTML = matches.map((a) => `
+      <button type="button" class="agent-mention-item" data-agent-id="${Number(a.userId)}">
+        <span class="agent-mention-name">${esc(a.name || '智能体')}</span>
+        <span class="agent-mention-desc">${esc(a.description || 'AI 智能体')}</span>
+      </button>`).join('');
+    for (const button of box.querySelectorAll('[data-agent-id]')) {
+      button.addEventListener('click', () => {
+        const agent = state.agents.find((a) => Number(a.userId) === Number(button.dataset.agentId));
+        if (!agent) return;
+        const start = caret - match[0].length;
+        const end = caret;
+        input.value = `${value.slice(0, start)}@${agent.name} ${value.slice(end)}`;
+        const pos = start + agent.name.length + 2;
+        input.setSelectionRange(pos, pos);
+        state.mentionTarget = agent;
+        closeAgentMention();
+        input.focus();
+      });
+    }
+    box.classList.remove('hidden');
+  }
+
+  /** 把录音的 PCM 片段编码成 16bit 单声道 WAV（智谱 GLM-ASR 接受 WAV） */
+  function encodeWav(chunks, sampleRate) {
+    const length = chunks.reduce((n, c) => n + c.length, 0);
+    const buffer = new ArrayBuffer(44 + length * 2);
+    const view = new DataView(buffer);
+    const write = (offset, text) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, 'RIFF'); view.setUint32(4, 36 + length * 2, true); write(8, 'WAVE');
+    write(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true); write(36, 'data'); view.setUint32(40, length * 2, true);
+    let offset = 44;
+    for (const chunk of chunks) {
+      for (let i = 0; i < chunk.length; i += 1) {
+        const sample = Math.max(-1, Math.min(1, chunk[i]));
+        view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        offset += 2;
+      }
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  async function startVoice() {
+    if (!navigator.mediaDevices?.getUserMedia) { say('当前浏览器不支持语音输入'); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const chunks = [];
+      processor.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      source.connect(processor);
+      processor.connect(ctx.destination);
+      state.voice = { stream, ctx, source, processor, chunks };
+      const btn = el('chatVoiceBtn');
+      btn?.classList.add('recording');
+      if (btn) btn.title = '再次点击结束并发送';
+      say('正在录音，再次点击发送');
+    } catch (err) {
+      say('无法使用麦克风：' + (err?.message || '未知错误'));
+    }
+  }
+
+  async function stopVoice() {
+    const voice = state.voice;
+    state.voice = null;
+    const btn = el('chatVoiceBtn');
+    btn?.classList.remove('recording');
+    if (btn) btn.title = '按住说话（点击开始/结束）';
+    if (!voice) return;
+    const sampleRate = voice.ctx.sampleRate;
+    voice.processor.disconnect();
+    voice.source.disconnect();
+    voice.stream.getTracks().forEach((t) => t.stop());
+    await voice.ctx.close();
+    if (!voice.chunks.length) { say('没有录到声音'); return; }
+    try {
+      const res = await fetch('/api/agents/transcribe', {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' },
+        body: encodeWav(voice.chunks, sampleRate),
+      });
+      if (!res.ok) { say('语音转写失败：' + (await res.text()).slice(0, 80)); return; }
+      const data = await res.json();
+      const text = String(data.text || '').trim();
+      if (!text) { say('未识别到语音内容'); return; }
+      const input = el('chatInput');
+      if (input) {
+        input.value = (input.value ? `${input.value} ` : '') + text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        el('chatForm')?.requestSubmit?.();
+      }
+    } catch (err) {
+      say('语音转写失败：' + (err?.message || '网络错误'));
+    }
+  }
+
+  async function speakAgentReply(text) {
+    if (!text || localStorage.getItem('jingleiAgentTts') === '0') return;
+    try {
+      const res = await fetch('/api/agents/tts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: String(text).slice(0, 500) }),
+      });
+      if (!res.ok) return;
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch { /* 播报失败不影响文字消息 */ }
+  }
+
+  function sendDm(kind, content, meta, toUserId) {
+    const target = Number(toUserId || state.currentDm);
+    if (!target) { say('请先选择一个会话'); return; }
+    send({ type: 'dm-send', toUserId: target, kind, content, meta, clientMid: mid() });
   }
 
   function sendRoom(kind, content, meta) {
@@ -1012,17 +1175,34 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       e.preventDefault();
       const input = el('chatInput');
       const v = input?.value;
-      if (input && v && v.trim()) sendDm('text', v.trim());
+      if (input && v && v.trim()) {
+        const target = state.mentionTarget;
+        const meta = target ? { mention: target.userId, mentionName: target.name } : undefined;
+        if (target && Number(state.currentDm) !== Number(target.userId)) openDm(target.userId, target.name);
+        sendDm('text', v.trim(), meta, target?.userId);
+      }
+      state.mentionTarget = null;
+      closeAgentMention();
       if (input) { input.value = ''; input.style.height = ''; }
     });
     // P8 需求8：多行输入——Enter 发送，Shift+Enter 换行
     bindMultilineSubmit(el('chatInput'), form);
+    el('chatInput')?.addEventListener('input', (e) => updateAgentMention(e.target));
+    el('chatInput')?.addEventListener('blur', () => {
+      // 等点击选中事件先执行，再收起候选框
+      setTimeout(() => closeAgentMention(), 120);
+    });
+    void loadAgents();
     const emojiBtn = el('chatEmojiBtn');
     emojiBtn?.addEventListener('click', () => {
       const picker = el('chatEmojiPicker');
       if (!picker) return;
       picker.classList.toggle('hidden');
       buildEmojiPicker(picker, (e) => sendDm('emoji', e));
+    });
+    el('chatVoiceBtn')?.addEventListener('click', () => {
+      if (state.voice) void stopVoice();
+      else void startVoice();
     });
     const imgInput = el('chatImageInput');
     imgInput?.addEventListener('change', () => {
@@ -1127,6 +1307,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     sendQ({ type: 'friend-list' });
     sendQ({ type: 'friend-pending' });
     sendQ({ type: 'dm-list' });
+    void loadAgents();
   }
 
   function onRoomJoined() {

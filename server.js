@@ -20,6 +20,7 @@ const { createAuthService } = require('./lib/services/auth');
 const { createApiHandler, parseCookies } = require('./lib/services/api');
 const { createOpenApiService } = require('./lib/services/openapi');
 const { createChatService } = require('./lib/services/chat');
+const { createAgentRuntime } = require('./lib/agent/runtime');
 const { createDutyService } = require('./lib/services/duty');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -198,7 +199,13 @@ function createApp(options = {}) {
   const ready = initDatabase(db, config);
   ready.catch((err) => console.error('[数据层] 初始化失败：', err?.message || err));
   const mailer = config.__mailer ?? createMailer(config);
-  const auth = createAuthService({ db, mailer, demo: config.demo.showCode });
+  let agentRuntimeRef = null;
+  const auth = createAuthService({
+    db, mailer, demo: config.demo.showCode,
+    onRegister: async (user) => {
+      if (agentRuntimeRef) await agentRuntimeRef.linkAllAgentsToUser(user.id);
+    },
+  });
   config.auth.enabled = options.authEnabled !== undefined ? options.authEnabled : config.auth.enabled;
 
   // 最终 HTTP handler：/api/* 交给 API，其余走静态
@@ -206,7 +213,7 @@ function createApp(options = {}) {
   let apiHandler;
   // 对接规范页（/openapi.html）只给管理员：这是对第三方的承诺，普通客服看到只会更困惑。
   // 页面是静态文件，鉴权必须在服务端做——只靠前端隐藏入口挡不住直接敲地址。
-  const ADMIN_PAGES = new Set(['/openapi.html']);
+  const ADMIN_PAGES = new Set(['/openapi.html', '/agent-admin.html']);
   const guardAdminPage = async (pathname, req, res) => {
     if (!ADMIN_PAGES.has(pathname)) return false;
     if (!config.auth.enabled) return false; // 开发模式（未开鉴权）直接放行
@@ -284,12 +291,20 @@ function createApp(options = {}) {
   // 第三方标准接入服务：与 webth 共用账号体系、值守路由与信令层
   const openapi = createOpenApiService({ db, auth, duty, config, hub });
 
+  // 智能体运行期：大模型 + 内嵌 MCP + 工具注册表；未配置 API Key 时功能自动降级
+  const agentRuntime = options.agentRuntime ?? createAgentRuntime({ config, db, hub });
+  agentRuntimeRef = agentRuntime;
+  if (config.agent?.apiKey) {
+    ready.then(() => agentRuntime.store.listAgents()).catch(() => {});
+  }
+
   apiHandler = createApiHandler({
     config,
     auth,
     duty,
     openapi,
     hub,
+    agentRuntime,
     isRoomLive: (roomId) => Boolean(hub.rooms.get(roomId)?.members?.size),
   });
   // SFU 模式：mediasoup worker 是独立进程，默认不启动以免影响单元测试；
@@ -365,7 +380,10 @@ function createApp(options = {}) {
   });
 
   // P3：聊天/关系服务（依赖 hub 与 db）
-  const chatService = createChatService({ db, hub });
+  const chatService = createChatService({
+    db, hub,
+    agentHook: agentRuntime.enabled ? agentRuntime.dmHook : null,
+  });
   // P6：用户上线补推——离线期间的好友申请与私聊未读立即送达
   hub.onUserOnline = (userId) => {
     chatService.notifyOnline(userId).catch((err) => console.error('[聊天] 上线补推失败', err));

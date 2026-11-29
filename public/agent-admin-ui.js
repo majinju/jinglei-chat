@@ -1,0 +1,464 @@
+'use strict';
+
+/** 智能体管理页（仅管理员）：智能体 / 技能 / MCP 服务 的增删改查。 */
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+  const msg = (text, bad = false) => {
+    const box = $('#aaMsg');
+    if (!box) return;
+    box.textContent = text || '';
+    box.style.color = bad ? 'var(--danger)' : 'var(--text)';
+  };
+  const DEFAULT_MODEL = 'glm-5.3-flash';
+
+  let editingAgentId = null;
+  let editingSkillId = null;
+  let editingMcpId = null;
+  let agents = [];
+  let skills = [];
+  let mcpServers = [];
+  let discoveredTools = [];
+  const mcpToolsMap = new Map();
+
+  async function api(path, options = {}) {
+    let res;
+    try {
+      res = await fetch(path, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      });
+    } catch {
+      throw new Error('网络请求失败，请稍后重试');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 404 || res.status === 501) throw new Error('该接口尚未部署');
+      throw new Error(data.message || data.error || '操作失败');
+    }
+    return data;
+  }
+
+  function parseCsv(str) {
+    return String(str || '').split(',').map((s) => s.trim()).filter(Boolean);
+  }
+
+  function parseJsonArray(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    let val;
+    try { val = JSON.parse(text); } catch { throw new Error('参数必须是合法的 JSON 数组，例如 ["-y", "server-name"]'); }
+    if (!Array.isArray(val)) throw new Error('参数必须是 JSON 数组');
+    return val;
+  }
+
+  function parseJsonObject(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return {};
+    let val;
+    try { val = JSON.parse(text); } catch { throw new Error('环境变量必须是合法的 JSON 对象，例如 {"KEY": "value"}'); }
+    if (!val || typeof val !== 'object' || Array.isArray(val)) throw new Error('环境变量必须是 JSON 对象');
+    return val;
+  }
+
+  function toolNames(tools) {
+    if (!Array.isArray(tools)) return [];
+    return tools.map((t) => (typeof t === 'string' ? t : (t && t.name))).filter(Boolean);
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.aa-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.aa-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
+    msg('');
+  }
+
+  function renderDiscoveredTools() {
+    discoveredTools = [];
+    const seen = new Set();
+    mcpServers.forEach((s) => {
+      toolNames(s.tools).forEach((name) => {
+        if (!seen.has(name)) {
+          seen.add(name);
+          const raw = (Array.isArray(s.tools) ? s.tools : []).find((t) => (typeof t === 'string' ? t : (t && t.name)) === name);
+          discoveredTools.push({ name, description: (raw && raw.description) || '' });
+        }
+      });
+    });
+    const box = $('#aaAgentToolsDiscovered');
+    if (!box) return;
+    if (!discoveredTools.length) {
+      box.innerHTML = '<span style="font-size:12px;color:var(--muted)">暂无已发现的 MCP 工具，可在下方手动输入</span>';
+      return;
+    }
+    box.innerHTML = discoveredTools.map((t) => (
+      `<label title="${esc(t.description || t.name)}"><input type="checkbox" class="aa-tool-cb" value="${esc(t.name)}"> ${esc(t.name)}</label>`
+    )).join('');
+  }
+
+  // ---------- 智能体 ----------
+  async function loadAgents() {
+    const data = await api('/api/admin/agents');
+    agents = Array.isArray(data.agents) ? data.agents : [];
+    renderAgents();
+  }
+
+  function renderAgents() {
+    const body = $('#aaAgentBody');
+    if (!body) return;
+    if (!agents.length) { body.innerHTML = '<tr><td colspan="6">暂无智能体</td></tr>'; return; }
+    body.innerHTML = agents.map((a, i) => {
+      const toolsText = toolNames(a.tools).join('、') || '—';
+      return `<tr>
+        <td>${esc(a.name || '—')}</td>
+        <td class="aa-ellipsis" title="${esc(a.description || '')}">${esc(a.description || '—')}</td>
+        <td>${esc(a.model || '—')}</td>
+        <td class="aa-ellipsis" title="${esc(toolsText)}">${esc(toolsText)}</td>
+        <td>${a.enabled !== false ? '<span class="aa-tag">启用</span>' : '<span class="aa-tag gray">停用</span>'}</td>
+        <td class="aa-ops">
+          <button class="aa-btn ghost" type="button" data-agent-edit="${i}">编辑</button>
+          <button class="aa-btn ghost" type="button" data-agent-toggle="${i}">${a.enabled !== false ? '停用' : '启用'}</button>
+          <button class="aa-btn danger" type="button" data-agent-del="${i}">删除</button>
+        </td>
+      </tr>`;
+    }).join('');
+    body.querySelectorAll('[data-agent-edit]').forEach((b) => b.addEventListener('click', () => fillAgentForm(Number(b.dataset.agentEdit))));
+    body.querySelectorAll('[data-agent-toggle]').forEach((b) => b.addEventListener('click', () => {
+      toggleAgent(Number(b.dataset.agentToggle)).catch((e) => msg(e.message, true));
+    }));
+    body.querySelectorAll('[data-agent-del]').forEach((b) => b.addEventListener('click', () => {
+      deleteAgent(Number(b.dataset.agentDel)).catch((e) => msg(e.message, true));
+    }));
+  }
+
+  function fillAgentForm(index) {
+    const a = agents[index];
+    if (!a) return;
+    editingAgentId = a.id;
+    $('#aaAgentName').value = a.name || '';
+    $('#aaAgentModel').value = a.model || DEFAULT_MODEL;
+    $('#aaAgentDesc').value = a.description || '';
+    $('#aaAgentTemp').value = a.temperature ?? '';
+    $('#aaAgentMaxTokens').value = a.maxTokens ?? '';
+    $('#aaAgentAvatar').value = a.avatarUrl || '';
+    $('#aaAgentWelcome').value = a.welcomeMessage || '';
+    $('#aaAgentPrompt').value = a.systemPrompt || '';
+    $('#aaAgentEnabled').checked = a.enabled !== false;
+    const tools = toolNames(a.tools);
+    const discovered = new Set(discoveredTools.map((t) => t.name));
+    document.querySelectorAll('#aaAgentToolsDiscovered .aa-tool-cb').forEach((cb) => {
+      cb.checked = discovered.has(cb.value) && tools.includes(cb.value);
+    });
+    $('#aaAgentTools').value = tools.filter((t) => !discovered.has(t)).join(', ');
+    msg(`正在编辑：${a.name || a.id}`);
+    $('#aaAgentFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetAgentForm() {
+    editingAgentId = null;
+    ['#aaAgentName', '#aaAgentDesc', '#aaAgentAvatar', '#aaAgentWelcome', '#aaAgentPrompt', '#aaAgentTools'].forEach((s) => { $(s).value = ''; });
+    $('#aaAgentModel').value = DEFAULT_MODEL;
+    $('#aaAgentTemp').value = '0.7';
+    $('#aaAgentMaxTokens').value = '4096';
+    $('#aaAgentEnabled').checked = true;
+    document.querySelectorAll('#aaAgentToolsDiscovered .aa-tool-cb').forEach((cb) => { cb.checked = false; });
+  }
+
+  async function saveAgent() {
+    const name = $('#aaAgentName').value.trim();
+    if (!name) { msg('名称必填', true); return; }
+    const manual = parseCsv($('#aaAgentTools').value);
+    const checked = Array.from(document.querySelectorAll('#aaAgentToolsDiscovered .aa-tool-cb:checked')).map((cb) => cb.value);
+    const body = {
+      name,
+      description: $('#aaAgentDesc').value.trim(),
+      avatarUrl: $('#aaAgentAvatar').value.trim(),
+      systemPrompt: $('#aaAgentPrompt').value,
+      model: $('#aaAgentModel').value.trim() || DEFAULT_MODEL,
+      temperature: Number($('#aaAgentTemp').value) || 0,
+      maxTokens: Number($('#aaAgentMaxTokens').value) || 0,
+      tools: Array.from(new Set([...manual, ...checked])),
+      welcomeMessage: $('#aaAgentWelcome').value.trim(),
+      enabled: $('#aaAgentEnabled').checked,
+    };
+    if (editingAgentId != null) body.id = editingAgentId;
+    try {
+      await api('/api/admin/agents', { method: 'POST', body: JSON.stringify(body) });
+      msg(editingAgentId != null ? '智能体已更新' : '智能体已创建');
+      resetAgentForm();
+      await loadAgents();
+    } catch (err) { msg(err.message, true); }
+  }
+
+  async function toggleAgent(index) {
+    const a = agents[index];
+    if (!a) return;
+    const body = {
+      id: a.id,
+      name: a.name || '',
+      description: a.description || '',
+      avatarUrl: a.avatarUrl || '',
+      systemPrompt: a.systemPrompt || '',
+      model: a.model || DEFAULT_MODEL,
+      temperature: a.temperature ?? 0,
+      maxTokens: a.maxTokens ?? 0,
+      tools: toolNames(a.tools),
+      welcomeMessage: a.welcomeMessage || '',
+      enabled: a.enabled === false,
+    };
+    await api('/api/admin/agents', { method: 'POST', body: JSON.stringify(body) });
+    msg(`已${body.enabled ? '启用' : '停用'}：${a.name || a.id}`);
+    if (String(editingAgentId) === String(a.id)) {
+      $('#aaAgentEnabled').checked = body.enabled;
+    }
+    await loadAgents();
+  }
+
+  async function deleteAgent(index) {
+    const a = agents[index];
+    if (!a) return;
+    const label = a.name || a.id;
+    const ok = window.confirm(
+      `确认删除智能体「${label}」？\n\n默认操作为「停用」（数据保留，之后可重新启用）。\n点击「确定」继续选择删除方式。`
+    );
+    if (!ok) return;
+    const hard = window.confirm(
+      '是否永久删除（硬删除）？\n\n硬删除会保留历史消息但无法恢复账号。\n\n「确定」= 硬删除（不可恢复）\n「取消」= 仅停用（可恢复）'
+    );
+    await api(`/api/admin/agents?id=${encodeURIComponent(a.id)}${hard ? '&hard=1' : ''}`, { method: 'DELETE' });
+    msg(`已${hard ? '硬删除' : '停用'}：${label}`);
+    if (String(editingAgentId) === String(a.id)) resetAgentForm();
+    await loadAgents();
+  }
+
+  // ---------- 技能 ----------
+  async function loadSkills() {
+    const data = await api('/api/admin/skills');
+    skills = Array.isArray(data.skills) ? data.skills : [];
+    renderSkills();
+  }
+
+  function renderSkills() {
+    const body = $('#aaSkillBody');
+    if (!body) return;
+    if (!skills.length) { body.innerHTML = '<tr><td colspan="4">暂无技能</td></tr>'; return; }
+    body.innerHTML = skills.map((s, i) => `<tr>
+      <td>${esc(s.name || '—')}</td>
+      <td class="aa-ellipsis" title="${esc(s.description || '')}">${esc(s.description || '—')}</td>
+      <td>${s.enabled !== false ? '<span class="aa-tag">启用</span>' : '<span class="aa-tag gray">停用</span>'}</td>
+      <td class="aa-ops">
+        <button class="aa-btn ghost" type="button" data-skill-edit="${i}">编辑</button>
+        <button class="aa-btn danger" type="button" data-skill-del="${i}">删除</button>
+      </td>
+    </tr>`).join('');
+    body.querySelectorAll('[data-skill-edit]').forEach((b) => b.addEventListener('click', () => fillSkillForm(Number(b.dataset.skillEdit))));
+    body.querySelectorAll('[data-skill-del]').forEach((b) => b.addEventListener('click', () => {
+      deleteSkill(Number(b.dataset.skillDel)).catch((e) => msg(e.message, true));
+    }));
+  }
+
+  function fillSkillForm(index) {
+    const s = skills[index];
+    if (!s) return;
+    editingSkillId = s.id;
+    $('#aaSkillName').value = s.name || '';
+    $('#aaSkillDesc').value = s.description || '';
+    $('#aaSkillContent').value = s.content || '';
+    $('#aaSkillEnabled').checked = s.enabled !== false;
+    msg(`正在编辑：${s.name || s.id}`);
+    $('#aaSkillFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetSkillForm() {
+    editingSkillId = null;
+    ['#aaSkillName', '#aaSkillDesc', '#aaSkillContent'].forEach((s) => { $(s).value = ''; });
+    $('#aaSkillEnabled').checked = true;
+  }
+
+  async function saveSkill() {
+    const name = $('#aaSkillName').value.trim();
+    if (!name) { msg('名称必填', true); return; }
+    const body = {
+      name,
+      description: $('#aaSkillDesc').value.trim(),
+      content: $('#aaSkillContent').value,
+      enabled: $('#aaSkillEnabled').checked,
+    };
+    if (editingSkillId != null) body.id = editingSkillId;
+    try {
+      await api('/api/admin/skills', { method: 'POST', body: JSON.stringify(body) });
+      msg(editingSkillId != null ? '技能已更新' : '技能已创建');
+      resetSkillForm();
+      await loadSkills();
+    } catch (err) { msg(err.message, true); }
+  }
+
+  async function deleteSkill(index) {
+    const s = skills[index];
+    if (!s) return;
+    if (!window.confirm(`确认删除技能「${s.name || s.id}」？该操作不可恢复。`)) return;
+    try {
+      await api(`/api/admin/skills?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+      msg('技能已删除');
+      if (String(editingSkillId) === String(s.id)) resetSkillForm();
+      await loadSkills();
+    } catch (err) { msg(err.message, true); }
+  }
+
+  // ---------- MCP 服务 ----------
+  async function loadMcp() {
+    const data = await api('/api/admin/mcp');
+    mcpServers = Array.isArray(data.servers) ? data.servers : [];
+    mcpToolsMap.clear();
+    mcpServers.forEach((s) => mcpToolsMap.set(String(s.id), Array.isArray(s.tools) ? s.tools : []));
+    renderMcp();
+  }
+
+  function renderMcp() {
+    const body = $('#aaMcpBody');
+    if (!body) return;
+    if (!mcpServers.length) { body.innerHTML = '<tr><td colspan="6">暂无 MCP 服务</td></tr>'; return; }
+    body.innerHTML = mcpServers.map((s, i) => {
+      const argsText = Array.isArray(s.args) ? s.args.join(' ') : String(s.args || '');
+      const count = toolNames(s.tools).length;
+      const tools = mcpToolsMap.get(String(s.id)) || [];
+      let detail = '';
+      if (mcpToolsMap.has(String(s.id))) {
+        const content = tools.length
+          ? tools.map((t) => {
+            const name = typeof t === 'string' ? t : (t && t.name);
+            const desc = (t && t.description) || '';
+            return `<span class="aa-tag" title="${esc(desc)}">${esc(name || '未命名工具')}</span>`;
+          }).join('')
+          : '<span style="color:var(--muted)">未发现工具</span>';
+        detail = `<tr class="aa-detail-row"><td colspan="6"><div class="aa-tools">${content}</div></td></tr>`;
+      }
+      return `<tr>
+        <td>${esc(s.name || '—')}</td>
+        <td>${esc(s.command || '—')}</td>
+        <td class="aa-ellipsis" title="${esc(argsText)}">${esc(argsText || '—')}</td>
+        <td>${s.enabled !== false ? '<span class="aa-tag">启用</span>' : '<span class="aa-tag gray">停用</span>'}</td>
+        <td>${count}</td>
+        <td class="aa-ops">
+          <button class="aa-btn ghost" type="button" data-mcp-edit="${i}">编辑</button>
+          <button class="aa-btn ghost" type="button" data-mcp-refresh="${i}">刷新工具</button>
+          <button class="aa-btn danger" type="button" data-mcp-del="${i}">删除</button>
+        </td>
+      </tr>${detail}`;
+    }).join('');
+    body.querySelectorAll('[data-mcp-edit]').forEach((b) => b.addEventListener('click', () => fillMcpForm(Number(b.dataset.mcpEdit))));
+    body.querySelectorAll('[data-mcp-refresh]').forEach((b) => b.addEventListener('click', () => {
+      refreshMcp(Number(b.dataset.mcpRefresh)).catch((e) => msg(e.message, true));
+    }));
+    body.querySelectorAll('[data-mcp-del]').forEach((b) => b.addEventListener('click', () => {
+      deleteMcp(Number(b.dataset.mcpDel)).catch((e) => msg(e.message, true));
+    }));
+  }
+
+  function fillMcpForm(index) {
+    const s = mcpServers[index];
+    if (!s) return;
+    editingMcpId = s.id;
+    $('#aaMcpName').value = s.name || '';
+    $('#aaMcpCommand').value = s.command || '';
+    $('#aaMcpArgs').value = JSON.stringify(Array.isArray(s.args) ? s.args : []);
+    $('#aaMcpCwd').value = s.cwd || '';
+    $('#aaMcpEnv').value = JSON.stringify(s.env && typeof s.env === 'object' && !Array.isArray(s.env) ? s.env : {});
+    $('#aaMcpEnabled').checked = s.enabled !== false;
+    msg(`正在编辑：${s.name || s.id}`);
+    $('#aaMcpFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetMcpForm() {
+    editingMcpId = null;
+    ['#aaMcpName', '#aaMcpCommand', '#aaMcpCwd'].forEach((s) => { $(s).value = ''; });
+    $('#aaMcpArgs').value = '[]';
+    $('#aaMcpEnv').value = '{}';
+    $('#aaMcpEnabled').checked = true;
+  }
+
+  async function saveMcp() {
+    const name = $('#aaMcpName').value.trim();
+    const command = $('#aaMcpCommand').value.trim();
+    if (!name || !command) { msg('名称与命令必填', true); return; }
+    let args, env;
+    try {
+      args = parseJsonArray($('#aaMcpArgs').value);
+      env = parseJsonObject($('#aaMcpEnv').value);
+    } catch (err) { msg(err.message, true); return; }
+    const body = {
+      name,
+      command,
+      args,
+      cwd: $('#aaMcpCwd').value.trim(),
+      env,
+      enabled: $('#aaMcpEnabled').checked,
+    };
+    if (editingMcpId != null) body.id = editingMcpId;
+    try {
+      await api('/api/admin/mcp', { method: 'POST', body: JSON.stringify(body) });
+      msg(editingMcpId != null ? 'MCP 服务已更新' : 'MCP 服务已创建');
+      resetMcpForm();
+      await loadMcp();
+      renderDiscoveredTools();
+    } catch (err) { msg(err.message, true); }
+  }
+
+  async function refreshMcp(index) {
+    const s = mcpServers[index];
+    if (!s) return;
+    msg(`正在刷新工具：${s.name || s.id}`);
+    const data = await api(`/api/admin/mcp/${encodeURIComponent(s.id)}/refresh`, { method: 'POST' });
+    const tools = Array.isArray(data.tools) ? data.tools : [];
+    mcpToolsMap.set(String(s.id), tools);
+    s.tools = tools;
+    renderMcp();
+    renderDiscoveredTools();
+    msg(`已刷新工具：${tools.length} 个`);
+  }
+
+  async function deleteMcp(index) {
+    const s = mcpServers[index];
+    if (!s) return;
+    if (!window.confirm(`确认删除 MCP 服务「${s.name || s.id}」？该操作不可恢复。`)) return;
+    await api(`/api/admin/mcp?id=${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+    msg('MCP 服务已删除');
+    if (String(editingMcpId) === String(s.id)) resetMcpForm();
+    await loadMcp();
+    renderDiscoveredTools();
+  }
+
+  function bind() {
+    document.querySelectorAll('.aa-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    $('#aaAgentSave')?.addEventListener('click', () => { saveAgent(); });
+    $('#aaAgentReset')?.addEventListener('click', () => { resetAgentForm(); msg(''); });
+    $('#aaSkillSave')?.addEventListener('click', () => { saveSkill(); });
+    $('#aaSkillReset')?.addEventListener('click', () => { resetSkillForm(); msg(''); });
+    $('#aaMcpSave')?.addEventListener('click', () => { saveMcp(); });
+    $('#aaMcpReset')?.addEventListener('click', () => { resetMcpForm(); msg(''); });
+    $('#aaLogout')?.addEventListener('click', () => window.jingleiChatAuth?.logout?.());
+  }
+
+  async function boot() {
+    window.Theme?.apply?.('light', { persist: false });
+    const auth = window.jingleiChatAuth;
+    if (auth) {
+      const result = await auth.bootstrap();
+      if (!result.allowed) return;
+    }
+    if (new URLSearchParams(location.search).get('embed') === '1') $('#aaLogout')?.remove();
+    $('#appShell')?.classList.remove('hidden');
+    bind();
+    try {
+      const cfg = await api('/api/duty/config');
+      if (!cfg.admin) { msg('仅管理员可访问智能体管理', true); return; }
+    } catch { /* 配置接口不可用时继续加载，接口自身会校验权限 */ }
+    try { await loadMcp(); } catch (err) { msg(err.message, true); }
+    renderDiscoveredTools();
+    try { await loadAgents(); } catch (err) { msg(err.message, true); }
+    try { await loadSkills(); } catch (err) { msg(err.message, true); }
+  }
+
+  boot();
+})();

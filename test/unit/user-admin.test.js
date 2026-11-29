@@ -26,7 +26,7 @@ test('用户管理：分页列表含管理员/系统/普通标记', async (t) =>
   assert.equal(admin.isAdmin, true);
   const zhang = all.users.find((u) => u.phone === '19900000001');
   assert.equal(zhang.isAdmin, false);
-  const sys = all.users.find((u) => u.isSystem);
+  const sys = all.users.find((u) => u.accountType === 2);
   assert.ok(sys, '系统账号被标记');
 });
 

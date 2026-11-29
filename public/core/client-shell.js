@@ -303,7 +303,9 @@
       frame.classList.remove('apps-frame-float');
       this.dom.appsView.appendChild(frame);
     }
-    const url = name === 'users' ? '/user-admin.html?embed=1' : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1');
+    const url = name === 'users' ? '/user-admin.html?embed=1'
+      : (name === 'agents' ? '/agent-admin.html?embed=1'
+        : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1'));
     if (!frame.src.endsWith(url)) frame.src = url;
     this._syncMobileMain();
   };

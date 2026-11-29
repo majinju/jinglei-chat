@@ -93,6 +93,6 @@ test('会议入口：standby 票不预检坐席在线，签票兑换成可用会
   assert.equal(me.status, 200, '兑换出的会话必须可用于完整首页');
   const meBody = await me.json();
   assert.ok(meBody.user, '应返回登录用户');
-  assert.equal(meBody.user.isGateway, true, '登录身份应是网关账号');
+  assert.equal(meBody.user.accountType, 4, '登录身份应是网关账号');
   assert.equal(meBody.user.phone, account, '登录账号应与票据账号一致');
 });

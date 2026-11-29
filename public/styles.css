@@ -476,6 +476,15 @@ body {
 .chat-attach-menu button:hover { background: var(--accent-dim); color: var(--accent); }
 .chat-emoji { font-size: 30px; line-height: 1.2; }
 
+/* 智能体工具执行回执：与普通文字气泡区分，白名单外/失败用红色左边框 */
+.chat-action {
+  display: inline-flex; align-items: flex-start; gap: 6px; max-width: 100%;
+  padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text);
+  font-size: 13px; line-height: 1.5; word-break: break-word; text-align: left;
+}
+.chat-action.failed { border-left-color: var(--danger); }
+
 .chat-emoji-picker {
   display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 14px;
   border-top: 1px solid var(--line); background: var(--surface-2); flex-shrink: 0;
@@ -517,8 +526,25 @@ body {
   transition: background var(--dur-fast), color var(--dur-fast);
 }
 .chat-toolbar .icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.chat-toolbar .icon-btn.recording { background: var(--danger, #c0392b); color: #fff; }
 .chat-toolbar-sep { width: 1px; height: 18px; background: var(--line-strong); margin: 0 6px; flex-shrink: 0; }
 .chat-input-row { position: relative; }
+.agent-mention {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 6px);
+  max-height: 220px; overflow-y: auto; z-index: 24;
+  background: var(--surface-2); border: 1px solid var(--line-strong);
+  border-radius: 10px; padding: 6px; box-shadow: var(--shadow-2);
+}
+.agent-mention.hidden { display: none; }
+.agent-mention-item {
+  display: flex; flex-direction: column; gap: 2px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--text); text-align: left;
+}
+.agent-mention-item:hover { background: var(--accent-dim); }
+.agent-mention-name { font-size: 13px; font-weight: 500; }
+.agent-mention-desc { font-size: 12px; color: var(--muted); }
+.agent-mention-empty { padding: 10px; font-size: 12px; color: var(--muted); }
 .chat-input-area {
   display: block; width: 100%; box-sizing: border-box;
   min-height: 68px; max-height: 180px;
