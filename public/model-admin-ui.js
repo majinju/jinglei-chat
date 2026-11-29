@@ -42,6 +42,7 @@
     $('#maModels').value = (p.models || []).join('\n');
     $('#maEnabled').checked = p.enabled !== false;
     $('#maDefault').checked = !!p.isDefault;
+    renderFetched(p.fetchedModels || []);
     msg(`正在编辑：${p.name}`);
   }
   function reset() {
@@ -50,16 +51,31 @@
     $('#maApiKey').placeholder = '留空且已保存时保持原密钥';
     $('#maEnabled').checked = true;
     $('#maDefault').checked = false;
+    renderFetched([]);
+  }
+
+  function renderFetched(models) {
+    const box = $('#maFetched');
+    if (!box) return;
+    const selected = new Set(modelsFromText());
+    box.innerHTML = (models || []).map((m) => `<span class="ma-tag${selected.has(m) ? ' selected' : ''}" data-model="${esc(m)}">${esc(m)}</span>`).join('');
+    box.querySelectorAll('[data-model]').forEach((chip) => chip.addEventListener('click', () => {
+      const list = modelsFromText();
+      if (!list.includes(chip.dataset.model)) list.push(chip.dataset.model);
+      $('#maModels').value = list.join('\n');
+      renderFetched([...box.querySelectorAll('[data-model]')].map((c) => c.dataset.model));
+    }));
   }
 
   async function load() {
     const data = await api('/api/admin/models');
     providers = Array.isArray(data.providers) ? data.providers : [];
     const body = $('#maBody');
-    if (!providers.length) { body.innerHTML = '<tr><td colspan="5">暂无模型供应商</td></tr>'; return; }
+    if (!providers.length) { body.innerHTML = '<tr><td colspan="6">暂无模型供应商</td></tr>'; return; }
     body.innerHTML = providers.map((p, i) => `<tr>
       <td>${esc(p.name)}</td><td class="ma-url">${esc(p.baseUrl)}</td>
       <td>${(p.models || []).map((m) => `<span class="ma-tag">${esc(m)}</span>`).join('') || '—'}</td>
+      <td>${(p.fetchedModels || []).length} 个</td>
       <td>${p.isDefault ? '<span class="ma-tag">默认</span>' : ''}${p.enabled ? '<span class="ma-tag">启用</span>' : '<span class="ma-tag gray">停用</span>'}<br><small>${esc(p.apiKey || '未配置密钥')}</small></td>
       <td><button class="btn" type="button" data-edit="${i}">编辑</button>
         <button class="btn" type="button" data-refresh="${i}">拉取模型</button>
@@ -90,9 +106,9 @@
         method: 'POST', body: JSON.stringify(body),
       });
       const models = data.models || [];
-      $('#maModels').value = models.join('\n');
-      if (p) fill({ ...p, models });
-      msg(`已拉取 ${models.length} 个模型`);
+      renderFetched(models);
+      if (p) renderFetched(models);
+      msg(`已拉取 ${models.length} 个官方模型，点击标签可加入使用范围`);
       await load();
     } catch (err) { msg(err.message, true); }
   }

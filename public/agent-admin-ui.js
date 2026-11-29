@@ -137,6 +137,10 @@
       const frame = $('#aaKnowledgeFrame');
       if (frame && !frame.src) frame.src = '/knowledge-admin.html?embed=1';
     }
+    if (tab === 'models') {
+      const frame = $('#aaModelsFrame');
+      if (frame && !frame.src) frame.src = '/model-admin.html?embed=1';
+    }
     msg('');
   }
 

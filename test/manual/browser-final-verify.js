@@ -37,7 +37,7 @@ async function cookieCtx(browser, viewport) {
       await page.waitForSelector('.aa-tabs', { timeout: 20000 });
       check(`${label}: 智能体管理页可打开`, true);
       check(`${label}: 不显示返回应用中心`, await page.locator('.aa-footer').count() === 0);
-      check(`${label}: 四个分区标签`, await page.locator('.aa-tab').count() === 4);
+      check(`${label}: 五个分区标签（含知识库/模型配置）`, await page.locator('.aa-tab').count() === 5);
       await page.waitForFunction(() => document.querySelector('#aaAgentModel')?.options.length >= 4, { timeout: 10000 }).catch(() => {});
       check(`${label}: 模型为下拉且多项`, await page.locator('#aaAgentModel').evaluate((e) => e.tagName === 'SELECT' && e.options.length >= 4));
       check(`${label}: 温度为进度条`, await page.locator('#aaAgentTemp').getAttribute('type') === 'range');
@@ -63,11 +63,17 @@ async function cookieCtx(browser, viewport) {
       check(`${label}: 参数/环境变量为多行`, await page.locator('#aaMcpArgs').evaluate((e) => e.tagName === 'TEXTAREA') && await page.locator('#aaMcpEnv').evaluate((e) => e.tagName === 'TEXTAREA'));
       check(`${label}: MCP安装依赖按钮存在`, await page.locator('#aaMcpInstall').count() === 1);
       check(`${label}: 无JS异常`, errs.length === 0, errs.slice(0, 2).join(' | '));
-      await page.goto(`${BASE}/model-admin.html?embed=1`, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => !document.querySelector('#maBody')?.textContent.includes('加载中'), { timeout: 15000 });
-      check(`${label}: 独立模型管理页含智谱配置`, await page.locator('#maBody').textContent().then((t) => /智谱/.test(t)));
-      check(`${label}: 模型页无返回按钮`, await page.locator('#maBack').count() === 0);
-      check(`${label}: 模型供应商字段齐全`, await page.locator('#maName').count() === 1 && await page.locator('#maBaseUrl').count() === 1 && await page.locator('#maApiKey').count() === 1 && await page.locator('#maModels').count() === 1);
+      await page.locator('[data-tab="models"]').click();
+      await page.waitForSelector('#aaModelsFrame', { state: 'visible' });
+      const mframe = page.frameLocator('#aaModelsFrame');
+      await mframe.locator('#maBody').waitFor({ timeout: 15000 });
+      await mframe.locator('#maBody').evaluate((b) => new Promise((res) => {
+        const t = setInterval(() => { if (!b.textContent.includes('加载中')) { clearInterval(t); res(); } }, 100);
+        setTimeout(() => { clearInterval(t); res(); }, 8000);
+      }));
+      check(`${label}: 模型配置在智能体下一级`, await mframe.locator('#maBody').textContent().then((t) => /智谱/.test(t)));
+      check(`${label}: 模型页无返回按钮`, await mframe.locator('#maBack').count() === 0);
+      check(`${label}: 模型供应商字段齐全`, await mframe.locator('#maName').count() === 1 && await mframe.locator('#maBaseUrl').count() === 1 && await mframe.locator('#maApiKey').count() === 1 && await mframe.locator('#maModels').count() === 1);
       await ctx.close();
     }
 
@@ -82,6 +88,11 @@ async function cookieCtx(browser, viewport) {
     await mp.waitForFunction(() => [...document.querySelectorAll('#aaAgentModel option')].some((o) => o.value === 'verify-model-x'), { timeout: 15000 }).catch(() => {});
     check('模型配置变更实时反映到智能体下拉', await mp.locator('#aaAgentModel option[value="verify-model-x"]').count() === 1);
     if (testId) await mp.request.delete(`${BASE}/api/admin/models?id=${testId}`);
+    const providers = await (await mp.request.get(`${BASE}/api/admin/models`)).json();
+    const seed = (providers.providers || []).find((p) => /智谱/.test(p.name));
+    if (seed) await mp.request.post(`${BASE}/api/admin/models/refresh`, { data: { id: seed.id } });
+    const available = await (await mp.request.get(`${BASE}/api/admin/agents/models`)).json();
+    check('官方拉取不会扩大项目使用范围', !(available.models || []).includes('glm-5.4'), (available.models || []).join(','));
     await mctx.close();
 
     const ctx = await cookieCtx(browser, { width: 1440, height: 900 });

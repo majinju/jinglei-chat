@@ -25,6 +25,9 @@
     .ma-row > label.ma-full { flex-basis: 100%; }
     .ma-row > label.ma-check-label { flex: none; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
     .ma-row > label.ma-check-label input { width: auto; }
+    .ma-fetched { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; min-height: 20px; }
+    .ma-fetched .ma-tag { cursor: pointer; border: 1px solid var(--line-strong); }
+    .ma-fetched .ma-tag.selected { background: var(--accent); color: #fff; }
   </style>
 </head>
 <body>
@@ -41,8 +44,10 @@
         <label class="ma-full">API Key<input id="maApiKey" type="password" placeholder="留空且已保存时保持原密钥"></label>
       </div>
       <div class="ma-row">
-        <label class="ma-full">模型列表（每行一个；可用「从接口拉取」自动填充）<textarea id="maModels" placeholder="glm-5.3-flash&#10;glm-4.6"></textarea></label>
+        <label class="ma-full">项目使用的模型（每行一个；智能体等处只能从这里选）<textarea id="maModels" placeholder="glm-5.3-flash&#10;glm-4.6"></textarea></label>
       </div>
+      <div id="maFetched" class="ma-fetched"></div>
+      <p class="ma-hint">点击「从接口拉取模型」获取官方可选列表，再点下方标签加入使用范围；也可直接在上面的文本框主动输入模型名称。</p>
       <div class="ma-row">
         <label class="ma-check-label"><input id="maEnabled" type="checkbox" checked> 启用</label>
         <label class="ma-check-label"><input id="maDefault" type="checkbox"> 设为默认</label>
@@ -56,7 +61,7 @@
     <div class="ma-card">
       <h3>已配置供应商</h3>
       <div class="ma-wrap"><table class="ma-table">
-        <thead><tr><th>名称</th><th>Base URL</th><th>模型</th><th>默认/状态</th><th>操作</th></tr></thead>
+        <thead><tr><th>名称</th><th>Base URL</th><th>项目使用模型</th><th>官方可选</th><th>默认/状态</th><th>操作</th></tr></thead>
         <tbody id="maBody"><tr><td colspan="5">加载中…</td></tr></tbody>
       </table></div>
     </div>

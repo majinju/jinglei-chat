@@ -293,10 +293,9 @@
       return;
     }
     const title = name === 'users' ? '用户管理'
-      : (name === 'models' ? '模型配置'
-        : (name === 'agents' ? '智能体管理'
-        : (name === 'knowledge' ? '知识库'
-          : (name === 'openapi' ? '第三方对接' : '客服中心'))));
+      : (name === 'agents' ? '智能体管理'
+      : (name === 'knowledge' ? '知识库'
+        : (name === 'openapi' ? '第三方对接' : '客服中心')));
     if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
     this.dom.appsView?.classList.remove('hidden');
     this.dom.appsView?.classList.remove('apps-home');
@@ -308,10 +307,9 @@
       this.dom.appsView.appendChild(frame);
     }
     const url = name === 'users' ? '/user-admin.html?embed=1'
-      : (name === 'models' ? '/model-admin.html?embed=1'
-        : (name === 'agents' ? '/agent-admin.html?embed=1'
-        : (name === 'knowledge' ? '/knowledge-admin.html?embed=1'
-          : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1'))));
+      : (name === 'agents' ? '/agent-admin.html?embed=1'
+      : (name === 'knowledge' ? '/knowledge-admin.html?embed=1'
+        : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1')));
     if (!frame.src.endsWith(url)) frame.src = url;
     this._syncMobileMain();
   };

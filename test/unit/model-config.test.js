@@ -9,7 +9,7 @@ function fresh() {
   const db = new Database(':memory:');
   db.exec(`CREATE TABLE model_providers(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
-    base_url TEXT NOT NULL, api_key TEXT NOT NULL DEFAULT '', models_json TEXT NOT NULL DEFAULT '[]',
+    base_url TEXT NOT NULL, api_key TEXT NOT NULL DEFAULT '', models_json TEXT NOT NULL DEFAULT '[]', fetched_models_json TEXT NOT NULL DEFAULT '[]',
     enabled INTEGER DEFAULT 1, is_default INTEGER DEFAULT 0,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`);
@@ -27,6 +27,9 @@ test('模型供应商 CRUD 与密钥掩码', async () => {
   const raw = await s.raw(p.id);
   assert.equal(raw.api_key, 'abcdefgh1234', '掩码回写不得覆盖真实密钥');
   assert.deepEqual((await s.available()).sort(), ['glm-4.6', 'glm-5.3-flash']);
+  await s.update(p.id, { fetchedModels: ['glm-4.6', 'glm-5.3-flash', 'glm-5.4'] });
+  assert.deepEqual((await s.available()).sort(), ['glm-4.6', 'glm-5.3-flash'], '官方拉取不得自动扩大使用范围');
+  assert.equal((await s.get(p.id)).fetchedModels.length, 3);
   await s.remove(p.id);
   assert.equal((await s.list()).length, 0);
 });
