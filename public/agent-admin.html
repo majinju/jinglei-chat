@@ -60,13 +60,54 @@
     .aa-footer a { color: var(--accent); text-decoration: none; }
     .aa-footer a:hover { text-decoration: underline; }
     @media (max-width: 720px) { .aa-shell { padding: 14px 10px 40px; } .aa-ellipsis { max-width: 160px; } }
+    /* v2 视觉体系：分区导航 + 卡片层级 + 输入反馈 */
+    .aa-title-wrap { flex: 1; min-width: 0; }
+    .aa-title-wrap h1 { font-size: 22px; letter-spacing: -.4px; }
+    .aa-sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .aa-badge { font-size: 10px; letter-spacing: 1.5px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--muted); }
+    .aa-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; padding: 6px; margin: 16px 0 18px;
+      background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(10px);
+      border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+    .aa-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+      border: 0; border-radius: 8px; padding: 9px 10px; font-size: 13px; color: var(--muted); background: transparent; }
+    .aa-tab::before { font-size: 10px; letter-spacing: .5px; opacity: .6; font-weight: 700; }
+    .aa-tab[data-tab="agents"]::before { content: "01"; }
+    .aa-tab[data-tab="skills"]::before { content: "02"; }
+    .aa-tab[data-tab="mcp"]::before { content: "03"; }
+    .aa-tab[data-tab="knowledge"]::before { content: "04"; }
+    .aa-tab[data-tab="models"]::before { content: "05"; }
+    .aa-tab:hover { background: var(--surface-2); color: var(--text); }
+    .aa-tab.active { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 3px 10px rgba(0,0,0,.12); }
+    .aa-tab.active::before { opacity: .85; }
+    .aa-card { position: relative; padding: 20px; border-radius: 14px; box-shadow: 0 2px 12px rgba(0,0,0,.04); }
+    .aa-card::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--accent); opacity: .75; }
+    .aa-h2 { font-size: 15px; font-weight: 650; letter-spacing: -.2px; padding-left: 2px; }
+    .aa-row { gap: 12px; margin-bottom: 12px; }
+    .aa-row > label > input, .aa-row > label > textarea, .aa-row > label > select { transition: border-color .15s, box-shadow .15s; }
+    .aa-row > label > input:focus, .aa-row > label > textarea:focus, .aa-row > label > select:focus {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+    .aa-btn { transition: transform .12s, box-shadow .12s, opacity .12s; }
+    .aa-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,.1); }
+    .aa-table th { background: var(--surface-2); position: sticky; top: 0; z-index: 1; }
+    .aa-table tbody tr:hover > td { background: var(--surface-2); }
+    .aa-knowledge-frame { height: min(68dvh, 720px); box-shadow: inset 0 0 0 1px var(--line); }
+    @media (max-width: 720px) {
+      .aa-tabs { overflow-x: auto; gap: 4px; }
+      .aa-tab { flex: none; padding: 8px 12px; font-size: 12px; }
+      .aa-card { padding: 14px; }
+      .aa-badge { display: none; }
+    }
   </style>
 </head>
 <body>
   <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
   <div id="appShell" class="aa-shell hidden">
     <div class="aa-top">
-      <h1>智能体管理</h1>
+      <div class="aa-title-wrap">
+        <h1>智能体控制台</h1>
+        <p class="aa-sub">统一管理智能体、技能、MCP 工具、知识库与模型配置</p>
+      </div>
+      <span class="aa-badge">ADMIN</span>
       <button id="aaLogout" class="aa-btn ghost" type="button">退出登录</button>
     </div>
     <div id="aaMsg" class="aa-msg"></div>
@@ -186,11 +227,12 @@
         </div>
         <div class="aa-row">
           <label class="aa-check-label"><input id="aaMcpEnabled" type="checkbox" checked> 启用</label>
+          <label class="aa-check-label"><input id="aaMcpAutoInstall" type="checkbox" checked> 保存后自动安装依赖</label>
           <button id="aaMcpSave" class="aa-btn" type="button">保存</button>
           <button id="aaMcpReset" class="aa-btn ghost" type="button">清空</button>
           <button id="aaMcpInstall" class="aa-btn ghost" type="button" title="保存后点击：自动安装/拉取该 MCP 的依赖">安装依赖</button>
         </div>
-        <p class="hint">新建/编辑后先「保存」，再点「安装依赖」自动拉取 npx/uvx 包或在 cwd 安装项目依赖；本地目录 MCP 需填写正确的工作目录。点击「刷新工具」会启动一次并发现工具。参数每行一个；环境变量每行 KEY=VALUE。</p>
+        <p class="hint">保存时默认自动安装依赖：npx/uvx 会预拉取包，本地目录 MCP 会在 cwd 执行 npm install（跳过 prepare）。也可手动点「安装依赖」。点击「刷新工具」会启动一次并发现工具。参数每行一个；环境变量每行 KEY=VALUE。</p>
       </div>
       <div class="aa-card">
         <h2 class="aa-h2">MCP 服务列表</h2>

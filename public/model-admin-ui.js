@@ -27,11 +27,15 @@
     return $('#maModels').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   }
   function payload() {
-    return {
+    const body = {
       name: $('#maName').value.trim(), baseUrl: $('#maBaseUrl').value.trim(),
-      apiKey: $('#maApiKey').value.trim(), models: modelsFromText(),
+      models: modelsFromText(),
       enabled: $('#maEnabled').checked, isDefault: $('#maDefault').checked,
     };
+    const key = $('#maApiKey').value.trim();
+    // 编辑时留空 = 保持原密钥；只有明确输入新值才覆盖
+    if (key || !editingId) body.apiKey = key;
+    return body;
   }
   function fill(p) {
     editingId = p.id;
@@ -61,7 +65,8 @@
     box.innerHTML = (models || []).map((m) => `<span class="ma-tag${selected.has(m) ? ' selected' : ''}" data-model="${esc(m)}">${esc(m)}</span>`).join('');
     box.querySelectorAll('[data-model]').forEach((chip) => chip.addEventListener('click', () => {
       const list = modelsFromText();
-      if (!list.includes(chip.dataset.model)) list.push(chip.dataset.model);
+      const i = list.indexOf(chip.dataset.model);
+      if (i >= 0) list.splice(i, 1); else list.push(chip.dataset.model);
       $('#maModels').value = list.join('\n');
       renderFetched([...box.querySelectorAll('[data-model]')].map((c) => c.dataset.model));
     }));

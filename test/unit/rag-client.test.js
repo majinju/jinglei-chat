@@ -76,6 +76,18 @@ test('rag: 列出工作区与文档（AnythingLLM 文档在工作区详情里）
   assert.match(calls[1].url, /\/workspace\/kb$/);
 });
 
+test('rag: 文档 metadata 是 JSON 字符串时解析标题与词数', async () => {
+  const meta = JSON.stringify({ title: '内部手册.txt', wordCount: 7, published: '11/29/2026' });
+  const { impl } = fakeFetch([
+    jsonResponse({ workspace: [{ documents: [{ docId: 'u1', filename: 'raw--x.json', metadata: meta }] }] }),
+  ]);
+  const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'k', workspace: 'kb', fetchImpl: impl });
+  const docs = await client.listDocuments('kb');
+  assert.equal(docs[0].title, '内部手册.txt');
+  assert.equal(docs[0].wordCount, 7);
+  assert.equal(docs[0].published, '11/29/2026');
+});
+
 test('rag: 文本入库走 /document/raw-text，带工作区与标题', async () => {
   const { impl, calls } = fakeFetch([jsonResponse({ success: true, documents: [{ id: 9 }] })]);
   const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'k', workspace: 'kb', fetchImpl: impl });

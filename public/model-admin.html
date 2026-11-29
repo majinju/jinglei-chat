@@ -28,11 +28,29 @@
     .ma-fetched { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; min-height: 20px; }
     .ma-fetched .ma-tag { cursor: pointer; border: 1px solid var(--line-strong); }
     .ma-fetched .ma-tag.selected { background: var(--accent); color: #fff; }
+    .ma-wrap h2 { font-size: 22px; letter-spacing: -.4px; }
+    .ma-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .ma-head p { flex: 1; margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .ma-badge { font-size: 10px; letter-spacing: 1.5px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--muted); }
+    .ma-card { position: relative; border-radius: 14px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.04); }
+    .ma-card::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--accent); opacity: .75; }
+    .ma-card h3 { font-size: 15px; margin: 0 0 14px; }
+    .ma-row input, .ma-row textarea { transition: border-color .15s, box-shadow .15s; }
+    .ma-row input:focus, .ma-row textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,.1); }
+    .ma-table th { background: var(--surface-2); }
+    .ma-table tbody tr:hover td { background: var(--surface-2); }
+    .ma-fetched .ma-tag { transition: transform .12s; }
+    .ma-fetched .ma-tag:hover { transform: translateY(-1px); }
+    @media (max-width: 720px) { .ma-wrap { padding: 14px 10px 40px; } .ma-badge { display: none; } .ma-card { padding: 14px; } }
   </style>
 </head>
 <body>
   <div class="ma-wrap">
-    <h2>模型配置管理</h2>
+    <div class="ma-head">
+      <div><h2>模型配置管理</h2><p>配置模型供应商与项目实际使用的模型范围；智能体等处只能从已配置模型中选择</p></div>
+      <span class="ma-badge">ADMIN</span>
+    </div>
     <div id="maMsg" class="ma-msg"></div>
     <div class="ma-card">
       <h3>新增 / 编辑模型供应商</h3>

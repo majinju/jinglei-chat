@@ -490,7 +490,11 @@
     try {
       const data = await api('/api/admin/mcp', { method: 'POST', body: JSON.stringify(body) });
       editingMcpId = data?.server?.id ?? body.id ?? null;
-      msg('MCP 服务已保存，可点击「安装依赖」自动安装');
+      if ($('#aaMcpAutoInstall')?.checked && editingMcpId) {
+        await installMcp();
+      } else {
+        msg('MCP 服务已保存');
+      }
       await loadMcp();
       renderDiscoveredTools();
     } catch (err) { msg(err.message, true); }
