@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="app-name" content="__APP_NAME__">
+  <title>智能体管理 · __APP_NAME__</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/styles.css?v=__V__">
+  <style>
+    html, body { height: auto !important; min-height: 100%; overflow: auto !important; }
+    .aa-shell { max-width: 1120px; margin: 0 auto; padding: 20px 18px 50px; color: var(--text); }
+    .aa-shell.embedded { padding: 14px 16px 40px; }
+    .aa-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .aa-top h1 { font-size: 20px; margin: 0; flex: 1; }
+    .aa-msg { min-height: 20px; font-size: 13px; margin: 6px 0; }
+    .aa-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 6px 0 14px; }
+    .aa-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 8px 16px; font-size: 14px; cursor: pointer; border-radius: 0; }
+    .aa-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+    .aa-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px; margin-bottom: 14px; }
+    .aa-h2 { font-size: 15px; margin: 0 0 10px; }
+    .aa-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 8px; }
+    .aa-row > label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 120px; }
+    .aa-row > label.aa-full { flex-basis: 100%; }
+    .aa-row > label > input, .aa-row > label > textarea, .aa-row > label > select {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong);
+      border-radius: var(--radius-sm); padding: 8px 10px; min-width: 0; width: 100%;
+      box-sizing: border-box; font-size: 13px; font-family: inherit; resize: vertical;
+    }
+    .aa-row > label.aa-check-label { flex: none; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
+    .aa-row > label.aa-check-label > input[type=checkbox] { width: auto; padding: 0; }
+    .aa-checks { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 2px 0 8px; }
+    .aa-checks label { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; color: var(--text); cursor: pointer; }
+    .aa-checks input { width: auto; min-width: 0; padding: 0; }
+    .aa-btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--radius-sm); padding: 8px 14px; cursor: pointer; font-size: 13px; }
+    .aa-btn.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
+    .aa-btn.danger { background: var(--danger); color: #fff; }
+    .aa-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .aa-wrap { overflow-x: auto; }
+    .aa-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .aa-table th, .aa-table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .aa-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .aa-tag { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 11px; margin: 2px 4px 2px 0; }
+    .aa-tag.gray { background: rgba(150,150,150,.15); color: var(--muted); }
+    .aa-ellipsis { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .aa-ops { white-space: nowrap; }
+    .aa-ops .aa-btn { margin: 2px 3px 2px 0; padding: 5px 9px; font-size: 12px; }
+    .aa-detail-row td { background: var(--surface-2); }
+    .aa-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; }
+    .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+    .aa-footer { margin-top: 18px; text-align: center; font-size: 13px; }
+    .aa-footer a { color: var(--accent); text-decoration: none; }
+    .aa-footer a:hover { text-decoration: underline; }
+    @media (max-width: 720px) { .aa-shell { padding: 14px 10px 40px; } .aa-ellipsis { max-width: 160px; } }
+  </style>
+</head>
+<body>
+  <div id="authPage" class="auth-page hidden"><div id="authCard" class="auth-card"></div></div>
+  <div id="appShell" class="aa-shell hidden">
+    <div class="aa-top">
+      <h1>智能体管理</h1>
+      <button id="aaLogout" class="aa-btn ghost" type="button">退出登录</button>
+    </div>
+    <div id="aaMsg" class="aa-msg"></div>
+
+    <div class="aa-tabs">
+      <button class="aa-tab active" type="button" data-tab="agents">智能体</button>
+      <button class="aa-tab" type="button" data-tab="skills">技能</button>
+      <button class="aa-tab" type="button" data-tab="mcp">MCP 服务</button>
+    </div>
+
+    <!-- 智能体 -->
+    <section class="aa-panel" data-panel="agents">
+      <div class="aa-card" id="aaAgentFormCard">
+        <h2 class="aa-h2">新增 / 编辑智能体</h2>
+        <div class="aa-row">
+          <label>名称<input id="aaAgentName" placeholder="智能体名称"></label>
+          <label>模型<input id="aaAgentModel" placeholder="glm-5.3-flash" value="glm-5.3-flash"></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">描述<input id="aaAgentDesc" placeholder="一句话描述该智能体"></label>
+        </div>
+        <div class="aa-row">
+          <label>温度<input id="aaAgentTemp" type="number" step="0.1" min="0" max="2" value="0.7"></label>
+          <label>最大 token<input id="aaAgentMaxTokens" type="number" step="1" min="1" value="4096"></label>
+        </div>
+        <div class="aa-row">
+          <label>头像 URL<input id="aaAgentAvatar" placeholder="https://example.com/avatar.png"></label>
+          <label>欢迎语<input id="aaAgentWelcome" placeholder="会话开始时展示"></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">系统提示词<textarea id="aaAgentPrompt" rows="5" placeholder="你是一个……"></textarea></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">工具白名单
+            <div id="aaAgentToolsDiscovered" class="aa-checks"></div>
+            <input id="aaAgentTools" placeholder="手动输入工具名，逗号分隔（如 web_search, code_run）">
+          </label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-check-label"><input id="aaAgentEnabled" type="checkbox" checked> 启用</label>
+          <button id="aaAgentSave" class="aa-btn" type="button">保存</button>
+          <button id="aaAgentReset" class="aa-btn ghost" type="button">清空</button>
+        </div>
+        <p class="hint">工具白名单：勾选已发现的 MCP 工具，或在输入框手动填写工具名（逗号分隔）。编辑时请先点击列表中的「编辑」。</p>
+      </div>
+      <div class="aa-card">
+        <h2 class="aa-h2">智能体列表</h2>
+        <div class="aa-wrap">
+          <table class="aa-table">
+            <thead><tr><th>名称</th><th>描述</th><th>模型</th><th>工具白名单</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="aaAgentBody"><tr><td colspan="6">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 技能 -->
+    <section class="aa-panel hidden" data-panel="skills">
+      <div class="aa-card" id="aaSkillFormCard">
+        <h2 class="aa-h2">新增 / 编辑技能</h2>
+        <div class="aa-row">
+          <label>名称<input id="aaSkillName" placeholder="技能名称"></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">描述<input id="aaSkillDesc" placeholder="一句话描述该技能"></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">提示词内容<textarea id="aaSkillContent" rows="6" placeholder="技能提示词正文……"></textarea></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-check-label"><input id="aaSkillEnabled" type="checkbox" checked> 启用</label>
+          <button id="aaSkillSave" class="aa-btn" type="button">保存</button>
+          <button id="aaSkillReset" class="aa-btn ghost" type="button">清空</button>
+        </div>
+      </div>
+      <div class="aa-card">
+        <h2 class="aa-h2">技能列表</h2>
+        <div class="aa-wrap">
+          <table class="aa-table">
+            <thead><tr><th>名称</th><th>描述</th><th>启用</th><th>操作</th></tr></thead>
+            <tbody id="aaSkillBody"><tr><td colspan="4">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- MCP 服务 -->
+    <section class="aa-panel hidden" data-panel="mcp">
+      <div class="aa-card" id="aaMcpFormCard">
+        <h2 class="aa-h2">新增 / 编辑 MCP 服务</h2>
+        <div class="aa-row">
+          <label>名称<input id="aaMcpName" placeholder="服务名称"></label>
+          <label>命令<input id="aaMcpCommand" placeholder="如 npx / python"></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">参数（JSON 数组）<input id="aaMcpArgs" value="[]" placeholder='["-y", "@scope/server"]'></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">工作目录 cwd<input id="aaMcpCwd" placeholder="可选，留空使用默认"></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">环境变量（JSON 对象）<input id="aaMcpEnv" value="{}" placeholder='{"KEY": "value"}'></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-check-label"><input id="aaMcpEnabled" type="checkbox" checked> 启用</label>
+          <button id="aaMcpSave" class="aa-btn" type="button">保存</button>
+          <button id="aaMcpReset" class="aa-btn ghost" type="button">清空</button>
+        </div>
+        <p class="hint">参数需为 JSON 数组，环境变量需为 JSON 对象；留空分别表示空数组与空对象。</p>
+      </div>
+      <div class="aa-card">
+        <h2 class="aa-h2">MCP 服务列表</h2>
+        <div class="aa-wrap">
+          <table class="aa-table">
+            <thead><tr><th>名称</th><th>命令</th><th>参数</th><th>状态</th><th>已发现工具数</th><th>操作</th></tr></thead>
+            <tbody id="aaMcpBody"><tr><td colspan="6">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="aa-footer"><a href="./index.html">返回应用中心</a></div>
+  </div>
+  <script src="/theme.js?v=__V__"></script>
+  <script src="/auth-ui.js?v=__V__"></script>
+  <script src="/agent-admin-ui.js?v=__V__"></script>
+</body>
+</html>

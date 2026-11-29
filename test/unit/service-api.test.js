@@ -198,7 +198,7 @@ test('客服配置页：提示用浮层 toast、字段用选择器、页签进�
   }
   assert.ok(api.includes("'/api/duty/gateways'"), '后端要提供网关候选接口');
   assert.ok(duty.includes('async function listGateways'), '网关候选只列已登记账号');
-  assert.ok(duty.includes('u.is_gateway=1'), '不能把普通账号当网关候选');
+  assert.ok(duty.includes('u.account_type=4'), '不能把普通账号当网关候选');
 
   // ③ 页签进入即查询：不能再停在「点一下查询才有内容」
   assert.ok(ui.includes('state.loaded'), '要有页签加载状态，避免重复请求');

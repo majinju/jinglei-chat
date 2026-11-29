@@ -82,6 +82,10 @@
       if (apiBtn) apiBtn.classList.toggle('hidden', !admin);
       const apiSw = document.querySelector('#appsSwitch [data-app="openapi"]');
       if (apiSw) apiSw.classList.toggle('hidden', !admin);
+      const agentBtn = document.getElementById('appAgents');
+      if (agentBtn) agentBtn.classList.toggle('hidden', !admin);
+      const agentSw = document.getElementById('appsSwitchAgents');
+      if (agentSw) agentSw.classList.toggle('hidden', !admin);
     }).catch(() => {});
   } else {
     // 开发模式（未开启鉴权）下没有账号信息

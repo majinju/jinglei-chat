@@ -60,7 +60,7 @@ nginx（TLS 终结、反代、UDP 透传） ──► server.js
 
 | 表 | 说明 | 关键字段 |
 | --- | --- | --- |
-| `users` | 用户 | `phone`/`email` 唯一，`password_hash`，`is_system`，`avatar_url` |
+| `users` | 用户 | `phone`/`email` 唯一，`password_hash`，`account_type`（1普通/2系统/3智能体/4网关），`avatar_url` |
 | `email_codes` | 邮箱验证码 | `email` 主键，`code`、`expires_at`、`attempts`、`sent_at` |
 | `sessions` | 登录会话 | `token` 主键，`user_id`，`expires_at` |
 | `conversations` | 会话 | 私聊 `dm:<小id>:<大id>`，群/房间 `room:<roomId>` |
