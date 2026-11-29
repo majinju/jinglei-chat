@@ -910,6 +910,17 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     box.classList.remove('hidden');
   }
 
+  /** 兜底：即使没点选下拉候选，正文里的 @名称 也要能路由到智能体 */
+  function resolveMentionFromText(text) {
+    if (!state.agents?.length) return null;
+    const match = String(text || '').match(/(?:^|\s)@([\p{L}\p{N}_-]+)/u);
+    if (!match) return null;
+    const query = match[1].toLowerCase();
+    return state.agents.find((a) => String(a.name || '').toLowerCase() === query)
+      || state.agents.find((a) => String(a.name || '').toLowerCase().includes(query))
+      || null;
+  }
+
   /** 把录音的 PCM 片段编码成 16bit 单声道 WAV（智谱 GLM-ASR 接受 WAV） */
   function encodeWav(chunks, sampleRate) {
     const length = chunks.reduce((n, c) => n + c.length, 0);
@@ -1176,7 +1187,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const input = el('chatInput');
       const v = input?.value;
       if (input && v && v.trim()) {
-        const target = state.mentionTarget;
+        // 正文解析优先：避免「先点选 A、又手动改成 @B」时路由到旧目标
+        const target = resolveMentionFromText(v.trim()) || state.mentionTarget;
         const meta = target ? { mention: target.userId, mentionName: target.name } : undefined;
         if (target && Number(state.currentDm) !== Number(target.userId)) openDm(target.userId, target.name);
         sendDm('text', v.trim(), meta, target?.userId);
