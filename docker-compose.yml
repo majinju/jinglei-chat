@@ -98,7 +98,7 @@ services:
       - MYSQL_USER=${MYSQL_USER:-jinglei}
       - MYSQL_PASSWORD=${MYSQL_PASSWORD:-jinglei-chat}
       - TZ=Asia/Shanghai
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--max-connections=1000"]
     volumes:
       - jinglei-chat-mysql:/var/lib/mysql
     logging:
