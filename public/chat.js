@@ -136,7 +136,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const v = msg.meta || {};
       const dur = formatVoiceDuration(v.durationMs || 0);
       const url = fileUrl(msg.content, 'voice.wav', false);
-      body = `<button type="button" class="chat-voice-bubble" data-voice-url="${esc(url)}" data-voice-dur="${Number(v.durationMs) || 0}" title="点击播放语音">
+      body = `<button type="button" class="chat-voice-bubble${playingVoiceUrl === url ? ' playing' : ''}" data-voice-url="${esc(url)}" data-voice-dur="${Number(v.durationMs) || 0}" title="点击播放语音">
         <span class="chat-voice-wave"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="chat-voice-dur">${esc(dur)}</span>
       </button>${v.transcript ? `<div class="chat-voice-transcript">${esc(v.transcript)}</div>` : ''}`;
@@ -1062,18 +1062,21 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   /** 语音气泡点击播放；同一时间只播一条 */
   let voiceAudio = null;
+  let playingVoiceUrl = null;
   function playVoice(url, button) {
     if (voiceAudio && button?.classList.contains('playing')) {
-      voiceAudio.pause(); voiceAudio = null; button.classList.remove('playing'); return;
+      voiceAudio.pause(); voiceAudio = null; playingVoiceUrl = null; button.classList.remove('playing'); return;
     }
     if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
     document.querySelectorAll('.chat-voice-bubble.playing').forEach((b) => b.classList.remove('playing'));
     const audio = new Audio(url);
     voiceAudio = audio;
+    playingVoiceUrl = url;
     button?.classList.add('playing');
     const cleanup = () => {
       button?.classList.remove('playing');
-      if (voiceAudio === audio) voiceAudio = null;
+      document.querySelectorAll('.chat-voice-bubble.playing').forEach((b) => b.classList.remove('playing'));
+      if (voiceAudio === audio) { voiceAudio = null; playingVoiceUrl = null; }
     };
     audio.onended = cleanup;
     audio.onerror = () => { cleanup(); say('语音加载失败：文件不存在或登录已失效'); };
