@@ -1076,7 +1076,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (voiceAudio === audio) voiceAudio = null;
     };
     audio.onended = cleanup;
-    audio.onerror = () => cleanup();
+    audio.onerror = () => { cleanup(); say('语音加载失败：文件不存在或登录已失效'); };
     audio.play().catch((err) => {
       cleanup();
       // 切换/停止导致的 AbortError 不是播放失败，不打扰用户

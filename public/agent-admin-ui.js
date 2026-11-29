@@ -133,6 +133,10 @@
   function switchTab(tab) {
     document.querySelectorAll('.aa-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.aa-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
+    if (tab === 'knowledge') {
+      const frame = $('#aaKnowledgeFrame');
+      if (frame && !frame.src) frame.src = '/knowledge-admin.html?embed=1';
+    }
     msg('');
   }
 
@@ -480,12 +484,21 @@
     };
     if (editingMcpId != null) body.id = editingMcpId;
     try {
-      await api('/api/admin/mcp', { method: 'POST', body: JSON.stringify(body) });
-      msg(editingMcpId != null ? 'MCP 服务已更新' : 'MCP 服务已创建');
-      resetMcpForm();
+      const data = await api('/api/admin/mcp', { method: 'POST', body: JSON.stringify(body) });
+      editingMcpId = data?.server?.id ?? body.id ?? null;
+      msg('MCP 服务已保存，可点击「安装依赖」自动安装');
       await loadMcp();
       renderDiscoveredTools();
     } catch (err) { msg(err.message, true); }
+  }
+
+  async function installMcp() {
+    if (!editingMcpId) { msg('请先保存 MCP 服务，再安装依赖', true); return; }
+    msg('正在安装依赖，请稍候（最多 2 分钟）…');
+    try {
+      const data = await api(`/api/admin/mcp/${encodeURIComponent(editingMcpId)}/install`, { method: 'POST' });
+      msg(`依赖安装完成${data?.log ? `：${String(data.log).slice(-200)}` : ''}`);
+    } catch (err) { msg(`安装失败：${err.message}`, true); }
   }
 
   async function refreshMcp(index) {
@@ -532,6 +545,7 @@
     $('#aaSkillReset')?.addEventListener('click', () => { resetSkillForm(); msg(''); });
     $('#aaMcpSave')?.addEventListener('click', () => { saveMcp(); });
     $('#aaMcpReset')?.addEventListener('click', () => { resetMcpForm(); msg(''); });
+    $('#aaMcpInstall')?.addEventListener('click', () => { installMcp().catch((e) => msg(e.message, true)); });
     $('#aaLogout')?.addEventListener('click', () => window.jingleiChatAuth?.logout?.());
   }
 

@@ -16,6 +16,7 @@
     .aa-avatar-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
     .aa-avatar-row input[type=file] { flex:1; min-width:120px; font-size:12px; }
     .aa-avatar-preview { width:40px; height:40px; border-radius:50%; object-fit:cover; border:1px solid var(--line-strong); }
+    .aa-knowledge-frame { width:100%; height:min(72dvh, 760px); border:1px solid var(--line); border-radius:var(--radius-md); background:var(--bg); }
     .aa-shell { max-width: 1120px; margin: 0 auto; padding: 20px 18px 50px; color: var(--text); }
     .aa-shell.embedded { padding: 14px 16px 40px; }
     .aa-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -74,6 +75,7 @@
       <button class="aa-tab active" type="button" data-tab="agents">智能体</button>
       <button class="aa-tab" type="button" data-tab="skills">技能</button>
       <button class="aa-tab" type="button" data-tab="mcp">MCP 服务</button>
+      <button class="aa-tab" type="button" data-tab="knowledge">知识库</button>
     </div>
 
     <!-- 智能体 -->
@@ -185,8 +187,9 @@
           <label class="aa-check-label"><input id="aaMcpEnabled" type="checkbox" checked> 启用</label>
           <button id="aaMcpSave" class="aa-btn" type="button">保存</button>
           <button id="aaMcpReset" class="aa-btn ghost" type="button">清空</button>
+          <button id="aaMcpInstall" class="aa-btn ghost" type="button" title="保存后点击：自动安装/拉取该 MCP 的依赖">安装依赖</button>
         </div>
-        <p class="hint">保存仅记录启动命令与参数，<b>不会自动下载/安装 MCP 服务</b>；程序必须已存在于运行环境中（线上为容器内路径）。点击「刷新工具」才会实际启动一次并发现工具。参数每行一个；环境变量每行 KEY=VALUE。</p>
+        <p class="hint">新建/编辑后先「保存」，再点「安装依赖」自动拉取 npx/uvx 包或在 cwd 安装项目依赖；本地目录 MCP 需填写正确的工作目录。点击「刷新工具」会启动一次并发现工具。参数每行一个；环境变量每行 KEY=VALUE。</p>
       </div>
       <div class="aa-card">
         <h2 class="aa-h2">MCP 服务列表</h2>
@@ -196,6 +199,14 @@
             <tbody id="aaMcpBody"><tr><td colspan="6">加载中…</td></tr></tbody>
           </table>
         </div>
+      </div>
+    </section>
+
+    <section class="aa-panel hidden" data-panel="knowledge">
+      <div class="aa-card">
+        <h2 class="aa-h2">知识库（智能体内置能力）</h2>
+        <p class="hint">在知识库里加入文档后，勾选智能体「工具白名单」中的 <code>knowledge.search</code> 即可在对话中检索。</p>
+        <iframe id="aaKnowledgeFrame" class="aa-knowledge-frame" title="知识库管理"></iframe>
       </div>
     </section>
 

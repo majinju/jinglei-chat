@@ -4,6 +4,10 @@
 
 ## 1. 完整架构图
 
+![智能体完整架构图](./agent-architecture.svg)
+
+<details><summary>Mermaid 源码（可编辑）</summary>
+
 ```mermaid
 flowchart TB
   subgraph UI[前端 webth 原生 JS]
@@ -48,6 +52,8 @@ flowchart TB
     AA[/api/agents/tts] --> AB[智能体回复播报]
   end
 ```
+
+</details>
 
 ## 2. 各层职责与关键文件
 

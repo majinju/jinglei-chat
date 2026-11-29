@@ -65,6 +65,25 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  # AnythingLLM：RAG 知识库，宿主机 3011 可直接访问；数据沿用原有 bind mount
+  anythingllm:
+    image: mintplexlabs/anythingllm:latest
+    container_name: anythingllm
+    restart: unless-stopped
+    environment:
+      - AUTH_TOKEN=${RAG_UI_TOKEN}
+      - JWT_SECRET=${RAG_JWT_SECRET}
+      - STORAGE_DIR=/app/server/storage
+    ports:
+      - "3011:3001"
+    volumes:
+      - /data/anythingllm/storage:/app/server/storage
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
   # 可选：本地/自建 MySQL。启用方式：
   #   1) .env 里设 MYSQL_HOST=mysql MYSQL_USER=jinglei MYSQL_PASSWORD=... MYSQL_DATABASE=jinglei_chat
   #   2) docker compose --profile mysql up -d
