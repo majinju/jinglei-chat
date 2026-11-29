@@ -13,7 +13,7 @@ const ARTIFACTS = path.join(__dirname, '..', 'artifacts');
 async function login() {
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ account: '13900000001', password: '123456' }),
+    body: JSON.stringify({ account: process.env.AGENT_TEST_ACCOUNT || '13900000001', password: process.env.AGENT_TEST_PASSWORD || '123456' }),
   });
   if (!res.ok) throw new Error(`登录失败 ${res.status}: ${await res.text()}`);
   const cookie = res.headers.get('set-cookie') || '';
