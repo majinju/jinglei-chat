@@ -1,34 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="sans-serif">
-  <rect width="1200" height="620" fill="#f7f9fc"/>
-  <g stroke="#334155" fill="#ffffff" stroke-width="2">
-    <rect x="30" y="40" width="300" height="100" rx="10"/>
-    <rect x="30" y="180" width="300" height="100" rx="10"/>
-    <rect x="390" y="40" width="300" height="100" rx="10"/>
-    <rect x="390" y="180" width="300" height="100" rx="10"/>
-    <rect x="390" y="320" width="300" height="100" rx="10"/>
-    <rect x="750" y="40" width="300" height="100" rx="10"/>
-    <rect x="750" y="180" width="300" height="100" rx="10"/>
-    <rect x="750" y="320" width="300" height="100" rx="10"/>
-    <rect x="750" y="460" width="300" height="100" rx="10"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="700" viewBox="0 0 1280 700" font-family="sans-serif">
+  <rect width="1280" height="700" fill="#f6f8fb"/>
+  <g stroke="#334155" fill="#fff" stroke-width="2">
+    <rect x="30" y="40" width="280" height="86" rx="10"/>
+    <rect x="30" y="150" width="280" height="86" rx="10"/>
+    <rect x="30" y="270" width="280" height="86" rx="10"/>
+    <rect x="370" y="40" width="280" height="86" rx="10"/>
+    <rect x="370" y="150" width="280" height="86" rx="10"/>
+    <rect x="370" y="270" width="280" height="86" rx="10"/>
+    <rect x="370" y="390" width="280" height="86" rx="10"/>
+    <rect x="720" y="40" width="280" height="86" rx="10"/>
+    <rect x="720" y="150" width="280" height="86" rx="10"/>
+    <rect x="720" y="270" width="280" height="86" rx="10"/>
+    <rect x="720" y="390" width="280" height="86" rx="10"/>
+    <rect x="1070" y="150" width="180" height="86" rx="10"/>
   </g>
-  <g font-size="16" fill="#0f172a" text-anchor="middle">
-    <text x="180" y="72">前端聊天 @智能体</text><text x="180" y="100" font-size="12">chat.js 解析 mention，不跳转会话</text>
-    <text x="180" y="212">管理页 agent-admin</text><text x="180" y="240" font-size="12">智能体/技能/MCP/知识库/模型</text>
-    <text x="540" y="72">WS dm-send</text><text x="540" y="100" font-size="12">toUserId=会话对方，meta.mention=智能体</text>
-    <text x="540" y="212">chat 服务串行队列</text><text x="540" y="240" font-size="12">落库 convId + 推会话双方 + agentHook</text>
-    <text x="540" y="352">智能体引擎 engine.js</text><text x="540" y="380" font-size="12">会话历史 + 白名单 + 工具调用</text>
-    <text x="900" y="72">智谱 GLM</text><text x="900" y="100" font-size="12">OpenAI 兼容 + 纯文本 tool_call</text>
-    <text x="900" y="212">fan.set → stdio MCP</text><text x="900" y="240" font-size="12">mqtt-mcp → MQTT 风扇</text>
-    <text x="900" y="352">knowledge.search</text><text x="900" y="380" font-size="12">AnythingLLM RAG + LanceDB</text>
-    <text x="900" y="492">回复 + agent-action 卡片</text><text x="900" y="520" font-size="12">落回同一 convId，双方可见</text>
+  <g font-size="15" fill="#0f172a" text-anchor="middle">
+    <text x="170" y="72">聊天 @智能体</text><text x="170" y="98" font-size="11">原地回复，不跳会话</text>
+    <text x="170" y="182">智能体控制台</text><text x="170" y="208" font-size="11">智能体/技能/MCP/知识库/模型</text>
+    <text x="170" y="302">数据层</text><text x="170" y="328" font-size="11">MySQL 或 SQLite（二选一）</text>
+    <text x="510" y="72">WS / HTTP 接入</text><text x="510" y="98" font-size="11">signaling + auth + chat 队列</text>
+    <text x="510" y="182">dm-hook 触发</text><text x="510" y="208" font-size="11">meta.mention → 智能体 userId</text>
+    <text x="510" y="302">engine 编排</text><text x="510" y="328" font-size="11">历史 + 白名单 + 工具调用</text>
+    <text x="510" y="422">llm-client</text><text x="510" y="448" font-size="11">按模型动态选 Base URL/Key</text>
+    <text x="860" y="72">tools.js 白名单</text><text x="860" y="98" font-size="11">工具分发</text>
+    <text x="860" y="182">stdio MCP</text><text x="860" y="208" font-size="11">mcp-client → mqtt-mcp → MQTT</text>
+    <text x="860" y="302">knowledge.search</text><text x="860" y="328" font-size="11">rag-client → AnythingLLM</text>
+    <text x="860" y="422">回复 + agent-action</text><text x="860" y="448" font-size="11">落回同一 convId</text>
+    <text x="1160" y="182">model_providers</text><text x="1160" y="208" font-size="11">模型配置唯一来源</text>
   </g>
   <g stroke="#2563eb" stroke-width="2" fill="none" marker-end="url(#a)">
-    <path d="M330 90 H390"/><path d="M330 230 H390"/>
-    <path d="M540 140 V180"/><path d="M540 280 V320"/>
-    <path d="M690 90 H750"/><path d="M690 352 H750"/>
-    <path d="M900 140 V180"/><path d="M900 280 V320"/><path d="M900 420 V460"/>
-    <path d="M750 510 H30 V100" stroke-dasharray="6 4"/>
+    <path d="M310 83 H370"/><path d="M310 193 H370"/><path d="M310 313 H370"/>
+    <path d="M510 126 V150"/><path d="M510 236 V270"/><path d="M510 356 V390"/>
+    <path d="M650 83 H720"/><path d="M650 422 H720"/>
+    <path d="M860 126 V150"/><path d="M860 236 V270"/><path d="M860 356 V390"/>
+    <path d="M860 83 H1070"/>
+    <path d="M1000 422 H310 V100" stroke-dasharray="6 4"/>
+    <path d="M1160 236 V150" stroke-dasharray="6 4"/>
   </g>
   <defs><marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/></marker></defs>
-  <text x="600" y="600" text-anchor="middle" font-size="13" fill="#475569">虚线：智能体回复推送回原会话（会话双方均可见）</text>
+  <text x="640" y="640" text-anchor="middle" font-size="13" fill="#475569">虚线：智能体回复推送回原会话（双方可见）；模型配置驱动引擎调用</text>
 </svg>
