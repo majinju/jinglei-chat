@@ -251,9 +251,11 @@ async function cookieCtx(browser, viewport) {
     await page.waitForFunction(() => !window.__voiceClient.chat.getState().currentGroupId, { timeout: 10000 });
     check('群主解散群聊', true);
 
-    // ---- 聊聊 @机器人 ----
-    await page.evaluate(() => window.__voiceClient._switchNav('moments'));
+    // ---- 聊聊 @机器人（走真实入口：应用中心 → 聊聊）----
+    await page.locator('#navApps').click();
+    await page.locator('#appMoments').click();
     await page.waitForSelector('#momentsView:not(.hidden)');
+    await page.locator('#momentsPublish').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('#momentsText').fill(`@${botName} 聊聊里测试机器人`);
     await page.locator('#momentsPublish').click();
     let momentOk = false;
