@@ -851,17 +851,25 @@
           <div class="modal-actions"><button id="groupCreateSubmit" class="btn btn-primary" type="button">创建群聊</button></div>
         </div>
         <div id="groupDetailView" class="hidden">
+          <p class="section-hint">群信息</p>
           <div class="group-detail-meta">
             <p><b>群名称</b><span id="gdName"></span></p>
             <p><b>创建时间</b><span id="gdCreated"></span></p>
             <p><b>群主</b><span id="gdOwner"></span></p>
             <p><b>成员</b><span id="gdCount"></span></p>
           </div>
-          <p class="section-hint">群成员（可从你的好友中邀请）：</p>
-          <input id="gdInviteSearch" class="form-input" maxlength="30" placeholder="搜索好友昵称 / 备注">
-          <div id="gdMembers" class="group-member-picker"></div>
+          <div class="gd-member-section">
+            <div class="gd-member-head"><span>群成员</span><button id="gdInviteBtn" class="btn btn-ghost btn-sm" type="button">＋ 邀请好友</button></div>
+            <input id="gdMemberSearch" class="form-input" maxlength="30" placeholder="搜索群成员昵称 / 备注">
+            <div id="gdMembers" class="gd-member-list"></div>
+          </div>
+          <div id="gdInvitePanel" class="gd-invite-panel hidden">
+            <div class="gd-member-head"><span>选择好友（已排除群内成员）</span><button id="gdInviteCancel" class="btn btn-ghost btn-sm" type="button">取消</button></div>
+            <input id="gdInviteSearch" class="form-input" maxlength="30" placeholder="搜索好友昵称 / 备注">
+            <div id="gdInviteList" class="gd-invite-list"></div>
+            <div class="modal-actions"><button id="gdInviteSubmit" class="btn btn-primary" type="button">确认邀请</button></div>
+          </div>
           <div class="modal-actions">
-            <button id="gdInviteBtn" class="btn" type="button">邀请好友</button>
             <button id="gdDissolveBtn" class="btn danger" type="button">解散群聊</button>
           </div>
         </div>

@@ -6,9 +6,9 @@ const { createDmHook } = require('../../lib/agent/dm-hook');
 
 function setup({
   agent = { userId: 7, enabled: true }, replyResult = { content: '你好', actions: [] }, toolsFor,
-  groupMembers = [2, 7],
+  groupMembers = [2, 7], ensureGroupAgent = null,
 } = {}) {
-  const calls = { appended: [], pushed: [], lists: 0 };
+  const calls = { appended: [], pushed: [], lists: 0, ensured: [] };
   const db = {};
   const engine = {
     replyCalls: [],
@@ -31,8 +31,15 @@ function setup({
       calls.lists += 1;
       return [{ peerId: 7 }];
     },
-    chatGroupMemberIds: async () => groupMembers,
+    chatGroupMemberIds: async () => groupMembers.slice(),
     groupListFor: async () => [],
+    ensureGroupAgent: ensureGroupAgent
+      ? async (gid, uid) => {
+        calls.ensured.push([gid, uid]);
+        await ensureGroupAgent(gid, uid);
+        groupMembers.push(uid); // 模拟自动入群后成员表更新
+      }
+      : undefined,
     replyToUser: (userId, type, payload) => calls.pushed.push({ userId, type, payload }),
   });
   return { hook, calls, engine };
@@ -70,13 +77,23 @@ test('群聊 @智能体：回复落在群会话并推送给所有群成员', asy
   assert.deepEqual(pushes.map((x) => [x.userId, x.payload.scope]), [[2, 'grp'], [7, 'grp']]);
 });
 
-test('群聊 @未入群机器人不触发', async () => {
+test('群聊 @未入群机器人不触发（无自动入群能力时）', async () => {
   const { hook, engine } = setup({ groupMembers: [2, 3] });
   await hook.afterGroupSend({
     groupId: 5, fromUserId: 2, convId: 'grp:5', mentionId: 7,
     message: { kind: 'text', content: '@风扇管家 你好' },
   });
   assert.equal(engine.replyCalls.length, 0);
+});
+
+test('群聊 @未入群机器人时自动入群并回复', async () => {
+  const { hook, engine, calls } = setup({ groupMembers: [2, 3], ensureGroupAgent: async () => {} });
+  await hook.afterGroupSend({
+    groupId: 5, fromUserId: 2, convId: 'grp:5', mentionId: 7,
+    message: { kind: 'text', content: '@风扇管家 你好' },
+  });
+  assert.deepEqual(calls.ensured, [[5, 7]]);
+  assert.equal(engine.replyCalls.length, 1);
 });
 
 test('普通会话中 @智能体：原地回复并推送给会话双方', async () => {
