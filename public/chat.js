@@ -527,8 +527,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   function dissolveCurrentGroup() {
     if (!state.currentGroupId) return;
     if (!window.confirm('确认解散该群聊？群内消息会一并删除。')) return;
-    send({ type: 'group-dissolve', groupId: state.currentGroupId });
+    const gid = state.currentGroupId;
+    send({ type: 'group-dissolve', groupId: gid });
     el('groupModal')?.classList.add('hidden');
+    closeGroup();
+    closeDm();
   }
 
   // ---------- 私聊窗口 ----------

@@ -154,6 +154,7 @@ async function cookieCtx(browser, viewport) {
     check('播放未提示失败', !/失败/.test(toast || ''), toast || '');
     await page.screenshot({ path: path.join(OUT, 'chat-voice.png') });
 
+    const beforePaste = await page.locator('.chat-msg').count();
     await page.evaluate(() => {
       const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
       const bin = atob(png);
@@ -164,7 +165,7 @@ async function cookieCtx(browser, viewport) {
       document.getElementById('chatInput').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     });
     try {
-      await page.waitForFunction(() => document.querySelectorAll('.chat-msg').length > 3, { timeout: 10000 });
+      await page.waitForFunction((n) => document.querySelectorAll('.chat-msg').length > n, beforePaste, { timeout: 10000 });
       check('粘贴图片直接发送到聊天', true);
     } catch { check('粘贴图片直接发送到聊天', false, '10s 内未出现上传/图片消息'); }
 
@@ -245,6 +246,7 @@ async function cookieCtx(browser, viewport) {
     await page.screenshot({ path: path.join(OUT, 'contacts-groups.png') });
     await page.locator('#navChat').click();
     await page.locator('#groupInfoBtn').click();
+    await page.locator('#gdDissolveBtn').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('#gdDissolveBtn').click();
     await page.waitForFunction(() => !window.__voiceClient.chat.getState().currentGroupId, { timeout: 10000 });
     check('群主解散群聊', true);
