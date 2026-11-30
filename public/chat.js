@@ -929,17 +929,17 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         renderConvList();
         updateBadges();
         return true;
-      case 'group-detail-result':
+      case 'group-detail-result': {
+        const gid = Number(msg.groupId || msg.group?.id);
         if (msg.group && !state.currentGroupId) { openGroup(msg.group.id, msg.group.name); return true; }
-        if (state.currentGroupId !== Number(msg.groupId)) return true;
-        if (msg.dissolved) { closeGroup(); closeDm(); return true; }
+        if (state.currentGroupId !== gid) return true;
+        if (msg.dissolved || !msg.group) { closeGroup(); closeDm(); return true; }
         state.groupDetail = msg.group;
-        if (msg.group) {
-          const sub = el('chatSub'); if (sub) sub.textContent = `群聊 · ${msg.group.memberCount} 人`;
-          renderGroup();
-          if (!el('groupDetailView')?.classList.contains('hidden')) renderGroupDetail(msg.group);
-        }
+        const sub = el('chatSub'); if (sub) sub.textContent = `群聊 · ${msg.group.memberCount} 人`;
+        renderGroup();
+        if (!el('groupDetailView')?.classList.contains('hidden')) renderGroupDetail(msg.group);
         return true;
+      }
       case 'chat-history-result': {
         const incoming = (msg.messages || []).map((m) => ({ ...m, mine: m.senderId === state.myUserId }));
         const isOlderPage = Boolean(msg.beforeSeq);

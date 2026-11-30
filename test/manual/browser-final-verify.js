@@ -224,7 +224,7 @@ async function cookieCtx(browser, viewport) {
     check('群主解散群聊', true);
 
     // ---- 聊聊 @机器人 ----
-    await page.evaluate(() => window.WebthNavigation?.enter?.('moments'));
+    await page.evaluate(() => window.__voiceClient._switchNav('moments'));
     await page.waitForSelector('#momentsView:not(.hidden)');
     await page.locator('#momentsText').fill(`@${botName} 聊聊里测试机器人`);
     await page.locator('#momentsPublish').click();
