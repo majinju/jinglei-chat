@@ -82,13 +82,29 @@
       <td>${(p.models || []).map((m) => `<span class="ma-tag">${esc(m)}</span>`).join('') || '—'}</td>
       <td>${(p.fetchedModels || []).length} 个</td>
       <td>${p.isDefault ? '<span class="ma-tag">默认</span>' : ''}${p.enabled ? '<span class="ma-tag">启用</span>' : '<span class="ma-tag gray">停用</span>'}<br><small>${esc(p.apiKey || '未配置密钥')}</small></td>
-      <td><button class="btn" type="button" data-edit="${i}">编辑</button>
-        <button class="btn" type="button" data-refresh="${i}">拉取模型</button>
+      <td><button class="btn" type="button" data-detail="${i}">详情</button>
+        <button class="btn" type="button" data-edit="${i}">编辑</button>
+        <button class="btn" type="button" data-refresh="${i}">拉取</button>
         <button class="btn danger" type="button" data-del="${i}">删除</button></td>
     </tr>`).join('');
+    body.querySelectorAll('[data-detail]').forEach((b) => b.addEventListener('click', () => showDetail(providers[Number(b.dataset.detail)])));
     body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => fill(providers[Number(b.dataset.edit)])));
     body.querySelectorAll('[data-refresh]').forEach((b) => b.addEventListener('click', () => refresh(Number(b.dataset.refresh))));
     body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => remove(Number(b.dataset.del))));
+  }
+
+  function showDetail(p) {
+    const box = $('#maDetailBox');
+    if (!box) return;
+    box.innerHTML = `
+      <dt>名称</dt><dd>${esc(p.name)}</dd>
+      <dt>Base URL</dt><dd>${esc(p.baseUrl)}</dd>
+      <dt>API Key</dt><dd>${esc(p.apiKey || '未配置')}</dd>
+      <dt>项目使用模型</dt><dd>${esc((p.models || []).join('、') || '未配置')}</dd>
+      <dt>官方可选（${(p.fetchedModels || []).length}）</dt><dd>${esc((p.fetchedModels || []).join('、') || '未拉取')}</dd>
+      <dt>状态</dt><dd>${p.isDefault ? '默认 · ' : ''}${p.enabled ? '启用' : '停用'}</dd>
+      <dt>更新时间</dt><dd>${esc(p.updatedAt || '—')}</dd>`;
+    $('#maDetailModal')?.classList.remove('hidden');
   }
 
   async function save() {
@@ -141,6 +157,7 @@
   $('#maReset')?.addEventListener('click', () => { reset(); msg(''); });
   $('#maRefresh')?.addEventListener('click', () => { refresh(providers.findIndex((p) => p.id === editingId)); });
   $('#maTest')?.addEventListener('click', () => { test(); });
+  $('#maDetailClose')?.addEventListener('click', () => $('#maDetailModal')?.classList.add('hidden'));
 
   window.Theme?.apply?.('light', { persist: false });
   load().catch((err) => msg(err.message, true));

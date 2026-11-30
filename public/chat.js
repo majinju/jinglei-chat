@@ -33,6 +33,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     groupMessages: [],
     pending: [],
     groups: [],              // 通讯录好友分组（非群聊）
+    contactCollapsed: { groups: true, online: false, offline: false },
+    pendingGroupCreate: false,
     searchResult: [],
     agents: [],               // 可 @ 的智能体（来自 /api/agents）
     mentionTarget: null,      // 当前输入里 @ 选中的智能体
@@ -470,11 +472,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (!msg.ack) send({ type: 'group-read', groupId: Number(gid), seq: msg.seq });
   }
 
-  function renderGroupPicker(box, checkedIds = [], label = 'data-member') {
+  function renderGroupPicker(box, checkedIds = [], label = 'data-member', searchInput = null) {
     if (!box) return;
-    box.innerHTML = state.friends.filter((f) => Number(f.id) !== state.myUserId).map((f) => `
+    const kw = String(searchInput?.value || '').trim().toLowerCase();
+    const friends = state.friends.filter((f) => Number(f.id) !== state.myUserId
+      && (!kw || [f.remark, f.name, f.phone, f.email].some((v) => String(v || '').toLowerCase().includes(kw))));
+    box.innerHTML = friends.slice(0, 40).map((f) => `
       <label class="group-member-chip"><input type="checkbox" ${label} value="${Number(f.id)}"${checkedIds.includes(Number(f.id)) ? ' checked' : ''}> ${esc(f.remark || f.name || String(f.id))}</label>
-    `).join('') || '<span class="section-hint">暂无好友可选</span>';
+    `).join('') || `<span class="section-hint">${kw ? '没有匹配的好友' : '暂无好友可选'}</span>`;
   }
 
   function openGroupModal(mode) {
@@ -487,7 +492,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const mt = el('groupModalTitle'); if (mt) mt.textContent = creating ? '发起群聊' : '群详情';
     if (creating) {
       if (el('groupNameInput')) el('groupNameInput').value = '';
-      renderGroupPicker(el('groupMemberPicker'), [], 'data-member');
+      renderGroupPicker(el('groupMemberPicker'), [], 'data-member', el('groupMemberSearch'));
     } else if (state.groupDetail) renderGroupDetail(state.groupDetail);
     else send({ type: 'group-detail', groupId: state.currentGroupId });
   }
@@ -500,10 +505,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     set('gdCount', `${g.memberCount || 0} 人`);
     const members = el('gdMembers');
     if (members) {
-      const existing = new Set((g.members || []).map((m) => Number(m.userId)));
-      const invites = state.friends.filter((f) => Number(f.id) !== state.myUserId && !existing.has(Number(f.id)));
-      members.innerHTML = (g.members || []).map((m) => `<span class="group-member-chip">${esc(m.name)}${m.role === 'owner' ? '（群主）' : ''}</span>`).join('')
-        + invites.map((f) => `<label class="group-member-chip"><input type="checkbox" data-invite value="${Number(f.id)}"> ${esc(f.name || f.id)}</label>`).join('');
+      members.innerHTML = (g.members || []).map((m) => `<span class="group-member-chip">${esc(m.name)}${m.role === 'owner' ? '（群主）' : ''}</span>`).join('');
+      const inviteBox = document.createElement('div');
+      inviteBox.className = 'group-member-picker';
+      members.appendChild(inviteBox);
+      renderGroupPicker(inviteBox, [], 'data-invite', el('gdInviteSearch'));
     }
     const dissolve = el('gdDissolveBtn');
     if (dissolve) dissolve.classList.toggle('hidden', Number(g.ownerId) !== state.myUserId);
@@ -513,6 +519,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const name = el('groupNameInput')?.value?.trim();
     if (!name) { say('请输入群名称'); return; }
     const ids = [...document.querySelectorAll('#groupMemberPicker input[data-member]:checked')].map((x) => Number(x.value));
+    state.pendingGroupCreate = true;
     send({ type: 'group-create', name, memberIds: ids });
     el('groupModal')?.classList.add('hidden');
   }
@@ -752,8 +759,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       .filter((g) => !kw || (g.name || '').toLowerCase().includes(kw))
       .map((g) => `<div class="contact-row" data-contact-group="${Number(g.id)}" data-name="${esc(g.name)}">
         <span class="conv-avatar group-avatar">群</span>
-        <span class="contact-main"><span class="contact-name">${esc(g.name)}</span><span class="contact-sub">我所在的群聊</span></span>
-        <span class="contact-actions"><button class="btn btn-primary btn-sm" data-open-group="${Number(g.id)}">查看</button></span>
+        <span class="contact-main"><span class="contact-name">${esc(g.name)}</span><span class="contact-sub">我所在的群聊 · ${g.memberCount || ''} 人</span></span>
+        <span class="contact-actions">
+          <button class="btn btn-ghost btn-sm" data-group-detail="${Number(g.id)}">详情</button>
+          <button class="btn btn-primary btn-sm" data-open-group="${Number(g.id)}">进入</button>
+        </span>
       </div>`).join('');
     if (!all.length && !groupRows0) {
       list.innerHTML = `<div class="conv-empty">没有匹配的联系人或群聊</div>`;
@@ -775,10 +785,24 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
           <button class="btn btn-primary btn-sm" data-dm="${Number(f.id)}">私聊</button>
         </span>
       </div>`;
+    const sectionHead = (key, label) => `<button class="contact-section-toggle" type="button" data-section="${key}">
+      <span class="chevron${state.contactCollapsed[key] ? '' : ' open'}">›</span>${label}</button>`;
     list.innerHTML =
-      (groupRows0 ? `<div class="contact-section">我的群聊（${state.groupList.length}）</div>` + groupRows0 : '') +
-      (online.length ? `<div class="contact-section">在线（${online.length}）</div>` + online.map(rowHtml).join('') : '') +
-      (offline.length ? `<div class="contact-section">离线（${offline.length}）</div>` + offline.map(rowHtml).join('') : '');
+      (groupRows0 ? sectionHead('groups', `我的群聊（${state.groupList.length}）`) + (state.contactCollapsed.groups ? '' : groupRows0) : '') +
+      (online.length ? sectionHead('online', `在线（${online.length}）`) + (state.contactCollapsed.online ? '' : online.map(rowHtml).join('')) : '') +
+      (offline.length ? sectionHead('offline', `离线（${offline.length}）`) + (state.contactCollapsed.offline ? '' : offline.map(rowHtml).join('')) : '');
+    list.querySelectorAll('[data-section]').forEach((b) => b.addEventListener('click', () => {
+      const key = b.dataset.section;
+      state.contactCollapsed[key] = !state.contactCollapsed[key];
+      renderContacts();
+    }));
+    list.querySelectorAll('[data-group-detail]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const gid = Number(b.dataset.groupDetail);
+      state.currentGroupId = gid;
+      state.groupDetail = null;
+      openGroupModal('detail');
+    }));
     list.querySelectorAll('[data-open-group]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
       const g = state.groupList.find((x) => Number(x.id) === Number(b.dataset.openGroup));
@@ -929,6 +953,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         renderConvList();
         renderContacts();
         updateBadges();
+        if (state.pendingGroupCreate && !state.currentGroupId && state.groupList.length) {
+          state.pendingGroupCreate = false;
+          const g = state.groupList[0];
+          openGroup(g.id, g.name);
+        }
         return true;
       case 'group-detail-result': {
         const gid = Number(msg.groupId || msg.group?.id);
@@ -1480,6 +1509,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     // P8 需求8：多行输入——Enter 发送，Shift+Enter 换行
     bindMultilineSubmit(el('chatInput'), form);
     el('chatInput')?.addEventListener('input', (e) => updateAgentMention(e.target));
+    el('chatInput')?.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (!files.length) return;
+      e.preventDefault();
+      void sendChatFiles(files, !!getRoomId());
+    });
     el('chatInput')?.addEventListener('blur', () => {
       // 等点击选中事件先执行，再收起候选框
       setTimeout(() => closeAgentMention(), 120);
@@ -1514,6 +1549,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (!window.WebthNavigation?.back?.()) closeDm();
     });
     el('groupCreateBtn')?.addEventListener('click', () => openGroupModal('create'));
+    el('groupMemberSearch')?.addEventListener('input', () => renderGroupPicker(el('groupMemberPicker'), [], 'data-member', el('groupMemberSearch')));
+    el('gdInviteSearch')?.addEventListener('input', () => {
+      const box = el('gdMembers')?.querySelector('.group-member-picker:last-child');
+      renderGroupPicker(box, [], 'data-invite', el('gdInviteSearch'));
+    });
     el('groupInfoBtn')?.addEventListener('click', () => openGroupModal('detail'));
     el('groupModalClose')?.addEventListener('click', () => el('groupModal')?.classList.add('hidden'));
     el('groupCreateSubmit')?.addEventListener('click', createGroupFromModal);

@@ -81,6 +81,12 @@ async function cookieCtx(browser, viewport) {
       check(`${label}: 模型配置在智能体下一级`, await mframe.locator('#maBody').textContent().then((t) => /智谱/.test(t)));
       check(`${label}: 模型页无返回按钮`, await mframe.locator('#maBack').count() === 0);
       check(`${label}: 模型供应商字段齐全`, await mframe.locator('#maName').count() === 1 && await mframe.locator('#maBaseUrl').count() === 1 && await mframe.locator('#maApiKey').count() === 1 && await mframe.locator('#maModels').count() === 1);
+      check(`${label}: 表格不换行`, await mframe.locator('.ma-table td').first().evaluate((td) => getComputedStyle(td).whiteSpace === 'nowrap'));
+      if (label === 'pc') {
+        await mframe.locator('[data-detail="0"]').click();
+        check('模型详情弹窗可打开', await mframe.locator('#maDetailModal').isVisible());
+        await mframe.locator('#maDetailClose').click();
+      }
       if (label === 'pc') {
         await mframe.locator('[data-edit="0"]').click();
         await mframe.locator('#maFetched [data-model]').first().waitFor({ timeout: 8000 });
@@ -148,6 +154,20 @@ async function cookieCtx(browser, viewport) {
     check('播放未提示失败', !/失败/.test(toast || ''), toast || '');
     await page.screenshot({ path: path.join(OUT, 'chat-voice.png') });
 
+    await page.evaluate(() => {
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
+      const bin = atob(png);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'paste.png', { type: 'image/png' }));
+      document.getElementById('chatInput').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    try {
+      await page.waitForFunction(() => document.querySelectorAll('.chat-msg').length > 3, { timeout: 10000 });
+      check('粘贴图片直接发送到聊天', true);
+    } catch { check('粘贴图片直接发送到聊天', false, '10s 内未出现上传/图片消息'); }
+
     await page.locator('#chatInput').fill('@风扇管家 你好');
     await page.locator('#chatForm').evaluate((f) => f.requestSubmit());
     await page.waitForTimeout(12000);
@@ -175,6 +195,8 @@ async function cookieCtx(browser, viewport) {
     const botId = Number(bot?.userId || bot?.id || 202);
     const botName = bot?.name || '风扇管家';
     await page.locator('#groupCreateBtn').click();
+    check('群成员仅在好友范围内搜索', await page.locator('#groupMemberSearch').count() === 1
+      && await page.locator('#groupMemberPicker label').count() <= 40);
     await page.locator('#groupNameInput').fill('验收群聊');
     await page.evaluate((name) => {
       const label = [...document.querySelectorAll('#groupMemberPicker label')].find((l) => l.textContent.includes(name));
@@ -216,7 +238,9 @@ async function cookieCtx(browser, viewport) {
 
     await page.locator('#navContacts').click();
     await page.waitForTimeout(800);
-    check('通讯录中出现群列表', (await page.locator('#contactList').textContent()).includes('我的群聊')
+    check('通讯录群分区默认收起', !(await page.locator('#contactList').textContent()).includes('验收群聊'));
+    await page.locator('[data-section="groups"]').click();
+    check('通讯录群列表可展开', (await page.locator('#contactList').textContent()).includes('我的群聊')
       && (await page.locator('#contactList').textContent()).includes('验收群聊'));
     await page.screenshot({ path: path.join(OUT, 'contacts-groups.png') });
     await page.locator('#navChat').click();
@@ -238,6 +262,21 @@ async function cookieCtx(browser, viewport) {
       if (post?.comments?.some((c) => Number(c.userId) === botId)) { momentOk = true; break; }
     }
     check('聊聊@机器人生成机器人评论', momentOk);
+    const feedAfter = await (await page.request.get(`${BASE}/api/moments`)).json();
+    const targetPost = (feedAfter.posts || []).find((p) => String(p.content || '').includes('聊聊里测试机器人'));
+    let cmtOk = false;
+    if (targetPost) {
+      await page.locator(`[data-cmt-btn="${targetPost.id}"]`).click();
+      await page.locator(`[data-cmt-form="${targetPost.id}"] .mp-cmt-input`).fill(`@${botName} 评论测试`);
+      await page.locator(`[data-cmt-form="${targetPost.id}"]`).evaluate((f) => f.requestSubmit());
+      for (let i = 0; i < 20; i += 1) {
+        await page.waitForTimeout(1000);
+        const feed2 = await (await page.request.get(`${BASE}/api/moments`)).json();
+        const p2 = (feed2.posts || []).find((p) => p.id === targetPost.id);
+        if ((p2?.comments || []).filter((c) => Number(c.userId) === botId).length >= 2) { cmtOk = true; break; }
+      }
+    }
+    check('评论@机器人回复对应评论', cmtOk);
     await page.screenshot({ path: path.join(OUT, 'moments-agent.png') });
     await ctx.close();
   } finally {

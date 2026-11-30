@@ -38,6 +38,13 @@
     .ma-row input, .ma-row textarea { transition: border-color .15s, box-shadow .15s; }
     .ma-row input:focus, .ma-row textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
     .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,.1); }
+    .ma-table, .aa-table { table-layout: fixed; }
+    .ma-table th, .ma-table td, .aa-table th, .aa-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ma-table .ma-tag { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+    .ma-table .btn { padding: 5px 8px; font-size: 12px; margin: 0 3px 0 0; }
+    .ma-detail-box { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 13px; }
+    .ma-detail-box dt { color: var(--muted); }
+    .ma-detail-box dd { margin: 0; word-break: break-all; }
     .ma-table th { background: var(--surface-2); }
     .ma-table tbody tr:hover td { background: var(--surface-2); }
     .ma-fetched .ma-tag { transition: transform .12s; }
@@ -82,6 +89,12 @@
         <thead><tr><th>名称</th><th>Base URL</th><th>项目使用模型</th><th>官方可选</th><th>默认/状态</th><th>操作</th></tr></thead>
         <tbody id="maBody"><tr><td colspan="5">加载中…</td></tr></tbody>
       </table></div>
+    </div>
+    <div id="maDetailModal" class="modal-layer hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h3>供应商详情</h3><button id="maDetailClose" class="icon-btn" type="button" title="关闭">×</button></div>
+        <div class="settings-body"><dl id="maDetailBox" class="ma-detail-box"></dl></div>
+      </div>
     </div>
     <p id="maBack"><a href="./index.html">返回应用中心</a></p>
   </div>

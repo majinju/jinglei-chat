@@ -147,7 +147,7 @@
           ${p.likes.length ? `<div class="mp-likes">${liked ? '<span class="mp-like-me">♥</span> ' : ''}${likeNames}</div>` : ''}
           ${p.comments.length ? `<div class="mp-comments">${comments}</div>` : ''}
           <form class="mp-cmt-form hidden" data-cmt-form="${Number(p.id)}">
-            <input class="mp-cmt-input" maxlength="500" placeholder="友善评论…" autocomplete="off">
+            <input class="mp-cmt-input" maxlength="500" placeholder="友善评论… 输入 @智能体 可让机器人回复" autocomplete="off">
             <button class="btn btn-ghost btn-sm" type="submit">发送</button>
           </form>
         </div>
@@ -189,7 +189,10 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: v }),
       });
-      if (res.ok) load();
+      if (res.ok) {
+        load();
+        if (/@/.test(v)) setTimeout(load, 2500);
+      }
     }));
     // 删除评论
     feed.querySelectorAll('[data-del-cmt]').forEach((b) => b.addEventListener('click', async () => {
