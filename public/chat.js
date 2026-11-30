@@ -1063,6 +1063,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         renderConvList();
         renderContacts();
         updateBadges();
+        // 群成员可能变化（如@智能体自动入群），刷新当前打开的群详情，避免邀请列表包含已入群成员
+        if (state.currentGroupId) send({ type: 'group-detail', groupId: state.currentGroupId });
         if (state.pendingGroupCreate && !state.currentGroupId && state.groupList.length) {
           state.pendingGroupCreate = false;
           const g = state.groupList[0];
