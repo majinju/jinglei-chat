@@ -187,6 +187,8 @@ async function cookieCtx(browser, viewport) {
     check('群窗口标题为群名', (await page.locator('#chatTitle').textContent()).includes('验收群聊'));
     await page.locator('#groupInfoBtn').click();
     await page.waitForSelector('#groupModal:not(.hidden)');
+    await page.waitForFunction(() => !!document.querySelector('#gdName')?.textContent
+      && /\d+\s*人/.test(document.querySelector('#gdCount')?.textContent || ''), { timeout: 10000 }).catch(() => {});
     check('群详情展示名称/创建时间/群主/成员', !!(await page.locator('#gdName').textContent())
       && !!(await page.locator('#gdCreated').textContent())
       && !!(await page.locator('#gdOwner').textContent())
