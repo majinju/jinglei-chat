@@ -927,6 +927,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       case 'group-list-result':
         state.groupList = msg.groups || [];
         renderConvList();
+        renderContacts();
         updateBadges();
         return true;
       case 'group-detail-result': {
