@@ -183,6 +183,14 @@ sequenceDiagram
 ## 7. 当前验证状态
 
 - 生产浏览器验收脚本：`test/manual/browser-final-verify.js`（Edge + playwright-core，PC 1440×900 / 手机 390×844）。
-- 最新结果：**46/46 通过**，证据 `test-artifacts/browser-final/`（`results.json` + 截图）。
+- 最新结果：**56/56 通过**（含 P17 群聊与三场景 @机器人），证据 `test-artifacts/browser-final/`（`results.json` + 截图）。
 - 覆盖：五分区层级、知识库滚动与词数、模型动态下拉/候选增删/密钥保留、MCP 自动安装开关、语音文件与播放态、@原地回复、MCP 风扇工具真实回执。
-- 本地全量：`npm test` 248 项，216 pass / 32 skip / 0 fail。
+- 本地全量：`npm test` 252 项，220 pass / 32 skip / 0 fail。
+
+## 8. P17 补充：群聊与全场景 @机器人
+
+- 群聊是**持久 IM 能力**，不是会议房间临时聊天：新增 `chat_groups` / `chat_group_members`，会话 id 为 `grp:<gid>`，复用 `messages` / `conv_reads` / `appendMessage` / `listMessages`。
+- 服务层：`lib/services/chat.js` 的 `group-create/list/detail/invite/dissolve/send/history/read` 与 `HANDLED` 同步；消息按数据库群成员广播（不依赖在线房间），好友/群列表/未读在 `notifyOnline` 一并补推。
+- 微信式交互：聊天列表 `+` 发起群聊、通讯录「我的群聊」分区、群详情（名称/创建时间/群主/成员/邀请/群主解散）、群消息支持文本/图片/文件/语音/@机器人。
+- @机器人三场景：私聊 `dm-send` → `afterDmSend`；群聊 `group-send` → `afterGroupSend`（机器人必须先在群里）；聊聊 `POST /api/moments` 解析 @名称 → `engine.reply` → 机器人评论落 `moments_comments`，并通过 `moments-updated` WS 推送刷新。
+- 验收：生产浏览器 **56/56**，证据 `test-artifacts/browser-final/`（含 `group-detail.png`、`group-chat.png`、`contacts-groups.png`、`moments-agent.png`）。
