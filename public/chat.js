@@ -494,6 +494,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     state.currentGroupId = null;
     state.groupDetail = null;
     state.groupMessages = [];
+    state.pendingGroupCreate = false;
     el('groupInfoBtn')?.classList.add('hidden');
   }
 
@@ -1009,7 +1010,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         return true;
       case 'group-detail-result': {
         const gid = Number(msg.groupId || msg.group?.id);
-        if (msg.group && !state.currentGroupId) { openGroup(msg.group.id, msg.group.name); return true; }
+        // 不再用「无 currentGroupId 就自动进群」兜底：关闭群聊后的延迟回包会错误地重新打开群窗。
+        // 进入群聊统一由 openGroup 显式触发（会话列表 / 通讯录）。
         if (state.currentGroupId !== gid) return true;
         if (msg.dissolved || !msg.group) { closeGroup(); closeDm(); return true; }
         state.groupDetail = msg.group;
