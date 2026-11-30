@@ -167,6 +167,76 @@ async function cookieCtx(browser, viewport) {
       check('MCP 风扇工具真实执行（工具回执卡片）', false, '30s 内未出现 chat-action');
     }
     await page.screenshot({ path: path.join(OUT, 'chat-fan-tool.png') });
+
+    // ---- P17：群聊 ----
+    page.on('dialog', (d) => d.accept());
+    const agentList = await (await page.request.get(`${BASE}/api/agents`)).json();
+    const bot = (agentList.agents || agentList || []).find((a) => String(a.name).includes('风扇'));
+    const botId = Number(bot?.userId || bot?.id || 202);
+    const botName = bot?.name || '风扇管家';
+    await page.locator('#groupCreateBtn').click();
+    await page.locator('#groupNameInput').fill('验收群聊');
+    await page.evaluate((name) => {
+      const label = [...document.querySelectorAll('#groupMemberPicker label')].find((l) => l.textContent.includes(name));
+      label?.querySelector('input')?.click();
+    }, botName);
+    await page.locator('#groupCreateSubmit').click();
+    await page.waitForFunction(() => Number(window.__voiceClient.chat.getState().currentGroupId) > 0, { timeout: 15000 });
+    const gid = await page.evaluate(() => Number(window.__voiceClient.chat.getState().currentGroupId));
+    check('创建群聊后自动进入群窗口', gid > 0, String(gid));
+    check('群窗口标题为群名', (await page.locator('#chatTitle').textContent()).includes('验收群聊'));
+    await page.locator('#groupInfoBtn').click();
+    await page.waitForSelector('#groupModal:not(.hidden)');
+    check('群详情展示名称/创建时间/群主/成员', !!(await page.locator('#gdName').textContent())
+      && !!(await page.locator('#gdCreated').textContent())
+      && !!(await page.locator('#gdOwner').textContent())
+      && /\d+\s*人/.test(await page.locator('#gdCount').textContent()));
+    check('群详情成员列表含机器人', (await page.locator('#gdMembers').textContent()).includes(botName));
+    await page.screenshot({ path: path.join(OUT, 'group-detail.png') });
+    await page.locator('#groupModalClose').click();
+
+    await page.locator('#chatInput').fill(`@${botName} 群里你好`);
+    await page.locator('#chatForm').evaluate((f) => f.requestSubmit());
+    try {
+      await page.waitForFunction((id) => (window.__voiceClient.chat.getState().groupMessages || [])
+        .some((m) => Number(m.senderId) === id), botId, { timeout: 30000 });
+      check('群里@机器人原地回复', true);
+    } catch { check('群里@机器人原地回复', false, '30s 内未出现机器人回复'); }
+    check('群里@机器人不跳会话', await page.evaluate((g) => Number(window.__voiceClient.chat.getState().currentGroupId) === g, gid));
+    const gActions = await page.locator('.chat-action').count();
+    await page.locator('#chatInput').fill(`@${botName} 打开风扇`);
+    await page.locator('#chatForm').evaluate((f) => f.requestSubmit());
+    try {
+      await page.waitForFunction((n) => document.querySelectorAll('.chat-action').length > n, gActions, { timeout: 30000 });
+      check('群里MCP工具真实执行', true);
+    } catch { check('群里MCP工具真实执行', false, '30s 内未出现 chat-action'); }
+    await page.screenshot({ path: path.join(OUT, 'group-chat.png') });
+
+    await page.locator('#navContacts').click();
+    await page.waitForTimeout(800);
+    check('通讯录中出现群列表', (await page.locator('#contactList').textContent()).includes('我的群聊')
+      && (await page.locator('#contactList').textContent()).includes('验收群聊'));
+    await page.screenshot({ path: path.join(OUT, 'contacts-groups.png') });
+    await page.locator('#navChat').click();
+    await page.locator('#groupInfoBtn').click();
+    await page.locator('#gdDissolveBtn').click();
+    await page.waitForFunction(() => !window.__voiceClient.chat.getState().currentGroupId, { timeout: 10000 });
+    check('群主解散群聊', true);
+
+    // ---- 聊聊 @机器人 ----
+    await page.evaluate(() => window.WebthNavigation?.enter?.('moments'));
+    await page.waitForSelector('#momentsView:not(.hidden)');
+    await page.locator('#momentsText').fill(`@${botName} 聊聊里测试机器人`);
+    await page.locator('#momentsPublish').click();
+    let momentOk = false;
+    for (let i = 0; i < 20; i += 1) {
+      await page.waitForTimeout(1000);
+      const feed = await (await page.request.get(`${BASE}/api/moments`)).json();
+      const post = (feed.posts || []).find((p) => String(p.content || '').includes('聊聊里测试机器人'));
+      if (post?.comments?.some((c) => Number(c.userId) === botId)) { momentOk = true; break; }
+    }
+    check('聊聊@机器人生成机器人评论', momentOk);
+    await page.screenshot({ path: path.join(OUT, 'moments-agent.png') });
     await ctx.close();
   } finally {
     await browser.close();

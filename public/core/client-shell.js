@@ -75,9 +75,11 @@
     if (!isApps) this._closeAppsPanel();
     // 主区域：聊天视图显示窗口/空态；会议视图显示舞台/空态；通讯录不占用主区域
     if (isChat) {
-      const dmOpen = this.chat?.getState().currentDm;
+      const cs = this.chat?.getState() || {};
+      const dmOpen = cs.currentDm || cs.currentGroupId;
       this.dom.chatWindow.classList.toggle('hidden', !dmOpen);
       this.dom.chatEmpty.classList.toggle('hidden', Boolean(dmOpen));
+      this.dom.groupInfoBtn?.classList.toggle('hidden', !cs.currentGroupId);
       this.dom.meetStage.classList.add('hidden');
       this.dom.meetEmpty.classList.add('hidden');
       this.dom.momentsView?.classList.add('hidden');

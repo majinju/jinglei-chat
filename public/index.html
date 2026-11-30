@@ -67,7 +67,10 @@
       <div id="viewChatList" class="listpage">
         <header class="list-head">
           <h2>聊天</h2>
-          <input id="convFilter" class="list-search" placeholder="搜索联系人" autocomplete="off" aria-autocomplete="list" name="conv_filter_q" role="searchbox">
+          <button id="groupCreateBtn" class="icon-btn" type="button" title="发起群聊">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+          </button>
+          <input id="convFilter" class="list-search" placeholder="搜索联系人/群聊" autocomplete="off" aria-autocomplete="list" name="conv_filter_q" role="searchbox">
         </header>
         <div id="convList" class="conv-list"></div>
       </div>
@@ -272,6 +275,9 @@
             <span id="chatTitle" class="chat-title">选择一个会话</span>
             <span id="chatSub" class="chat-sub"></span>
           </div>
+          <button id="groupInfoBtn" class="icon-btn hidden" type="button" title="群详情">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
+          </button>
         </header>
         <div id="chatLog" class="chat-log"></div>
         <div id="chatEmojiPicker" class="chat-emoji-picker hidden"></div>
@@ -476,7 +482,7 @@
         </header>
         <div class="moments-body scroll-y">
           <div class="moments-composer">
-            <textarea id="momentsText" rows="3" maxlength="2000" placeholder="这一刻的想法…"></textarea>
+            <textarea id="momentsText" rows="3" maxlength="2000" placeholder="这一刻的想法… 输入 @智能体名称 可让机器人回复"></textarea>
             <div class="moments-composer-bar">
               <label class="icon-btn" title="添加图片">🖼️<input id="momentsImages" type="file" accept="image/*" multiple class="hidden"></label>
               <span id="momentsImgCount" class="moments-img-count"></span>
@@ -832,5 +838,33 @@
   <script src="/settings.js?v=__V__"></script>
   <script src="/core/navigation.js?v=__V__"></script>
   <script src="/app.js?v=__V__"></script>
+  <!-- P17：群聊创建/详情 -->
+  <div id="groupModal" class="modal-layer hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h3 id="groupModalTitle">发起群聊</h3><button id="groupModalClose" class="icon-btn" type="button" title="关闭">×</button></div>
+      <div class="settings-body">
+        <div id="groupCreateForm">
+          <label class="form-field">群名称<input id="groupNameInput" maxlength="30" placeholder="例如：产品讨论组"></label>
+          <p class="section-hint">选择成员（可多选）：</p>
+          <div id="groupMemberPicker" class="group-member-picker"></div>
+          <div class="modal-actions"><button id="groupCreateSubmit" class="btn btn-primary" type="button">创建群聊</button></div>
+        </div>
+        <div id="groupDetailView" class="hidden">
+          <div class="group-detail-meta">
+            <p><b>群名称</b><span id="gdName"></span></p>
+            <p><b>创建时间</b><span id="gdCreated"></span></p>
+            <p><b>群主</b><span id="gdOwner"></span></p>
+            <p><b>成员</b><span id="gdCount"></span></p>
+          </div>
+          <p class="section-hint">群成员：</p>
+          <div id="gdMembers" class="group-member-picker"></div>
+          <div class="modal-actions">
+            <button id="gdInviteBtn" class="btn" type="button">邀请好友</button>
+            <button id="gdDissolveBtn" class="btn danger" type="button">解散群聊</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

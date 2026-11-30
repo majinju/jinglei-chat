@@ -170,6 +170,7 @@ class VoiceClient {
       contactsPanel: document.getElementById('contactsPanel'),
       chatWindow: document.getElementById('chatWindow'),
       chatEmpty: document.getElementById('chatEmpty'),
+      groupInfoBtn: document.getElementById('groupInfoBtn'),
       contactsEmpty: document.getElementById('contactsEmpty'),
     };
 
@@ -482,6 +483,7 @@ class VoiceClient {
     }
     // P3：聊天/私聊/好友/通讯录消息优先交给 ChatUI
     if (this.chat && this.chat.onMessage(msg)) return;
+    if (this.moments?.onMessage?.(msg)) return;
 
     // 服务端权威入会校验拒绝：先交会议会话释放媒体/失败 join 承诺，
     // 再回退入会 UI（否则 Mesh 模式会卡在"会议中"空舞台）。

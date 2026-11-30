@@ -4,7 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDmHook } = require('../../lib/agent/dm-hook');
 
-function setup({ agent = { userId: 7, enabled: true }, replyResult = { content: '你好', actions: [] }, toolsFor } = {}) {
+function setup({
+  agent = { userId: 7, enabled: true }, replyResult = { content: '你好', actions: [] }, toolsFor,
+  groupMembers = [2, 7],
+} = {}) {
   const calls = { appended: [], pushed: [], lists: 0 };
   const db = {};
   const engine = {
@@ -28,6 +31,8 @@ function setup({ agent = { userId: 7, enabled: true }, replyResult = { content: 
       calls.lists += 1;
       return [{ peerId: 7 }];
     },
+    chatGroupMemberIds: async () => groupMembers,
+    groupListFor: async () => [],
     replyToUser: (userId, type, payload) => calls.pushed.push({ userId, type, payload }),
   });
   return { hook, calls, engine };
@@ -50,6 +55,28 @@ test('智能体回复落库并推送给发起用户', async () => {
   assert.equal(dms.length, 2);
   assert.deepEqual(dms.map((x) => [x.userId, x.payload.peerId]), [[2, 7], [7, 2]]);
   assert.equal(calls.lists, 2);
+});
+
+test('群聊 @智能体：回复落在群会话并推送给所有群成员', async () => {
+  const { hook, calls, engine } = setup();
+  await hook.afterGroupSend({
+    groupId: 5, fromUserId: 2, convId: 'grp:5', mentionId: 7,
+    message: { kind: 'text', content: '@风扇管家 开风扇' },
+  });
+  assert.equal(engine.replyCalls.length, 1);
+  assert.equal(engine.replyCalls[0].convId, 'grp:5');
+  assert.equal(calls.appended[0].convId, 'grp:5');
+  const pushes = calls.pushed.filter((x) => x.type === 'group-message');
+  assert.deepEqual(pushes.map((x) => [x.userId, x.payload.scope]), [[2, 'grp'], [7, 'grp']]);
+});
+
+test('群聊 @未入群机器人不触发', async () => {
+  const { hook, engine } = setup({ groupMembers: [2, 3] });
+  await hook.afterGroupSend({
+    groupId: 5, fromUserId: 2, convId: 'grp:5', mentionId: 7,
+    message: { kind: 'text', content: '@风扇管家 你好' },
+  });
+  assert.equal(engine.replyCalls.length, 0);
 });
 
 test('普通会话中 @智能体：原地回复并推送给会话双方', async () => {

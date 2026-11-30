@@ -383,6 +383,7 @@ function createApp(options = {}) {
   const chatService = createChatService({
     db, hub,
     agentHook: agentRuntime.enabled ? agentRuntime.dmHook : null,
+    groupHook: agentRuntime.enabled ? agentRuntime.dmHook : null,
   });
   // P6：用户上线补推——离线期间的好友申请与私聊未读立即送达
   hub.onUserOnline = (userId) => {

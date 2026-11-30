@@ -238,6 +238,7 @@
         previewImages.length = 0;
         renderPreview();
         load();
+        if (/@/.test(content)) setTimeout(load, 2500); // 等 @ 的机器人评论落库
       } else {
         const data = await res.json().catch(() => ({}));
         alert(data.message || '发布失败');
@@ -295,6 +296,13 @@
     meId = myUserId ?? meId;
     meName = myName ?? meName;
     bind();
-    return { load, setMe(id, name) { meId = id; meName = name; } };
+    return {
+      load,
+      onMessage(msg) {
+        if (msg?.type === 'moments-updated') { load(); return true; }
+        return false;
+      },
+      setMe(id, name) { meId = id; meName = name; },
+    };
   };
 })();
