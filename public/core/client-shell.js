@@ -177,7 +177,8 @@
   prototype._syncMobileMain = function () {
     const mobile = window.matchMedia('(max-width: 920px)').matches;
     const nav = this.activeNav;
-    const dmOpen = Boolean(this.chat?.getState?.().currentDm);
+    const chatState = this.chat?.getState?.() || {};
+    const dmOpen = Boolean(chatState.currentDm || chatState.currentGroupId);
     // P41：进入应用中心只显示二级菜单；只有点开内嵌应用（客服等）才让主区域覆盖
     const appFrameOpen = nav === 'apps' && this._appsSubOpen && !['meet', 'moments'].includes(this.activeApp);
     const show = mobile && (

@@ -29,6 +29,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     dmList: [],              // [{peerId,peer,unread,updatedAt,last}]
     groupList: [],           // 群聊会话列表
     currentGroupId: null,
+    pinnedConvs: new Set((() => {
+      try { return JSON.parse(localStorage.getItem('webth.pinnedConvs') || '[]') || []; } catch { return []; }
+    })()),
     groupDetail: null,
     groupMessages: [],
     pending: [],
@@ -372,24 +375,28 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       items = items.filter((c) => (c.peer?.name || '').toLowerCase().includes(kw));
       groups = groups.filter((g) => (g.name || '').toLowerCase().includes(kw));
     }
-    const groupRows = groups.map((g) => {
+    // 私聊与群聊按最后活跃时间混排；置顶（本地设置）优先，不再把群聊硬拼在最前
+    const pinned = state.pinnedConvs || new Set();
+    const rows = [];
+    for (const g of groups) {
       const last = g.last;
       const preview = last ? `${last.senderId === state.myUserId ? '我：' : ''}${last.content || ''}` : '群聊已创建';
       const time = last?.createdAt ? new Date(last.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
-      return `<div class="conv-row${state.currentGroupId === g.id ? ' active' : ''}" data-group="${Number(g.id)}" data-name="${esc(g.name)}">
+      const key = `g:${g.id}`;
+      rows.push({
+        key, sort: Number(g.updatedAt || last?.createdAt || 0),
+        html: `<div class="conv-row${state.currentGroupId === g.id ? ' active' : ''}" data-group="${Number(g.id)}" data-name="${esc(g.name)}">
         <span class="conv-avatar group-avatar">群</span>
         <span class="conv-main">
           <span class="conv-name"><span class="conv-group-badge">群</span>${esc(g.name)}</span>
           <span class="conv-preview">${esc(preview)}</span>
         </span>
         <span class="conv-side"><span class="conv-time">${time}</span>${g.unread ? `<span class="unread-dot">${g.unread > 99 ? '99+' : g.unread}</span>` : ''}</span>
-      </div>`;
-    }).join('');
-    if (!items.length && !groups.length) {
-      box.innerHTML = `<div class="conv-empty">还没有聊天记录<br>去「通讯录」添加好友，或点右上角 + 发起群聊</div>`;
-      return;
+        <button class="conv-pin${pinned.has(key) ? ' pinned' : ''}" type="button" data-pin="${key}" title="${pinned.has(key) ? '取消置顶' : '置顶'}">${pinned.has(key) ? '★' : '☆'}</button>
+      </div>`,
+      });
     }
-    box.innerHTML = groupRows + items.map((c) => {
+    for (const c of items) {
       const name = c.peer?.name || String(c.peerId);
       const preview = c.last
         ? `${c.last.mine ? '我：' : ''}${c.last.content || ''}`
@@ -397,7 +404,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const time = c.last?.createdAt
         ? new Date(c.last.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
         : '';
-      return `<div class="conv-row${Number(c.peerId) === state.currentDm ? ' active' : ''}" data-conv="${Number(c.peerId)}" data-name="${esc(name)}">
+      const key = `d:${c.peerId}`;
+      rows.push({
+        key, sort: Number(c.updatedAt || c.last?.createdAt || 0),
+        html: `<div class="conv-row${Number(c.peerId) === state.currentDm ? ' active' : ''}" data-conv="${Number(c.peerId)}" data-name="${esc(name)}">
         ${avatarOf(c.peer, 'conv-avatar', name)}
         <span class="conv-main">
           <span class="conv-name">${esc(name)}</span>
@@ -407,13 +417,37 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
           <span class="conv-time">${time}</span>
           ${c.unread ? `<span class="unread-dot">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
         </span>
-      </div>`;
-    }).join('');
+        <button class="conv-pin${pinned.has(key) ? ' pinned' : ''}" type="button" data-pin="${key}" title="${pinned.has(key) ? '取消置顶' : '置顶'}">${pinned.has(key) ? '★' : '☆'}</button>
+      </div>`,
+      });
+    }
+    if (!rows.length) {
+      box.innerHTML = `<div class="conv-empty">还没有聊天记录<br>去「通讯录」添加好友，或点右上角 + 发起群聊</div>`;
+      return;
+    }
+    rows.sort((a, b) => (pinned.has(b.key) ? 1 : 0) - (pinned.has(a.key) ? 1 : 0) || b.sort - a.sort);
+    box.innerHTML = rows.map((r) => r.html).join('');
     for (const row of box.querySelectorAll('[data-conv]')) {
-      row.addEventListener('click', () => openDm(Number(row.dataset.conv), row.dataset.name));
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('[data-pin]')) return;
+        openDm(Number(row.dataset.conv), row.dataset.name);
+      });
     }
     for (const row of box.querySelectorAll('[data-group]')) {
-      row.addEventListener('click', () => openGroup(Number(row.dataset.group), row.dataset.name));
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('[data-pin]')) return;
+        openGroup(Number(row.dataset.group), row.dataset.name);
+      });
+    }
+    for (const btn of box.querySelectorAll('[data-pin]')) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = btn.dataset.pin;
+        if (state.pinnedConvs.has(key)) state.pinnedConvs.delete(key);
+        else state.pinnedConvs.add(key);
+        try { localStorage.setItem('webth.pinnedConvs', JSON.stringify([...state.pinnedConvs])); } catch { /* 隐私模式忽略 */ }
+        renderConvList();
+      });
     }
   }
 
@@ -572,6 +606,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   /** 打开私聊：切主视图、加载历史、推进已读水位 */
   function openDm(peerId, name) {
+    state.currentGroupId = null;
+    state.groupDetail = null;
+    el('groupInfoBtn')?.classList.add('hidden');
     state.currentDm = Number(peerId);
     state.currentDmName = name || friendName(peerId);
     state.dmMessages.set(state.currentDm, state.dmMessages.get(state.currentDm) || []);
@@ -819,8 +856,16 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       e.stopPropagation();
       onCallFriend?.(Number(b.dataset.callFriend), false);
     }));
-    // P8 需求7：点击联系人进入个人资料页（备注 + 发起沟通）
-    list.querySelectorAll('.contact-row').forEach((row) => row.addEventListener('click', () => {
+    // P17：群聊行走独立逻辑，不能错误落到个人资料页
+    list.querySelectorAll('[data-contact-group]').forEach((row) => row.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      const gid = Number(row.dataset.contactGroup);
+      const g = state.groupList.find((x) => Number(x.id) === gid);
+      openGroup(gid, g?.name);
+    }));
+    // P8 需求7：点击好友进入个人资料页（备注 + 发起沟通）
+    list.querySelectorAll('.contact-row[data-friend]').forEach((row) => row.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
       openContactProfile(Number(row.dataset.friend));
     }));
   }
@@ -1127,21 +1172,23 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         <span class="agent-mention-name">${esc(a.name || '智能体')}</span>
         <span class="agent-mention-desc">${esc(a.description || 'AI 智能体')}</span>
       </button>`).join('');
-    for (const button of box.querySelectorAll('[data-agent-id]')) {
-      button.addEventListener('click', () => {
-        const agent = state.agents.find((a) => Number(a.userId) === Number(button.dataset.agentId));
-        if (!agent) return;
-        const start = caret - match[0].length;
-        const end = caret;
-        input.value = `${value.slice(0, start)}@${agent.name} ${value.slice(end)}`;
-        const pos = start + agent.name.length + 2;
-        input.setSelectionRange(pos, pos);
-        state.mentionTarget = agent;
-        closeAgentMention();
-        input.focus();
-      });
-    }
     box.classList.remove('hidden');
+  }
+
+  /** 选中 @ 候选：实时按当前 caret 切片替换，事件委托避免每次渲染重复绑定 */
+  function pickAgentMention(input, button) {
+    const agent = state.agents.find((a) => Number(a.userId) === Number(button.dataset.agentId));
+    if (!agent || !input) return;
+    const value = input.value || '';
+    const caret = input.selectionStart ?? value.length;
+    const match = value.slice(0, caret).match(/(^|\s)@([^\s@]*)$/);
+    const start = match ? caret - match[0].length : caret;
+    input.value = `${value.slice(0, start)}@${agent.name} ${value.slice(caret)}`;
+    const pos = start + agent.name.length + 2;
+    input.setSelectionRange(pos, pos);
+    state.mentionTarget = agent;
+    closeAgentMention();
+    input.focus();
   }
 
   /** 兜底：即使没点选下拉候选，正文里的 @名称 也要能路由到智能体 */
@@ -1519,8 +1566,16 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       void sendChatFiles(files, !!getRoomId());
     });
     el('chatInput')?.addEventListener('blur', () => {
-      // 等点击选中事件先执行，再收起候选框
-      setTimeout(() => closeAgentMention(), 120);
+      // 等点击选中事件先执行，再收起候选框（mousedown 已 preventDefault，通常不会触发）
+      setTimeout(() => closeAgentMention(), 200);
+    });
+    // 事件委托：候选列表每次 input 重建，统一在容器上处理点击；
+    // mousedown preventDefault 阻止输入框 blur 抢先隐藏候选框（真机点击选不中的根因）
+    const mentionBox = el('agentMention');
+    mentionBox?.addEventListener('mousedown', (e) => { if (e.target.closest('[data-agent-id]')) e.preventDefault(); });
+    mentionBox?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-agent-id]');
+      if (btn) pickAgentMention(el('chatInput'), btn);
     });
     void loadAgents();
     const emojiBtn = el('chatEmojiBtn');

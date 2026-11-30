@@ -31,6 +31,8 @@
     .ka-row input:focus, .ka-row textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
     .ka-item { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 12px 4px; }
     .ka-item:hover { background: var(--surface-2); }
+    .ka-item-main { flex: 1; min-width: 0; }
+    .ka-item-actions { display: flex; gap: 6px; flex-shrink: 0; }
     @media (max-width: 720px) { .ka-wrap { padding: 14px 10px 40px; } .ka-badge { display: none; } .ka-card { padding: 14px; } }
   </style>
 </head>

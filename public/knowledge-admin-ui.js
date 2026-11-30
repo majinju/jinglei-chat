@@ -24,6 +24,13 @@
     return data;
   }
 
+  let currentWorkspace = 'jinglei-kb';
+  let editingDocId = '';
+
+  function docIdOf(d) {
+    return d.docId || d.id || d.name || d.filename || '';
+  }
+
   async function load() {
     try {
       const data = await api('/api/admin/knowledge');
@@ -32,14 +39,47 @@
         $('kaDocs').textContent = '—';
         return;
       }
-      $('kaStatus').textContent = `已连接 · ${data.workspaces?.length || 0} 个工作区 · 当前：${data.workspace}`;
+      currentWorkspace = data.workspace || 'jinglei-kb';
+      $('kaStatus').textContent = `已连接 · ${data.workspaces?.length || 0} 个工作区 · 当前：${currentWorkspace}`;
       const docs = data.documents || [];
       $('kaDocs').innerHTML = docs.length
-        ? docs.map((d) => `<div class="ka-item">${esc(d.title || d.docId || '文档')}<small>${esc(d.published || '')} · ${Number(d.wordCount || 0)} 词</small></div>`).join('')
+        ? docs.map((d) => {
+          const id = docIdOf(d);
+          return `<div class="ka-item">
+            <span class="ka-item-main">${esc(d.title || id || '文档')}<small>${esc(d.published || '')} · ${Number(d.wordCount || 0)} 词</small></span>
+            <span class="ka-item-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-ka-edit="${esc(id)}" data-title="${esc(d.title || '')}">编辑</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-ka-del="${esc(id)}">删除</button>
+            </span>
+          </div>`;
+        }).join('')
         : '暂无文档';
+      $('kaDocs').querySelectorAll('[data-ka-edit]').forEach((b) => b.addEventListener('click', () => {
+        editingDocId = b.dataset.kaEdit;
+        $('kaTitle').value = b.dataset.title || '知识文档.md';
+        $('kaAdd').textContent = '保存修改';
+        $('kaText').focus();
+        toast('已载入标题，请输入新正文后点「保存修改」', true);
+      }));
+      $('kaDocs').querySelectorAll('[data-ka-del]').forEach((b) => b.addEventListener('click', async () => {
+        if (!window.confirm('确认从知识库删除该文档？')) return;
+        try {
+          await api('/api/admin/knowledge/delete', { docId: b.dataset.kaDel, workspace: currentWorkspace });
+          toast('已删除', true);
+          if (editingDocId === b.dataset.kaDel) resetEditor();
+          await load();
+        } catch (err) { toast(err.message); }
+      }));
     } catch (err) {
       toast(err.message);
     }
+  }
+
+  function resetEditor() {
+    editingDocId = '';
+    $('kaTitle').value = '知识文档.md';
+    $('kaText').value = '';
+    $('kaAdd').textContent = '加入知识库';
   }
 
   function esc(s) {
@@ -49,10 +89,16 @@
   $('kaAdd')?.addEventListener('click', async () => {
     const text = $('kaText').value.trim();
     if (!text) { toast('请先填写正文内容'); return; }
+    const title = $('kaTitle').value.trim() || '知识文档.md';
     try {
-      await api('/api/admin/knowledge/add', { title: $('kaTitle').value.trim() || '知识文档.md', text });
-      $('kaText').value = '';
-      toast('已加入知识库', true);
+      if (editingDocId) {
+        await api('/api/admin/knowledge/update', { docId: editingDocId, title, text, workspace: currentWorkspace });
+        toast('已更新文档', true);
+      } else {
+        await api('/api/admin/knowledge/add', { title, text });
+        toast('已加入知识库', true);
+      }
+      resetEditor();
       await load();
     } catch (err) { toast(err.message); }
   });
