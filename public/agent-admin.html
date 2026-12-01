@@ -56,6 +56,10 @@
     .aa-detail-row td { background: var(--surface-2); }
     .aa-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; }
     .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+    .aa-mem-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .aa-mem-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface-2); }
+    .aa-mem-text { flex:1; min-width:0; font-size:13px; color:var(--text); overflow-wrap:anywhere; }
+    .aa-mem-meta { font-size:11px; color:var(--faint); flex-shrink:0; }
     .aa-footer { margin-top: 18px; text-align: center; font-size: 13px; }
     .aa-footer a { color: var(--accent); text-decoration: none; }
     .aa-footer a:hover { text-decoration: underline; }
@@ -76,6 +80,7 @@
     .aa-tab[data-tab="mcp"]::before { content: "03"; }
     .aa-tab[data-tab="knowledge"]::before { content: "04"; }
     .aa-tab[data-tab="models"]::before { content: "05"; }
+    .aa-tab[data-tab="memories"]::before { content: "06"; }
     .aa-tab:hover { background: var(--surface-2); color: var(--text); }
     .aa-tab.active { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 3px 10px rgba(0,0,0,.12); }
     .aa-tab.active::before { opacity: .85; }
@@ -122,6 +127,7 @@
       <button class="aa-tab" type="button" data-tab="mcp">MCP 服务</button>
       <button class="aa-tab" type="button" data-tab="knowledge">知识库</button>
       <button class="aa-tab" type="button" data-tab="models">模型配置</button>
+      <button class="aa-tab" type="button" data-tab="memories">记忆管理</button>
     </div>
 
     <!-- 智能体 -->
@@ -262,6 +268,26 @@
         <h2 class="aa-h2">模型配置（智能体可选模型范围）</h2>
         <p class="hint">在此配置供应商与「项目允许使用的模型」；配置后智能体与问答等使用处只能从这些模型里选择。</p>
         <iframe id="aaModelsFrame" class="aa-knowledge-frame" title="模型配置管理"></iframe>
+      </div>
+    </section>
+
+    <!-- 记忆管理（按用户 + 智能体隔离） -->
+    <section class="aa-panel hidden" data-panel="memories">
+      <div class="aa-card">
+        <h2 class="aa-h2">智能体记忆管理</h2>
+        <p class="hint">记忆按「用户 + 智能体」隔离，智能体回复时会自动使用当前用户对应的记忆。选择用户与智能体后即可增删改查。</p>
+        <div class="aa-row">
+          <label>用户<select id="aaMemUser"><option value="">— 选择用户 —</option></select></label>
+          <label>智能体<select id="aaMemAgent"><option value="">— 选择智能体 —</option></select></label>
+        </div>
+        <div class="aa-row">
+          <label class="aa-full">新增记忆<textarea id="aaMemContent" rows="3" maxlength="2000" placeholder="例如：用户偏好简洁回复，喜欢咖啡"></textarea></label>
+        </div>
+        <div class="aa-row">
+          <button id="aaMemAdd" class="aa-btn" type="button">新增记忆</button>
+          <button id="aaMemRefresh" class="aa-btn ghost" type="button">刷新列表</button>
+        </div>
+        <div id="aaMemList" class="aa-mem-list"></div>
       </div>
     </section>
 

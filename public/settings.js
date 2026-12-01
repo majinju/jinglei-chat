@@ -63,12 +63,90 @@
     if (ver) ver.textContent = appVersion ? `v${appVersion}` : '';
   }
 
+  // ---------- P21：我的智能体记忆（按用户独立） ----------
+  async function myMemFetch(path, options = {}) {
+    const res = await fetch(path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || data.error || '操作失败');
+    return data;
+  }
+  let myMemAgentsLoaded = false;
+  async function loadMyMemAgents() {
+    const sel = $('myMemAgent');
+    if (!sel || myMemAgentsLoaded) return;
+    const data = await myMemFetch('/api/agents');
+    const agents = data.agents || [];
+    sel.innerHTML = '<option value="">— 选择智能体 —</option>'
+      + agents.map((a) => `<option value="${Number(a.userId)}">${escapeHtml(a.name || ('智能体' + a.userId))}</option>`).join('');
+    myMemAgentsLoaded = true;
+  }
+  async function loadMyMemories() {
+    const box = $('myMemList');
+    if (!box) return;
+    try {
+      await loadMyMemAgents();
+      const agentUserId = $('myMemAgent')?.value || '';
+      if (!agentUserId) { box.innerHTML = '<p class="settings-note">请先选择一个智能体。</p>'; return; }
+      const data = await myMemFetch(`/api/memory?agentUserId=${encodeURIComponent(agentUserId)}`);
+      const rows = data.memories || [];
+      box.innerHTML = rows.length
+        ? rows.map((m) => `<div class="aa-mem-row">
+          <span class="aa-mem-text">${escapeHtml(m.content)}</span>
+          <button class="btn btn-ghost btn-sm my-mem-edit" type="button" data-id="${Number(m.id)}">编辑</button>
+          <button class="btn btn-ghost btn-sm my-mem-del" type="button" data-id="${Number(m.id)}">删除</button>
+        </div>`).join('')
+        : '<p class="settings-note">你还没有让该智能体记住任何信息。</p>';
+      box.querySelectorAll('.my-mem-edit').forEach((b) => b.addEventListener('click', () => {
+        const row = rows.find((m) => Number(m.id) === Number(b.dataset.id));
+        const input = $('myMemContent');
+        if (row && input) { input.value = row.content; input.dataset.editId = String(row.id); input.focus(); }
+        const add = $('myMemAdd'); if (add) add.textContent = '保存修改';
+      }));
+      box.querySelectorAll('.my-mem-del').forEach((b) => b.addEventListener('click', async () => {
+        if (!window.confirm('删除这条记忆？')) return;
+        try {
+          await myMemFetch('/api/memory/delete', { method: 'POST', body: JSON.stringify({ id: Number(b.dataset.id) }) });
+          setHint('已删除记忆', 'ok');
+          await loadMyMemories();
+        } catch (err) { setHint(err.message, 'err'); }
+      }));
+    } catch (err) { setHint(err.message, 'err'); }
+  }
+  function bindMyMemories() {
+    $('myMemAgent')?.addEventListener('change', () => { void loadMyMemories(); });
+    $('myMemAdd')?.addEventListener('click', async () => {
+      const input = $('myMemContent');
+      const content = input?.value?.trim();
+      const agentUserId = $('myMemAgent')?.value;
+      if (!agentUserId) { setHint('请选择智能体', 'err'); return; }
+      if (!content) { setHint('请输入记忆内容', 'err'); return; }
+      try {
+        const editId = input.dataset.editId;
+        if (editId) {
+          await myMemFetch('/api/memory/update', { method: 'POST', body: JSON.stringify({ id: Number(editId), content }) });
+          delete input.dataset.editId;
+          const add = $('myMemAdd'); if (add) add.textContent = '添加记忆';
+          setHint('已更新记忆', 'ok');
+        } else {
+          await myMemFetch('/api/memory', { method: 'POST', body: JSON.stringify({ agentUserId, content }) });
+          setHint('已添加记忆', 'ok');
+        }
+        input.value = '';
+        await loadMyMemories();
+      } catch (err) { setHint(err.message, 'err'); }
+    });
+  }
+
   function switchPane(name) {
     currentPane = name;
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.settings === name));
     document.querySelectorAll('[data-settings-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.settingsPane !== name));
     if (name === 'records') refreshRecords(1);
     if (name === 'system') { renderThemes(); renderNativePanel(); runKeepAliveCheck(); }
+    if (name === 'memory') void loadMyMemories();
   }
 
   // ---------- 姓名行内编辑 ----------
@@ -580,6 +658,7 @@
       });
     });
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.addEventListener('click', () => switchPane(b.dataset.settings)));
+    bindMyMemories();
     // P11：头像上传（点击头像或按钮都可选图）
     $('avatarEditBtn')?.addEventListener('click', () => $('avatarFileInput')?.click());
     $('settingsAvatar')?.addEventListener('click', () => $('avatarFileInput')?.click());

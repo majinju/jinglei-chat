@@ -624,6 +624,7 @@
         <button class="settings-menu-item" type="button" data-menu="system"><span class="settings-nav-ico">⚙️</span><span>系统设置</span></button>
         <button class="settings-menu-item" type="button" data-menu="records"><span class="settings-nav-ico">🎙️</span><span>录音录像记录</span></button>
         <button class="settings-menu-item" type="button" data-menu="about"><span class="settings-nav-ico">ℹ️</span><span>关于</span></button>
+        <button class="settings-menu-item" type="button" data-menu="memory"><span class="settings-nav-ico">🧠</span><span>智能体记忆</span></button>
       </nav>
     </div>
     <aside class="settings-side">
@@ -645,6 +646,9 @@
         </button>
         <button class="settings-nav-item" type="button" data-settings="about">
           <span class="settings-nav-ico">ℹ️</span><span>关于</span>
+        </button>
+        <button class="settings-nav-item" type="button" data-settings="memory">
+          <span class="settings-nav-ico">🧠</span><span>智能体记忆</span>
         </button>
       </nav>
     </aside>
@@ -780,6 +784,21 @@
         <h3 class="settings-pane-title">关于</h3>
         <p class="about-name">__APP_NAME__ <span id="aboutVersion" class="about-version"></span></p>
         <p class="settings-note">__APP_NAME__：语音 / 视频 / 多人会议 / 白板 / 桌面共享 / 文件传输。<br>技术栈：Node.js · ws 信令 · mediasoup(SFU) · MySQL</p>
+      </section>
+
+      <!-- P21：智能体记忆（当前用户独立） -->
+      <section class="settings-pane hidden" data-settings-pane="memory">
+        <h3 class="settings-pane-title">智能体记忆</h3>
+        <p class="settings-note">这里保存智能体为你记住的信息，仅你可见；智能体回复时会自动使用。按智能体分别管理。</p>
+        <div class="settings-field" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span>智能体</span>
+          <select id="myMemAgent" class="mini-select" style="flex:1;min-width:160px"><option value="">— 选择智能体 —</option></select>
+        </div>
+        <div class="settings-field" style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:10px">
+          <textarea id="myMemContent" rows="2" maxlength="2000" placeholder="例如：我喜欢简洁的回复" style="flex:1;min-width:200px;background:var(--surface-2);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:8px"></textarea>
+          <button id="myMemAdd" class="btn btn-primary btn-sm" type="button">添加记忆</button>
+        </div>
+        <div id="myMemList" class="aa-mem-list" style="margin-top:12px"></div>
       </section>
     </div>
   </div>

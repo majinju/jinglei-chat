@@ -130,9 +130,103 @@
     return tools.map((t) => (typeof t === 'string' ? t : (t && t.name))).filter(Boolean);
   }
 
+  // ---------- P21：智能体记忆（按用户 + 智能体隔离） ----------
+  let memLoaded = false;
+  function memSelection() {
+    return {
+      userId: $('#aaMemUser')?.value || '',
+      agentUserId: $('#aaMemAgent')?.value || '',
+    };
+  }
+  async function loadMemOptions() {
+    const [usersRes, agentsRes] = await Promise.all([
+      api('/api/admin/memories/users'),
+      api('/api/admin/agents'),
+    ]);
+    const userSel = $('#aaMemUser'), agentSel = $('#aaMemAgent');
+    if (userSel) {
+      const cur = userSel.value;
+      userSel.innerHTML = '<option value="">— 选择用户 —</option>'
+        + (usersRes.users || []).map((u) => `<option value="${Number(u.id)}">${esc(u.name || u.phone || u.email || ('用户' + u.id))}（#${Number(u.id)}）</option>`).join('');
+      userSel.value = cur;
+    }
+    if (agentSel) {
+      const cur = agentSel.value;
+      agentSel.innerHTML = '<option value="">— 选择智能体 —</option>'
+        + (agentsRes.agents || []).map((a) => `<option value="${Number(a.userId)}">${esc(a.name || ('智能体' + a.userId))}（#${Number(a.userId)}）</option>`).join('');
+      agentSel.value = cur;
+    }
+  }
+  async function loadMemories() {
+    const box = $('#aaMemList');
+    if (!box) return;
+    const { userId, agentUserId } = memSelection();
+    if (!userId || !agentUserId) {
+      box.innerHTML = '<p class="hint">请先选择用户与智能体。</p>';
+      return;
+    }
+    const url = `/api/admin/memories?userId=${encodeURIComponent(userId)}&agentUserId=${encodeURIComponent(agentUserId)}`;
+    const data = await api(url);
+    const rows = data.memories || [];
+    box.innerHTML = rows.length
+      ? rows.map((m) => `<div class="aa-mem-row">
+        <span class="aa-mem-text">${esc(m.content)}</span>
+        <span class="aa-mem-meta">${m.updatedAt ? new Date(m.updatedAt).toLocaleDateString('zh-CN') : ''}</span>
+        <button class="aa-btn ghost aa-mem-edit" type="button" data-id="${Number(m.id)}">编辑</button>
+        <button class="aa-btn ghost aa-mem-del" type="button" data-id="${Number(m.id)}">删除</button>
+      </div>`).join('')
+      : '<p class="hint">该用户对此智能体暂无记忆。</p>';
+    box.querySelectorAll('.aa-mem-edit').forEach((b) => b.addEventListener('click', () => {
+      const row = rows.find((m) => Number(m.id) === Number(b.dataset.id));
+      if (!row) return;
+      const input = $('#aaMemContent');
+      if (input) { input.value = row.content; input.dataset.editId = String(row.id); input.focus(); }
+      $('#aaMemAdd').textContent = '保存修改';
+    }));
+    box.querySelectorAll('.aa-mem-del').forEach((b) => b.addEventListener('click', async () => {
+      if (!window.confirm('确认删除这条记忆？')) return;
+      try {
+        const sel = memSelection();
+        await api('/api/admin/memories/delete', { method: 'POST', body: JSON.stringify({ id: Number(b.dataset.id), ...sel }) });
+        msg('已删除记忆', true);
+        await loadMemories();
+      } catch (err) { msg(err.message, true); }
+    }));
+  }
+  async function bindMemories() {
+    $('#aaMemUser')?.addEventListener('change', () => loadMemories());
+    $('#aaMemAgent')?.addEventListener('change', () => loadMemories());
+    $('#aaMemRefresh')?.addEventListener('click', () => { void loadMemories(); });
+    $('#aaMemAdd')?.addEventListener('click', async () => {
+      const input = $('#aaMemContent');
+      const content = input?.value?.trim();
+      const sel = memSelection();
+      if (!sel.userId || !sel.agentUserId) { msg('请先选择用户与智能体', true); return; }
+      if (!content) { msg('请输入记忆内容', true); return; }
+      try {
+        const editId = input.dataset.editId;
+        if (editId) {
+          await api('/api/admin/memories/update', { method: 'POST', body: JSON.stringify({ id: Number(editId), content, ...sel }) });
+          delete input.dataset.editId;
+          $('#aaMemAdd').textContent = '新增记忆';
+          msg('已更新记忆', true);
+        } else {
+          await api('/api/admin/memories', { method: 'POST', body: JSON.stringify({ ...sel, content }) });
+          msg('已新增记忆', true);
+        }
+        input.value = '';
+        await loadMemories();
+      } catch (err) { msg(err.message, true); }
+    });
+  }
+
   function switchTab(tab) {
     document.querySelectorAll('.aa-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.aa-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
+    if (tab === 'memories' && !memLoaded) {
+      memLoaded = true;
+      void loadMemOptions().then(() => loadMemories()).catch((err) => msg(err.message, true));
+    }
     if (tab === 'knowledge') {
       const frame = $('#aaKnowledgeFrame');
       if (frame && !frame.src) frame.src = '/knowledge-admin.html?embed=1';
@@ -534,6 +628,7 @@
   }
 
   function bind() {
+    bindMemories();
     document.querySelectorAll('.aa-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
     $('#aaAgentSave')?.addEventListener('click', () => { saveAgent(); });
     $('#aaAgentTemp')?.addEventListener('input', (e) => { $('#aaAgentTempVal').textContent = e.target.value; });
