@@ -198,7 +198,7 @@ sequenceDiagram
 
 - **MCP 样例**：空库启动时种子化一条「MQTT MCP（样例）」外部 stdio MCP 记录（`runtime.js`），管理页不再显示「暂无 MCP 服务」；列表新增「安装依赖」按钮，走 `/api/admin/mcp/:id/install` 在线拉取依赖（npx/uvx 预拉取或本地 `npm install`）。环境变量回退仍保留为运行兜底。
 - **思考过程**：`llm-client.js` 从 `reasoning_content` 与 `<think>` 标签抽取思考，`engine.reply` 多轮收集并通过 `dm-hook` 写入消息 `meta.think`（可见 `content` 保持干净）；`rag-client.js` 把知识库答案拆为 `answer/think`。前端 `bubbleHtml` 渲染 `.chat-think` 折叠块，默认收起、点击展开（与普通附件折叠一致）。
-- **主动记忆**：新增 `memory.write` 工具（增/改/删/查），归属强制取运行时 `ctx.userId`/`ctx.agent.userId`，忽略模型伪造的归属参数；勾选白名单后模型在用户表达偏好/要求记住时主动写入。`agents.memory_rules_json` 存维护规则（当前 `maxCount`，默认 100、上限 1000），`memoryStore.create` 超限时淘汰最旧记忆；`promptFor` 按规则限制注入条数（上限 50）。管理端智能体表单提供「记忆上限」输入与工具勾选项。两套 DDL 与老库补列同步完成。
+- **主动记忆**：新增 `memory.write` 工具（增/改/删/查），归属强制取运行时 `ctx.userId`/`ctx.agent.userId`，忽略模型伪造的归属参数；勾选白名单后模型在用户表达偏好/要求记住时主动写入。`agents.memory_rules_json` 存维护规则（当前 `maxCount`，默认 100、上限 1000），`memoryStore.create` 超限时淘汰最旧记忆；`promptFor` 按规则限制注入条数（上限 50）。管理端智能体表单提供「记忆上限」输入与工具勾选项。两套 DDL 与老库补列同步完成。真机验收：`test/manual/p22-features-verify.js` **12/12 通过**（Edge 1440×900，证据 `test-artifacts/p22-features/`）——MCP 样例记录与在线安装按钮可见、记忆上限配置项可见、管理员配置后风扇管家白名单含 `memory.write` 且上限生效、@ 后 AI 主动写入「折耳根」偏好并落库、思考块默认收起且点击展开有内容、页面无 JS 报错；生产库确认 MCP 样例 `cwd=/data/mqtt-mcp`（源码与依赖均存在）、`agents.memory_rules_json` 列补全。验收 session 与测试记忆已清理。
 
 ## 8. P17 补充：群聊与全场景 @机器人
 
