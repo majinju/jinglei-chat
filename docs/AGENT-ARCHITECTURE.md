@@ -215,6 +215,14 @@ sequenceDiagram
 - **思考过程**：`llm-client.js` 从 `reasoning_content` 与 `<think>` 标签抽取思考，`engine.reply` 多轮收集并通过 `dm-hook` 写入消息 `meta.think`（可见 `content` 保持干净）；`rag-client.js` 把知识库答案拆为 `answer/think`。前端 `bubbleHtml` 渲染 `.chat-think` 折叠块，默认收起、点击展开（与普通附件折叠一致）。
 - **主动记忆**：新增 `memory.write` 工具（增/改/删/查），归属强制取运行时 `ctx.userId`/`ctx.agent.userId`，忽略模型伪造的归属参数；勾选白名单后模型在用户表达偏好/要求记住时主动写入。`agents.memory_rules_json` 存维护规则（当前 `maxCount`，默认 100、上限 1000），`memoryStore.create` 超限时淘汰最旧记忆；`promptFor` 按规则限制注入条数（上限 50）。管理端智能体表单提供「记忆上限」输入与工具勾选项。两套 DDL 与老库补列同步完成。真机验收：`test/manual/p22-features-verify.js` **12/12 通过**（Edge 1440×900，证据 `test-artifacts/p22-features/`）——MCP 样例记录与在线安装按钮可见、记忆上限配置项可见、管理员配置后风扇管家白名单含 `memory.write` 且上限生效、@ 后 AI 主动写入「折耳根」偏好并落库、思考块默认收起且点击展开有内容、页面无 JS 报错；生产库确认 MCP 样例 `cwd=/data/mqtt-mcp`（源码与依赖均存在）、`agents.memory_rules_json` 列补全。验收 session 与测试记忆已清理。
 
+## 7.2 LangGraph 人工确认与 MCP Server 验收（2026-12-01）
+
+- 生产部署提交 `d2fe2a0`；敏感工具 `fan.set` 在真正调用前由 LangGraph `interrupt()` 暂停，**未确认时工具零执行**。
+- 真机验收 `test/manual/langgraph-approval-check.js`：PC 1440×900 **7/7**、手机 390×844 **7/7**，证据 `test-artifacts/langgraph-approval/`（待确认/已确认/已取消三态截图 + `results.json`）。两端均确认出现真实工具回执「已通过模板『启动风扇』发送启动指令」，取消后不执行设备操作，刷新后无残留待审批按钮，无 JS 报错。
+- 验收前需清空 `dm:202:205` 会话历史；历史里残留的旧「工具：待人工确认」文本会诱导模型照抄提示而不真正调用工具（新提示已带 `meta.systemNotice` 并从上下文过滤，旧数据需清理）。
+- 线上 MCP Server 用真实账号验证：`jinglei_login` 登录成功（不回显 token）、`jinglei_list_contacts` 返回好友、`jinglei_send_message` 真实落库并回传 message id/convId；测试账号已删除。
+- 引入 `@langchain/langgraph@1.7.5`（CJS 构建，容器 Node 26 可用）；`AGENT_LANGGRAPH=0` 可一键回退旧引擎。
+
 ## 8. P17 补充：群聊与全场景 @机器人
 
 - 群聊是**持久 IM 能力**，不是会议房间临时聊天：新增 `chat_groups` / `chat_group_members`，会话 id 为 `grp:<gid>`，复用 `messages` / `conv_reads` / `appendMessage` / `listMessages`。

@@ -485,13 +485,20 @@ function createMcpServer({
 
   function start() {
     const rl = readline.createInterface({ input, terminal: false });
+    // MCP 客户端一般串行调用，但 stdin 可能一次涌进多行（初始化 + 登录 + 查询）。
+    // 串行处理，避免后一条工具在 login 完成前执行而误报“尚未认证”。
+    let queue = Promise.resolve();
     rl.on('line', (line) => {
       if (!line.trim()) return;
       let msg;
       try { msg = JSON.parse(line); } catch { return; }
-      void handleMessage(msg).then((response) => {
+      queue = queue.then(() => handleMessage(msg)).then((response) => {
         if (response) output.write(`${JSON.stringify(response)}\n`);
       }).catch((err) => log(`处理消息失败：${err?.message || err}`));
+    });
+    // stdin 关闭（客户端退出）时等到队列处理完再释放 WS，避免进程挂住。
+    rl.on('close', () => {
+      queue.then(() => closeWs()).then(() => {}).catch(() => {});
     });
     log(`已启动，服务地址 ${state.baseUrl}`);
   }

@@ -123,7 +123,7 @@ async function runCase(browser, viewport, label) {
   await sendUntilApproval(page, beforeButtons);
   await page.locator('.chat-approval [data-approval-decision="reject"]').last().click();
   await page.waitForFunction(
-    () => [...document.querySelectorAll('.chat-approval')].some((el) => el.textContent.includes('已取消')),
+    () => [...document.querySelectorAll('.chat-action')].some((el) => el.textContent.includes('已取消')),
     null, { timeout: 90000 },
   );
   const latest = await page.locator('.chat-action').last().innerText();
@@ -136,7 +136,7 @@ async function runCase(browser, viewport, label) {
 (async () => {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   try {
-    await runCase(browser, { width: 1440, height: 900 }, 'pc');
+    if (!process.env.VERIFY_ONLY_MOBILE) await runCase(browser, { width: 1440, height: 900 }, 'pc');
     if (!process.env.VERIFY_ONLY_PC) await runCase(browser, { width: 390, height: 844 }, 'mobile');
   } finally {
     await browser.close();
