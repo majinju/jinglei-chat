@@ -174,7 +174,16 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       </button>`;
     } else if (msg.kind === 'agent-action') {
       const ok = msg.meta?.ok !== false;
-      body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>${thinkBlock(msg.meta?.think)}`;
+      const approval = msg.meta?.approvalId && msg.meta?.approvalStatus === 'pending'
+        ? `<div class="chat-approval" data-approval-id="${esc(msg.meta.approvalId)}">
+            <div class="chat-approval-title">⚠️ 需要人工确认</div>
+            <div class="chat-approval-desc">${esc(msg.meta.summary || msg.content || '')}</div>
+            <div class="chat-approval-actions">
+              <button type="button" class="chat-approval-btn approve" data-approval-decision="approve">确认执行</button>
+              <button type="button" class="chat-approval-btn reject" data-approval-decision="reject">取消</button>
+            </div>
+          </div>` : '';
+      body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>${approval}${thinkBlock(msg.meta?.think)}`;
     } else if (msg.kind === 'call') {
       const m = msg.meta || {};
       const callName = m.callKind === 'video' ? '视频通话' : '语音通话';
@@ -1657,10 +1666,38 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     });
   }
 
+  /** LangGraph 人工确认：确认/取消都走后端审批接口，结果由 WS 推回同一会话 */
+  async function decideApproval(id, decision, btn) {
+    if (!id || !btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      let token = '';
+      try { token = localStorage.getItem('jinglei-session-token') || ''; } catch { /* ignore */ }
+      const res = await fetch(`/api/agents/approvals/${encodeURIComponent(id)}/decide`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(token ? { 'x-session-token': token } : {}) },
+        body: JSON.stringify({ decision }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const box = btn.closest('.chat-approval');
+      if (box) box.innerHTML = `<div class="chat-approval-done">${decision === 'approve' ? '已确认，正在执行…' : '已取消'}</div>`;
+    } catch {
+      btn.disabled = false;
+      btn.textContent = '操作失败，重试';
+    }
+  }
+
   // ---------- 绑定 UI ----------
   function bindUI() {
     // 语音气泡是动态渲染的：事件委托只绑定一次，避免每次 renderDm 重复绑定导致播放被立刻暂停
     el('chatLog')?.addEventListener('click', (e) => {
+      const approvalBtn = e.target.closest?.('[data-approval-decision]');
+      if (approvalBtn) {
+        const box = approvalBtn.closest('.chat-approval');
+        decideApproval(box?.dataset.approvalId, approvalBtn.dataset.approvalDecision, approvalBtn);
+        return;
+      }
       const bubble = e.target.closest?.('.chat-voice-bubble');
       if (bubble?.dataset.voiceUrl) { playVoice(bubble.dataset.voiceUrl, bubble); return; }
       const callCard = e.target.closest?.('[data-group-call]');

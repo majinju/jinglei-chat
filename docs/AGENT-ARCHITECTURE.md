@@ -16,7 +16,7 @@
 | 管理入口 | `public/agent-admin.html` + 4 个 iframe/子页 | 智能体、技能、MCP、知识库、模型配置五分区 |
 | 接入 | `lib/signaling.js` `lib/services/auth.js` `lib/services/chat.js` | WS 鉴权、消息串行队列、落库、推送 |
 | 触发 | `lib/agent/dm-hook.js` | 从 `meta.mention` 找智能体，触发回复，广播双方 |
-| 编排 | `lib/agent/engine.js` `lib/agent/tools.js` | 历史组装、白名单、工具调用循环、动作回执 |
+| 编排 | `lib/agent/engine.js` `lib/agent/langgraph-engine.js` `lib/agent/tools.js` | 历史组装、LangGraph 状态图、人工确认、白名单、工具调用循环、动作回执 |
 | 模型 | `lib/model-config.js` `lib/agent/llm-client.js` | 供应商/模型配置唯一来源；按所选模型动态选 Base URL/Key |
 | 工具 | `lib/agent/mcp-client.js` `lib/agent/rag-client.js` `rag-tool.js` | stdio MCP、AnythingLLM 知识库检索、自动安装依赖 |
 | 数据 | `lib/db.js` `lib/driver.js` `lib/schema-mysql.js` | SQLite / MySQL **二选一**；表结构同时维护两套 DDL |
@@ -133,10 +133,25 @@ sequenceDiagram
 
 ### 4.6 关键取舍与已知边界
 
-- **自研轻量引擎**：约 200 行，覆盖单轮工具调用；不做多 Agent 编排、流式输出、审批/沙箱；
+- **LangGraph 编排 + 自研兜底**：默认用 `StateGraph`（准备上下文 → 模型 → 工具 → 回复）跑智能体，`AGENT_LANGGRAPH=0` 可退回旧版单轮引擎；
 - **原地回复**优先于通用 Agent 会话：保持 IM 会话语义（双方可见、未读、推送）；
 - **能力可选**：不开 RAG/MCP 时核心 IM 不受影响；
-- **尚不具备**：多步复杂任务编排、SSE 流式、跨会话长期记忆、内置向量库、工具权限审批、完整可观测轨迹。
+- **尚不具备**：多 Agent 编排、SSE 流式、跨会话长期记忆、内置向量库、工具沙箱、完整可观测轨迹。
+
+### 4.7 人工确认（LangGraph interrupt）
+
+- 敏感工具默认 `fan.set`（`AGENT_APPROVAL_TOOLS` 可配）。模型发出工具调用后，图在真正调用前 `interrupt()`，工具一次都没执行；
+- 会话里落一条 `agent-action` 消息，`meta.approvalId` + `meta.approvalStatus='pending'` 让前端渲染「确认执行 / 取消」按钮；也可直接回复“确认 / 取消”；
+- 两种入口都走 `POST /api/agents/approvals/:id/decide`（会话参与者或管理员），服务端 `Command({resume})` 恢复同一张图：批准后执行工具并把最终结果推回原会话，拒绝则生成 `cancelled` 回执；
+- 记录放在 `lib/agent/approval-store.js`（进程内，TTL 默认 15 分钟）；图状态由 LangGraph `MemorySaver` 持有，进程重启后未决审批会失效——需要跨重启审批时应换持久化 checkpointer。
+
+### 4.8 MCP Server（把 IM 能力开放给 WorkBuddy）
+
+- `mcp/server.js`：stdio 换行分隔 JSON-RPC 2.0（`initialize` / `ping` / `tools/list` / `tools/call`），无新增依赖，复用项目 `ws`；
+- 认证：`JINGLEI_SESSION` 直接注入既有 token，或调用 `jinglei_login(account,password)` 在线登录（`JINGLEI_ACCOUNT/JINGLEI_PASSWORD` 可自动登录）；token 只在进程内存，不写盘、不回显；
+- 工具：登录状态、会话列表、历史消息、发文本/图片/附件、通讯录、群聊、待审批列表、审批确认；
+- 聊天/通讯录走 WS（`/ws?st=<token>`，串行请求避免回包串包），上传/登录/审批走 HTTP；WS 地址由 `JINGLEI_BASE_URL` 自动推导；
+- WorkBuddy 配置在 `~/.workbuddy/mcp.json` 的 `mcpServers.jinglei-chat`，新增后需在连接器界面信任/重载该 MCP。
 
 ## 5. 逐步对比：当前实现 vs DeepSeek Harness vs XXL-AI
 

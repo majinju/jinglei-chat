@@ -518,6 +518,26 @@ body {
 }
 .chat-action.failed { border-left-color: var(--danger); }
 
+/* LangGraph 人工确认卡片：敏感工具调用前阻断，等待会话成员确认 */
+.chat-approval {
+  display: block; max-width: 100%; margin-top: 6px; padding: 10px 12px;
+  border: 1px solid var(--line); border-left: 3px solid var(--warn, #d97706);
+  border-radius: var(--radius-sm); background: var(--surface-2);
+  color: var(--text); font-size: 13px; line-height: 1.5;
+}
+.chat-approval-title { font-weight: 600; margin-bottom: 4px; }
+.chat-approval-desc { color: var(--muted); word-break: break-word; }
+.chat-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chat-approval-btn {
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+  padding: 5px 12px; font-size: 12px; cursor: pointer;
+}
+.chat-approval-btn.approve { border-color: var(--accent); color: var(--accent); }
+.chat-approval-btn.reject { color: var(--danger); }
+.chat-approval-btn:disabled { opacity: .55; cursor: default; }
+.chat-approval-done { color: var(--muted); font-size: 12px; }
+
 /* 智能体思考过程：默认折叠，点击标题展开/收起（不污染可见答案） */
 .chat-think { margin-top: 6px; max-width: 100%; }
 .chat-think-toggle {
