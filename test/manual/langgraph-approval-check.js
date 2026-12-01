@@ -53,9 +53,25 @@ async function waitForApproval(page, previous) {
   );
 }
 
-async function sendFanRequest(page) {
-  await page.locator('#chatInput').fill('打开风扇');
+async function sendFanRequest(page, text = '打开风扇') {
+  await page.locator('#chatInput').fill(text);
   await page.locator('#chatSend').click();
+}
+
+/** 模型偶尔会直接回答“已经开了”，换几种说法重试，确保真的走到敏感工具。 */
+async function sendUntilApproval(page, previous) {
+  const prompts = ['打开风扇', '风扇好像没反应，请重新启动风扇', '请调用工具把风扇打开'];
+  for (const text of prompts) {
+    await sendFanRequest(page, text);
+    try {
+      await page.waitForFunction(
+        (n) => document.querySelectorAll('[data-approval-decision]').length > n,
+        previous, { timeout: 60000 },
+      );
+      return text;
+    } catch { /* 换一种说法继续 */ }
+  }
+  throw new Error(`连续 ${prompts.length} 次提问都没有触发风扇工具`);
 }
 
 async function runCase(browser, viewport, label) {
@@ -64,16 +80,25 @@ async function runCase(browser, viewport, label) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  if (process.env.VERIFY_DEBUG) {
+    page.on('response', async (r) => {
+      if (r.url().includes('/approvals/') && r.url().includes('/decide')) {
+        console.log('DECIDE_RESPONSE', r.status(), (await r.text().catch(() => '')).slice(0, 200));
+      }
+    });
+  }
   await openAgentChat(page);
   await page.waitForTimeout(500);
 
   // 1) 确认路径：未确认前不得执行风扇工具
   let beforeButtons = await page.locator('[data-approval-decision]').count();
-  let beforeActions = await page.locator('.chat-action').count();
-  await sendFanRequest(page);
-  await waitForApproval(page, beforeButtons);
+  let beforeExecuted = await page.locator('.chat-action', { hasText: '已通过模板' }).count();
+  await sendUntilApproval(page, beforeButtons);
   check(`${label} 出现人工确认卡片`, true);
-  check(`${label} 未确认前无工具执行回执`, await page.locator('.chat-action').count() === beforeActions);
+  check(
+    `${label} 未确认前无工具执行回执`,
+    await page.locator('.chat-action', { hasText: '已通过模板' }).count() === beforeExecuted,
+  );
   const pendingText = await page.locator('.chat-action.pending').last().innerText();
   check(`${label} 卡片状态为等待确认`, /等待人工确认/.test(pendingText), pendingText.slice(0, 80));
   await page.screenshot({ path: path.join(OUT, `${label}-01-pending.png`), fullPage: false });
@@ -94,13 +119,12 @@ async function runCase(browser, viewport, label) {
   // 2) 拒绝路径：不得执行风扇工具
   await openAgentChat(page);
   beforeButtons = await page.locator('[data-approval-decision]').count();
-  beforeActions = await page.locator('.chat-action').count();
-  await sendFanRequest(page);
-  await waitForApproval(page, beforeButtons);
+  beforeExecuted = await page.locator('.chat-action', { hasText: '已通过模板' }).count();
+  await sendUntilApproval(page, beforeButtons);
   await page.locator('.chat-approval [data-approval-decision="reject"]').last().click();
   await page.waitForFunction(
-    (n) => document.querySelectorAll('.chat-action').length > n,
-    beforeActions, { timeout: 90000 },
+    () => [...document.querySelectorAll('.chat-approval')].some((el) => el.textContent.includes('已取消')),
+    null, { timeout: 90000 },
   );
   const latest = await page.locator('.chat-action').last().innerText();
   check(`${label} 拒绝后不会执行设备操作`, !/已通过模板/.test(latest), latest.slice(0, 100));
@@ -113,7 +137,7 @@ async function runCase(browser, viewport, label) {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   try {
     await runCase(browser, { width: 1440, height: 900 }, 'pc');
-    await runCase(browser, { width: 390, height: 844 }, 'mobile');
+    if (!process.env.VERIFY_ONLY_PC) await runCase(browser, { width: 390, height: 844 }, 'mobile');
   } finally {
     await browser.close();
     fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2));

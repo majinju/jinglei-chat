@@ -92,6 +92,26 @@ test('LangGraph：模型文本里的 <tool_call> 同样触发人工确认', asyn
   assert.equal(invoked.length, 0);
 });
 
+test('LangGraph：待确认提示不进入模型上下文，避免模型照抄而不调工具', async () => {
+  const rows = [
+    { senderId: 2, content: '打开风扇', kind: 'text' },
+    { senderId: 7, content: '⚠️ 需要人工确认', kind: 'text', meta: { systemNotice: true } },
+    { senderId: 7, kind: 'agent-action', meta: { approvalStatus: 'pending', summary: '待人工确认' } },
+  ];
+  const { engine, llmCalls } = setup([{ content: '好的', toolCalls: [] }]);
+  const db = { listMessages: async () => rows };
+  const local = createLangGraphEngine({
+    db,
+    llm: { chat: async (payload) => { llmCalls.push(payload); return { content: '好的', toolCalls: [] }; } },
+    tools: { definitions: () => [], invoke: async () => ({}) },
+    approvalStore: createApprovalStore(),
+  });
+  await local.reply({ agent, convId: 'dm:2:7', userId: 2 });
+  const contents = llmCalls[0].messages.map((m) => m.content || '');
+  assert.ok(!contents.some((c) => c.includes('需要人工确认')));
+  assert.ok(!contents.some((c) => c.includes('待人工确认')));
+});
+
 test('LangGraph：LLM 异常返回友好提示而不是抛错', async () => {
   const { engine } = setup([new Error('upstream 401')]);
   const out = await engine.reply({ agent, convId: 'dm:2:7', userId: 2 });
