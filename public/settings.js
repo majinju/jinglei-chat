@@ -567,6 +567,11 @@
   function bind() {
     if (bound) return;
     bound = true;
+    // 左上角返回：优先走统一返回栈（移动端分区→菜单），无栈则关闭设置页
+    document.querySelectorAll('.settings-back').forEach((b) => b.addEventListener('click', () => {
+      if (window.WebthNavigation?.back?.()) return;
+      close();
+    }));
     $('settingsMenu')?.querySelectorAll('[data-menu]').forEach((b) => {
       b.addEventListener('click', () => {
         showMenu(false);

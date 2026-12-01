@@ -275,6 +275,12 @@
             <span id="chatTitle" class="chat-title">选择一个会话</span>
             <span id="chatSub" class="chat-sub"></span>
           </div>
+          <button id="dmCallVoice" class="icon-btn hidden" type="button" title="语音通话">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+          </button>
+          <button id="dmCallVideo" class="icon-btn hidden" type="button" title="视频通话">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
+          </button>
           <button id="groupCallVoice" class="icon-btn hidden" type="button" title="群语音通话">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
           </button>
@@ -296,13 +302,6 @@
             </button>
             <label class="icon-btn chat-img-label" title="发图片">🖼️<input id="chatImageInput" type="file" accept="image/*" multiple class="hidden"></label>
             <label class="icon-btn chat-file-label" title="发文件">📎<input id="chatFileInput" type="file" multiple class="hidden"></label>
-            <span class="chat-toolbar-sep"></span>
-            <button id="dmCallVoice" class="icon-btn" type="button" title="语音通话">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
-            </button>
-            <button id="dmCallVideo" class="icon-btn" type="button" title="视频通话">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-6 4 6 4V7z" fill="currentColor" stroke="none"/><rect x="1" y="5" width="15" height="13" rx="2.5"/></svg>
-            </button>
           </div>
           <div class="chat-input-row">
             <textarea id="chatInput" class="chat-input-area" placeholder="输入消息，Enter 发送，Shift+Enter 换行；输入 @ 可呼叫智能体" autocomplete="off" maxlength="2000" rows="2"></textarea>
@@ -615,6 +614,9 @@
     <!-- 移动端二级菜单：点头像先出菜单，选项目后再进对应分区 -->
     <div id="settingsMenu" class="settings-menu hidden">
       <header class="settings-menu-head">
+        <button class="settings-back icon-btn" type="button" title="返回" aria-label="返回">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
         <h2>设置</h2>
       </header>
       <nav class="settings-menu-list">
@@ -626,6 +628,9 @@
     </div>
     <aside class="settings-side">
       <header class="settings-side-head">
+        <button class="settings-back icon-btn" type="button" title="返回" aria-label="返回">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
         <h2>设置</h2>
       </header>
       <nav class="settings-nav">

@@ -505,6 +505,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('groupInfoBtn')?.classList.remove('hidden');
     el('groupCallVoice')?.classList.remove('hidden');
     el('groupCallVideo')?.classList.remove('hidden');
+    el('dmCallVoice')?.classList.add('hidden');
+    el('dmCallVideo')?.classList.add('hidden');
     const title = el('chatTitle'); if (title) title.textContent = name || `群聊 ${gid}`;
     const sub = el('chatSub'); if (sub) sub.textContent = '群聊';
     renderGroup();
@@ -523,6 +525,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('groupInfoBtn')?.classList.add('hidden');
     el('groupCallVoice')?.classList.add('hidden');
     el('groupCallVideo')?.classList.add('hidden');
+    el('dmCallVoice')?.classList.add('hidden');
+    el('dmCallVideo')?.classList.add('hidden');
   }
 
   function pushGroupMessage(gid, msg) {
@@ -684,6 +688,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     state.currentGroupId = null;
     state.groupDetail = null;
     el('groupInfoBtn')?.classList.add('hidden');
+    el('groupCallVoice')?.classList.add('hidden');
+    el('groupCallVideo')?.classList.add('hidden');
+    el('dmCallVoice')?.classList.remove('hidden');
+    el('dmCallVideo')?.classList.remove('hidden');
     state.currentDm = Number(peerId);
     state.currentDmName = name || friendName(peerId);
     state.dmMessages.set(state.currentDm, state.dmMessages.get(state.currentDm) || []);
