@@ -173,7 +173,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         <span class="group-call-join">加入</span>
       </button>`;
     } else if (msg.kind === 'agent-action') {
+      const waiting = msg.meta?.approvalId && msg.meta?.approvalStatus === 'pending';
       const ok = msg.meta?.ok !== false;
+      const status = waiting ? '等待人工确认' : ok ? '工具已执行' : '工具未执行';
       const approval = msg.meta?.approvalId && msg.meta?.approvalStatus === 'pending'
         ? `<div class="chat-approval" data-approval-id="${esc(msg.meta.approvalId)}">
             <div class="chat-approval-title">⚠️ 需要人工确认</div>
@@ -183,7 +185,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
               <button type="button" class="chat-approval-btn reject" data-approval-decision="reject">取消</button>
             </div>
           </div>` : '';
-      body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>${approval}${thinkBlock(msg.meta?.think)}`;
+      body = `<div class="chat-action${waiting ? ' pending' : ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${status}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>${approval}${thinkBlock(msg.meta?.think)}`;
     } else if (msg.kind === 'call') {
       const m = msg.meta || {};
       const callName = m.callKind === 'video' ? '视频通话' : '语音通话';

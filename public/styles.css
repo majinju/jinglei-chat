@@ -517,6 +517,7 @@ body {
   font-size: 13px; line-height: 1.5; word-break: break-word; text-align: left;
 }
 .chat-action.failed { border-left-color: var(--danger); }
+.chat-action.pending { border-left-color: var(--warn, #d97706); }
 
 /* LangGraph 人工确认卡片：敏感工具调用前阻断，等待会话成员确认 */
 .chat-approval {
