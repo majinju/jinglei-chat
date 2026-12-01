@@ -63,6 +63,36 @@ test('rag: query 非 2xx 抛 RagError，错误不泄露 apiKey', async () => {
   });
 });
 
+test('rag: 上游 500 原始 JSON 转成友好提示，不把内部错误抛给模型', async () => {
+  const body = {
+    id: 'f521dbe1-5b0b-458b-9973-fa506ece7075',
+    type: 'abort',
+    textResponse: null,
+    sources: [],
+    close: true,
+    error: 'No OpenAI API key was set.',
+  };
+  const { impl } = fakeFetch([jsonResponse(body, 500)]);
+  const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'test-key-12345', workspace: 'kb', fetchImpl: impl });
+  await assert.rejects(() => client.query('x'), (e) => {
+    assert.equal(e.code, 'BAD_STATUS');
+    assert.match(e.message, /未配置大模型密钥/);
+    assert.ok(!e.message.includes('textResponse'));
+    assert.ok(!e.message.includes('f521dbe1'));
+    return true;
+  });
+});
+
+test('rag: 上游普通错误只保留 error 字段，不泄漏其他内部字段', async () => {
+  const { impl } = fakeFetch([jsonResponse({ error: 'workspace not found', id: 'internal-id' }, 404)]);
+  const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'test-key-12345', workspace: 'kb', fetchImpl: impl });
+  await assert.rejects(() => client.query('x'), (e) => {
+    assert.match(e.message, /workspace not found/);
+    assert.ok(!e.message.includes('internal-id'));
+    return true;
+  });
+});
+
 test('rag: 列出工作区与文档（AnythingLLM 文档在工作区详情里）', async () => {
   const { impl, calls } = fakeFetch([
     jsonResponse({ workspaces: [{ slug: 'kb', name: '知识库' }] }),

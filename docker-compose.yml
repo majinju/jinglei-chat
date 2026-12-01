@@ -74,6 +74,13 @@ services:
       - AUTH_TOKEN=${RAG_UI_TOKEN}
       - JWT_SECRET=${RAG_JWT_SECRET}
       - STORAGE_DIR=/app/server/storage
+      # 必须显式配置 LLM provider：缺省 AnythingLLM 会用 OpenAI 且无 key，
+      # 导致 /workspace/{slug}/chat 返回 500 "No OpenAI API key was set."（知识库检索失效）。
+      # 复用 webth 的智谱 OpenAI 兼容配置；文档向量沿用 native embedder，不受影响。
+      - LLM_PROVIDER=generic-openai
+      - GENERIC_OPEN_AI_BASE_PATH=${LLM_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      - GENERIC_OPEN_AI_API_KEY=${LLM_API_KEY}
+      - GENERIC_OPEN_AI_MODEL_PREF=${LLM_MODEL:-glm-4-flash}
     ports:
       - "3011:3001"
     volumes:
