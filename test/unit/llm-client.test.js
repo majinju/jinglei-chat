@@ -39,6 +39,7 @@ test('llm-client: 普通文本成功，校验请求体/头/URL 与默认参数',
   const result = await client.chat({ messages: [{ role: 'user', content: 'hi' }] });
 
   assert.equal(result.content, '你好');
+  assert.equal(result.think, '内部思考过程');
   assert.deepEqual(result.toolCalls, []);
   assert.deepEqual(result.usage, payload.usage);
   assert.equal(result.raw, payload);
@@ -55,6 +56,16 @@ test('llm-client: 普通文本成功，校验请求体/头/URL 与默认参数',
   assert.equal(sent.tool_choice, undefined);
   assert.equal(sent.temperature, undefined);
   assert.equal(sent.max_tokens, undefined);
+});
+
+test('llm-client: 把 content 里的 <think> 拆成 think，不混入可见答案', async () => {
+  const { fetchImpl } = captureFetch(fakeResponse({
+    body: { choices: [{ message: { role: 'assistant', content: '<think>先想想</think>答案是 42' } }] },
+  }));
+  const client = createLlmClient({ apiKey: 'test-key', fetchImpl });
+  const result = await client.chat({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(result.content, '答案是 42');
+  assert.equal(result.think, '先想想');
 });
 
 test('llm-client: 自定义 baseUrl 去尾斜杠，并映射 tools/tool_choice/temperature/maxTokens', async () => {

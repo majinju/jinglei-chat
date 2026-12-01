@@ -70,8 +70,8 @@ test('reply 用系统提示词与会话历史构造上下文', async () => {
 test('reply 执行工具调用后再生成最终回复', async () => {
   const db = fakeDb([{ senderId: 2, content: '打开风扇', kind: 'text' }]);
   const llm = fakeLlm([
-    { content: null, toolCalls: [{ id: 'c1', name: 'fan.set', arguments: { action: 'on' } }] },
-    { content: '风扇已打开', toolCalls: [] },
+    { content: null, think: '先调用风扇工具', toolCalls: [{ id: 'c1', name: 'fan.set', arguments: { action: 'on' } }] },
+    { content: '风扇已打开', think: '工具已执行，回复用户', toolCalls: [] },
   ]);
   const defs = [{ type: 'function', function: { name: 'fan.set' } }];
   const tools = fakeTools(defs, { 'fan.set': { ok: true, summary: '风扇已启动' } });
@@ -81,6 +81,7 @@ test('reply 执行工具调用后再生成最终回复', async () => {
 
   assert.equal(out.content, '风扇已打开');
   assert.deepEqual(out.actions, [{ ok: true, summary: '风扇已启动' }]);
+  assert.equal(out.think, '先调用风扇工具\n\n工具已执行，回复用户');
   assert.equal(llm.calls[0].tools.length, 1);
   assert.equal(tools.invoked.length, 1);
   assert.deepEqual(tools.invoked[0], ['fan.set', { action: 'on' }]);

@@ -14,6 +14,7 @@ function fresh() {
       name TEXT NOT NULL, description TEXT, avatar_url TEXT, system_prompt TEXT,
       model TEXT, temperature REAL DEFAULT 0.7, max_tokens INTEGER DEFAULT 1024,
       tools_json TEXT DEFAULT '[]', welcome_message TEXT, automation_json TEXT DEFAULT '[]',
+      memory_rules_json TEXT DEFAULT '{}',
       enabled INTEGER DEFAULT 1, created_by INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       FOREIGN KEY(user_id) REFERENCES users(id)
     );

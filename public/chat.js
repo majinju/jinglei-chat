@@ -97,6 +97,16 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   // ---------- 消息气泡 ----------
+  // 思考过程默认折叠，像 harness 一样可主动展开；不混入可见正文。
+  function thinkBlock(think) {
+    const text = typeof think === 'string' ? think.trim() : '';
+    if (!text) return '';
+    return `<div class="chat-think">
+      <button type="button" class="chat-think-toggle" aria-expanded="false">💭 思考过程 <span>展开</span></button>
+      <div class="chat-think-body hidden">${esc(text)}</div>
+    </div>`;
+  }
+
   function bubbleHtml(msg, mine, index, list) {
     const time = msg.createdAt ? new Date(msg.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
     let body = '';
@@ -164,7 +174,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       </button>`;
     } else if (msg.kind === 'agent-action') {
       const ok = msg.meta?.ok !== false;
-      body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>`;
+      body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>${thinkBlock(msg.meta?.think)}`;
     } else if (msg.kind === 'call') {
       const m = msg.meta || {};
       const callName = m.callKind === 'video' ? '视频通话' : '语音通话';
@@ -173,7 +183,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const kind = m.callKind === 'video' ? 'video' : 'voice';
       body = `<button class="chat-call-msg" type="button" data-call-record="1" data-call-kind="${kind}" title="点击重新发起${callName}">${icon} ${callName} · ${detail}</button>`;
     } else {
-      body = esc(msg.content);
+      body = esc(msg.content) + thinkBlock(msg.meta?.think);
     }
     const senderName = mine ? '我' : (msg.senderName || friendName(msg.senderId));
     const senderUser = mine ? (state.me || { name: '我' }) : (friendOf(msg.senderId) || { name: senderName });
@@ -1656,6 +1666,15 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const callCard = e.target.closest?.('[data-group-call]');
       if (callCard?.dataset.groupCall) {
         onGroupCall?.join?.(callCard.dataset.groupCall, callCard.dataset.groupCallVideo === '1');
+        return;
+      }
+      const thinkToggle = e.target.closest?.('.chat-think-toggle');
+      if (thinkToggle) {
+        const box = thinkToggle.closest('.chat-think');
+        const body = box?.querySelector('.chat-think-body');
+        const hidden = body?.classList.toggle('hidden');
+        thinkToggle.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+        thinkToggle.querySelector('span')?.replaceWith(Object.assign(document.createElement('span'), { textContent: hidden ? '展开' : '收起' }));
       }
     });
     // 私聊窗口

@@ -255,6 +255,9 @@
     if (!discoveredTools.some((t) => t.name === 'knowledge.search')) {
       discoveredTools.push({ name: 'knowledge.search', description: '内置：检索 AnythingLLM 知识库（需已配置）' });
     }
+    if (!discoveredTools.some((t) => t.name === 'memory.write')) {
+      discoveredTools.push({ name: 'memory.write', description: '内置：AI 主动维护当前用户的长期记忆（增/改/删/查）' });
+    }
     box.innerHTML = discoveredTools.map((t) => (
       `<label title="${esc(t.description || t.name)}"><input type="checkbox" class="aa-tool-cb" value="${esc(t.name)}"> ${esc(t.name)}</label>`
     )).join('') + '<span style="font-size:12px;color:var(--muted)">未发现的工具可在下方手动填写</span>';
@@ -321,6 +324,7 @@
     $('#aaAgentTemp').value = a.temperature ?? 0.7;
     $('#aaAgentTempVal').textContent = $('#aaAgentTemp').value;
     $('#aaAgentMaxTokens').value = a.maxTokens ?? '';
+    $('#aaAgentMemMax').value = a.memoryRules?.maxCount ?? 100;
     $('#aaAgentAvatar').value = a.avatarUrl || '';
     showAvatar(a.avatarUrl || '');
     $('#aaAgentWelcome').value = a.welcomeMessage || '';
@@ -345,6 +349,7 @@
     $('#aaAgentTempVal').textContent = '0.7';
     showAvatar('');
     $('#aaAgentMaxTokens').value = '4096';
+    $('#aaAgentMemMax').value = '100';
     $('#aaAgentEnabled').checked = true;
     document.querySelectorAll('#aaAgentToolsDiscovered .aa-tool-cb').forEach((cb) => { cb.checked = false; });
   }
@@ -364,6 +369,9 @@
       maxTokens: Number($('#aaAgentMaxTokens').value) || 0,
       tools: Array.from(new Set([...manual, ...checked])),
       welcomeMessage: $('#aaAgentWelcome').value.trim(),
+      memoryRules: {
+        maxCount: Math.max(1, Math.min(1000, Number($('#aaAgentMemMax').value) || 100)),
+      },
       enabled: $('#aaAgentEnabled').checked,
     };
     if (editingAgentId != null) body.id = editingAgentId;
@@ -526,12 +534,17 @@
         <td>${count}</td>
         <td class="aa-ops">
           <button class="aa-btn ghost" type="button" data-mcp-edit="${i}">编辑</button>
+          <button class="aa-btn ghost" type="button" data-mcp-install="${i}">安装依赖</button>
           <button class="aa-btn ghost" type="button" data-mcp-refresh="${i}">刷新工具</button>
           <button class="aa-btn danger" type="button" data-mcp-del="${i}">删除</button>
         </td>
       </tr>${detail}`;
     }).join('');
     body.querySelectorAll('[data-mcp-edit]').forEach((b) => b.addEventListener('click', () => fillMcpForm(Number(b.dataset.mcpEdit))));
+    body.querySelectorAll('[data-mcp-install]').forEach((b) => b.addEventListener('click', () => {
+      editingMcpId = mcpServers[Number(b.dataset.mcpInstall)]?.id ?? null;
+      installMcp().catch((e) => msg(e.message, true));
+    }));
     body.querySelectorAll('[data-mcp-refresh]').forEach((b) => b.addEventListener('click', () => {
       refreshMcp(Number(b.dataset.mcpRefresh)).catch((e) => msg(e.message, true));
     }));

@@ -43,13 +43,14 @@ test('rag: query 走 Bearer 鉴权并返回答案与引用', async () => {
   assert.equal(body.mode, 'query');
 });
 
-test('rag: query 剥离模型 think 标签，只返回可见答案', async () => {
+test('rag: query 把 think 单独拆出，可见答案保持干净', async () => {
   const { impl } = fakeFetch([
-    jsonResponse({ textResponse: '<think>不要暴露推理过程</think>根据规定，年假 5 天', sources: [] }),
+    jsonResponse({ textResponse: '<think>先查手册中的年假条款</think>根据规定，年假 5 天', sources: [] }),
   ]);
   const client = createRagClient({ baseUrl: 'http://x/api/v1', apiKey: 'k', workspace: 'kb', fetchImpl: impl });
   const result = await client.query('年假几天');
   assert.equal(result.answer, '根据规定，年假 5 天');
+  assert.equal(result.think, '先查手册中的年假条款');
   assert.ok(!result.answer.includes('<think>'));
 });
 

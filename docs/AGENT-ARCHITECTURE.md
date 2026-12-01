@@ -192,7 +192,13 @@ sequenceDiagram
 - P20 真机验收：`test/manual/p20-verify.js`，**12/12 通过**，证据 `test-artifacts/p20/`。覆盖：设置页（PC + 移动端二级菜单）返回按钮、通话按钮统一到聊天窗口右上角并取消工具栏重复项、私聊/群聊通话按钮互斥显示、右上角语音按钮真实触发呼叫。
 - P21 真机验收：`test/manual/p21-memory-verify.js`，**12/12 通过**，证据 `test-artifacts/p21-memory/`。覆盖：智能体记忆按 `(userId, agentUserId)` 隔离、用户侧与管理端增删改查、用户侧越权防护（body 伪造 userId 无效）、管理端切用户不串记忆、设置页记忆分区。记忆在 `engine.reply` 里并行读取并注入 systemPrompt，读取失败降级为无记忆不影响回复。
 - 本地全量：`npm test` **259 项，227 pass / 0 fail / 32 skip**（新增 6 项记忆单元测试）。
-- P22（RAG 知识库检索修复）：根因是 AnythingLLM 容器 LLM 配置缺失——`docker-compose.yml` 从未注入 provider，`system_settings` 表仅剩 3 条记录，容器缺省走 OpenAI 且无 key，`/workspace/{slug}/chat` 返回 500 `No OpenAI API key was set.`。修复：compose 为 `anythingllm` 显式配置 `LLM_PROVIDER=generic-openai` + `GENERIC_OPEN_AI_BASE_PATH/API_KEY/MODEL_PREF`，复用 webth 的智谱 OpenAI 兼容配置（现有文档向量用 native embedder，无需重嵌）；`.env.example` 补齐 `RAG_BASE_URL/RAG_API_KEY/RAG_WORKSPACE` 并说明两类密钥区别；`rag-client.js` 把上游原始 JSON 错误映射为友好提示，避免上游内部错误泄漏给模型。本地全量：`npm test` **261 项，229 pass / 0 fail / 32 skip**（新增 2 项错误脱敏单元测试）。真机验收：`test/manual/agent-knowledge-chat-check.js` 通过（Edge，管理员 session）——本次新增回执为「工具已执行：知识库答案：…（来源：内部手册.txt、知识文档.txt）」，智能体回复正确引用年假天数与来源；验收脚本同步修正为只认本次新增回执/回复（避免历史失败回执误判），并支持 `VERIFY_SESSION` 登录。验收 session 已撤销。
+- P22（RAG 知识库检索修复）：根因是 AnythingLLM 容器 LLM 配置缺失——`docker-compose.yml` 从未注入 provider，`system_settings` 表仅剩 3 条记录，容器缺省走 OpenAI 且无 key，`/workspace/{slug}/chat` 返回 500 `No OpenAI API key was set.`。修复：compose 为 `anythingllm` 显式配置 `LLM_PROVIDER=generic-openai` + `GENERIC_OPEN_AI_BASE_PATH/API_KEY/MODEL_PREF`，复用 webth 的智谱 OpenAI 兼容配置（现有文档向量用 native embedder，无需重嵌）；`.env.example` 补齐 `RAG_BASE_URL/RAG_API_KEY/RAG_WORKSPACE` 并说明两类密钥区别；`rag-client.js` 把上游原始 JSON 错误映射为友好提示，避免上游内部错误泄漏给模型。本地全量：`npm test` **268 项，236 pass / 0 fail / 32 skip**（含 P22 新增 2 项错误脱敏、5 项记忆工具、1 项 llm think、1 项 RAG think 与 1 项 dm-hook think 测试）。真机验收：`test/manual/agent-knowledge-chat-check.js` 通过（Edge，管理员 session）——本次新增回执为「工具已执行：知识库答案：…（来源：内部手册.txt、知识文档.txt）」，智能体回复正确引用年假天数与来源；验收脚本同步修正为只认本次新增回执/回复（避免历史失败回执误判），并支持 `VERIFY_SESSION` 登录。验收 session 已撤销。
+
+## 7.1 P22 补充：MCP 样例、思考过程与主动记忆
+
+- **MCP 样例**：空库启动时种子化一条「MQTT MCP（样例）」外部 stdio MCP 记录（`runtime.js`），管理页不再显示「暂无 MCP 服务」；列表新增「安装依赖」按钮，走 `/api/admin/mcp/:id/install` 在线拉取依赖（npx/uvx 预拉取或本地 `npm install`）。环境变量回退仍保留为运行兜底。
+- **思考过程**：`llm-client.js` 从 `reasoning_content` 与 `<think>` 标签抽取思考，`engine.reply` 多轮收集并通过 `dm-hook` 写入消息 `meta.think`（可见 `content` 保持干净）；`rag-client.js` 把知识库答案拆为 `answer/think`。前端 `bubbleHtml` 渲染 `.chat-think` 折叠块，默认收起、点击展开（与普通附件折叠一致）。
+- **主动记忆**：新增 `memory.write` 工具（增/改/删/查），归属强制取运行时 `ctx.userId`/`ctx.agent.userId`，忽略模型伪造的归属参数；勾选白名单后模型在用户表达偏好/要求记住时主动写入。`agents.memory_rules_json` 存维护规则（当前 `maxCount`，默认 100、上限 1000），`memoryStore.create` 超限时淘汰最旧记忆；`promptFor` 按规则限制注入条数（上限 50）。管理端智能体表单提供「记忆上限」输入与工具勾选项。两套 DDL 与老库补列同步完成。
 
 ## 8. P17 补充：群聊与全场景 @机器人
 

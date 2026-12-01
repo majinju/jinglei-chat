@@ -518,6 +518,23 @@ body {
 }
 .chat-action.failed { border-left-color: var(--danger); }
 
+/* 智能体思考过程：默认折叠，点击标题展开/收起（不污染可见答案） */
+.chat-think { margin-top: 6px; max-width: 100%; }
+.chat-think-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--muted);
+  font-size: 11px; line-height: 1.4; padding: 3px 8px; cursor: pointer;
+}
+.chat-think-toggle:hover { color: var(--text); }
+.chat-think-toggle span { color: var(--accent); }
+.chat-think-body {
+  margin-top: 5px; padding: 8px 10px; border-left: 2px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--surface-2);
+  color: var(--muted); font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto;
+}
+
 .chat-emoji-picker {
   display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 14px;
   border-top: 1px solid var(--line); background: var(--surface-2); flex-shrink: 0;

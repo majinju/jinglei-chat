@@ -120,6 +120,20 @@ test('工具动作以独立消息回写会话', async () => {
   assert.equal(calls.appended[1].meta.summary, '风扇已启动');
 });
 
+test('思考过程写入 meta.think，不污染可见正文', async () => {
+  const { hook, calls } = setup({
+    replyResult: {
+      content: '已打开', think: '先看看工具列表',
+      actions: [{ ok: true, summary: '风扇已启动', think: '调用 mqtt_send' }],
+    },
+  });
+  await hook.afterDmSend({ fromUserId: 2, toUserId: 7, convId: 'dm:2:7', message: { kind: 'text', content: '开风扇' } });
+  assert.equal(calls.appended[0].content, '已打开');
+  assert.equal(calls.appended[0].meta.think, '先看看工具列表');
+  assert.equal(calls.appended[1].meta.think, '调用 mqtt_send');
+  assert.ok(!calls.appended[0].content.includes('先看看'));
+});
+
 test('停用的智能体不生成回复', async () => {
   const { hook, engine } = setup({ agent: { userId: 7, enabled: false } });
   await hook.afterDmSend({ fromUserId: 2, toUserId: 7, convId: 'dm:2:7', message: { kind: 'text' } });
