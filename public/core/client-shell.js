@@ -154,6 +154,7 @@
    */
   prototype._closeAppsPanel = function () {
     this.dom.appsView?.classList.add('hidden');
+    this.dom.appsViewBack?.classList.add('hidden');
     const frame = this.dom.appsFrame;
     if (!frame) return;
     // 通话中（应用页里正与客服通话）不能卸载 iframe，也不能让它被 display:none 冻结：
@@ -243,6 +244,14 @@
     document.getElementById('momentsBack')?.addEventListener('click', () => {
       if (!window.WebthNavigation?.back?.()) this._switchNav('apps');
     });
+    // P19：所有应用子功能页左上角返回按钮（客服/对接/智能体/知识库/用户管理）
+    this.dom.appsViewBack?.addEventListener('click', () => {
+      if (!window.WebthNavigation?.back?.()) {
+        this._appsSubOpen = false;
+        this._closeAppsPanel();
+        this._switchNav('apps');
+      }
+    });
     this.dom.navMeet.addEventListener('click', () => this._switchNav('meet'));
     // 兼容钩子：旧测试/快捷键用 tabCall/tabMeeting 触发，映射到新导航
     this.dom.tabCall.addEventListener('click', () => this._switchNav('chat'));
@@ -280,6 +289,8 @@
     });
     this.dom.appShell?.classList.toggle('apps-meet', isMeet);
     this.dom.appShell?.classList.toggle('apps-moments', isMoments);
+    // P19：会议/聊聊有各自的返回按钮；iframe 类子功能用 appsViewBack
+    this.dom.appsViewBack?.classList.toggle('hidden', isMeet || isMoments);
     this.dom.viewMeet?.classList.toggle('hidden', !isMeet);
     this.dom.momentsView?.classList.toggle('hidden', !isMoments);
     this.dom.appsView?.classList.toggle('hidden', isMeet || isMoments);

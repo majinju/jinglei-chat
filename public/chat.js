@@ -11,7 +11,7 @@
  * 门面：window.__voiceClient 不变；本模块挂在 client.chat。
  */
 
-function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMessage, onCallFriend, onViewChanged }) {
+function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMessage, onCallFriend, onGroupCall, onViewChanged }) {
   const PAGE_SIZE = 20; // P8：聊天记录分页大小
 
   const state = {
@@ -154,6 +154,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       </button>${v.transcript ? `<div class="chat-voice-transcript">${esc(v.transcript)}</div>` : ''}`;
     } else if (msg.kind === 'emoji') {
       body = `<span class="chat-emoji">${esc(msg.content)}</span>`;
+    } else if (msg.kind === 'group-call') {
+      const m = msg.meta || {};
+      const label = m.video ? '群视频通话' : '群语音通话';
+      body = `<button class="chat-call-msg group-call-card" type="button" data-group-call="${esc(String(m.roomId || ''))}" data-group-call-video="${m.video ? '1' : '0'}" title="点击加入${label}">
+        <span class="group-call-icon">${m.video ? '🎥' : '📞'}</span>
+        <span class="group-call-text"><b>${esc(msg.content || label)}</b><small>点击加入 · 会议号 ${esc(String(m.roomId || ''))}</small></span>
+        <span class="group-call-join">加入</span>
+      </button>`;
     } else if (msg.kind === 'agent-action') {
       const ok = msg.meta?.ok !== false;
       body = `<div class="chat-action${ok ? '' : ' failed'}" data-agent-action="1">⚙️ ${ok ? '工具已执行' : '工具未执行'}：${esc(msg.meta?.summary || msg.content || '已执行')}</div>`;
@@ -495,6 +503,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (win) win.classList.remove('hidden');
     el('chatEmpty')?.classList.add('hidden');
     el('groupInfoBtn')?.classList.remove('hidden');
+    el('groupCallVoice')?.classList.remove('hidden');
+    el('groupCallVideo')?.classList.remove('hidden');
     const title = el('chatTitle'); if (title) title.textContent = name || `群聊 ${gid}`;
     const sub = el('chatSub'); if (sub) sub.textContent = '群聊';
     renderGroup();
@@ -511,6 +521,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     state.groupMessages = [];
     state.pendingGroupCreate = false;
     el('groupInfoBtn')?.classList.add('hidden');
+    el('groupCallVoice')?.classList.add('hidden');
+    el('groupCallVideo')?.classList.add('hidden');
   }
 
   function pushGroupMessage(gid, msg) {
@@ -554,16 +566,27 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const kw = String(el('gdMemberSearch')?.value || '').trim().toLowerCase();
     const members = (g.members || []).filter((m) => !kw
       || [m.name].some((v) => String(v || '').toLowerCase().includes(kw)));
+    const me = g.members?.find((m) => Number(m.userId) === state.myUserId);
+    const canManage = ['owner', 'admin'].includes(me?.role);
     box.innerHTML = members.map((m) => {
       const avatar = window.jingleiChatUtil?.avatarHtml
         ? window.jingleiChatUtil.avatarHtml({ name: m.name, avatarUrl: m.avatarUrl }, 'gd-member-avatar', m.name || '成员')
         : `<span class="gd-member-avatar">${esc(String(m.name || '成')[0])}</span>`;
+      const canRemove = canManage && Number(m.userId) !== state.myUserId
+        && m.role !== 'owner' && !(me?.role === 'admin' && m.role === 'admin');
       return `<div class="gd-member-row">
         ${avatar}
         <span class="gd-member-name">${esc(m.name || String(m.userId))}${m.role === 'owner' ? '<em class="gd-owner-tag">群主</em>' : ''}</span>
         <span class="gd-member-uid">${m.accountType === 3 ? '智能体' : '成员'}</span>
+        ${canRemove ? `<button class="gd-member-remove" type="button" data-kick="${Number(m.userId)}" title="移出群聊">移除</button>` : ''}
       </div>`;
     }).join('') || '<div class="section-hint">没有匹配的群成员</div>';
+    box.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => {
+      const uid = Number(b.dataset.kick);
+      const member = g.members.find((m) => Number(m.userId) === uid);
+      if (!window.confirm(`确认将「${member?.name || uid}」移出群聊？`)) return;
+      send({ type: 'group-kick', groupId: g.id, userId: uid });
+    }));
   }
 
   /** 邀请好友列表：仅好友、排除已在群里的、支持搜索 */
@@ -585,25 +608,29 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   function renderGroupDetail(g) {
     const set = (id, text) => { const e = el(id); if (e) e.textContent = text; };
     set('gdName', g.name || '');
+    set('gdDesc', g.description || '暂无群描述');
     set('gdCreated', g.createdAt ? new Date(g.createdAt).toLocaleString('zh-CN') : '—');
     set('gdOwner', g.members?.find((m) => Number(m.userId) === Number(g.ownerId))?.name || String(g.ownerId));
     set('gdCount', `${g.memberCount || 0} 人`);
     renderGroupMemberList(g);
-    el('gdInvitePanel')?.classList.add('hidden');
+    el('gdEditPanel')?.classList.add('hidden');
     if (el('gdInviteSearch')) el('gdInviteSearch').value = '';
-    const dissolve = el('gdDissolveBtn');
-    if (dissolve) dissolve.classList.toggle('hidden', Number(g.ownerId) !== state.myUserId);
-    if (dissolve?.classList.contains('hidden')) el('gdInviteBtn')?.classList.add('hidden');
-    else el('gdInviteBtn')?.classList.remove('hidden');
+    const me = g.members?.find((m) => Number(m.userId) === state.myUserId);
+    const canManage = ['owner', 'admin'].includes(me?.role);
+    el('gdEditBtn')?.classList.toggle('hidden', !canManage);
+    el('gdInviteBtn')?.classList.toggle('hidden', !canManage);
+    el('gdDissolveBtn')?.classList.toggle('hidden', Number(g.ownerId) !== state.myUserId);
   }
 
   function createGroupFromModal() {
     const name = el('groupNameInput')?.value?.trim();
     if (!name) { say('请输入群名称'); return; }
+    const description = el('groupDescInput')?.value?.trim() || '';
     const ids = [...document.querySelectorAll('#groupMemberPicker input[data-member]:checked')].map((x) => Number(x.value));
     state.pendingGroupCreate = true;
-    send({ type: 'group-create', name, memberIds: ids });
+    send({ type: 'group-create', name, description, memberIds: ids });
     el('groupModal')?.classList.add('hidden');
+    if (el('groupDescInput')) el('groupDescInput').value = '';
   }
 
   function dissolveCurrentGroup() {
@@ -867,11 +894,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       <div class="contact-row${isStar ? ' starred' : ''}" data-friend="${Number(f.id)}" data-name="${esc(displayName(f))}">
         ${avatarOf(f, `contact-avatar${f.online ? '' : ' offline'}`, displayName(f))}
         <span class="contact-main">
-          <span class="contact-name">${esc(displayName(f))}${f.remark ? `<em class="pending-tag">${esc(f.name || '')}</em>` : ''}</span>
-          <span class="contact-sub">${esc(f.phone || f.email || '')}</span>
+          <span class="contact-name">
+            <span class="contact-name-text">${esc(displayName(f))}${f.remark ? `<em class="pending-tag">${esc(f.name || '')}</em>` : ''}</span>
+            <button class="contact-star${isStar ? ' on' : ''}" type="button" data-star="${Number(f.id)}" title="${isStar ? '取消星标' : '设为星标'}">${isStar ? '★' : '☆'}</button>
+          </span>
+          <span class="contact-sub">${esc(f.phone || f.email || '')}${f.online ? '<i class="contact-online-tag">在线</i>' : ''}</span>
         </span>
-        <button class="contact-star${isStar ? ' on' : ''}" type="button" data-star="${Number(f.id)}" title="${isStar ? '取消星标' : '设为星标'}">${isStar ? '★' : '☆'}</button>
-        <span class="contact-status${f.online ? ' on' : ''}" title="${f.online ? '在线' : '离线'}"></span>
         <span class="contact-actions">
           <button class="btn btn-ghost btn-sm" data-call-friend="${Number(f.id)}" title="语音通话">呼叫</button>
           <button class="btn btn-primary btn-sm" data-dm="${Number(f.id)}">私聊</button>
@@ -1081,6 +1109,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         const sub = el('chatSub'); if (sub) sub.textContent = `群聊 · ${msg.group.memberCount} 人`;
         renderGroup();
         if (!el('groupDetailView')?.classList.contains('hidden')) renderGroupDetail(msg.group);
+        return true;
+      }
+      case 'group-kicked': {
+        if (Number(state.currentGroupId) !== Number(msg.groupId)) return true;
+        notify('你已被移出该群聊');
+        closeGroup();
+        closeDm();
         return true;
       }
       case 'chat-history-result': {
@@ -1434,6 +1469,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     send({ type: 'group-send', groupId: gid, kind, content, meta, clientMid: mid() });
   }
 
+  /** P19：向群里广播群通话邀请卡片，成员点击即可加入 */
+  function sendGroupCallCard(gid, roomId, video, groupName) {
+    send({ type: 'group-send', groupId: Number(gid), kind: 'group-call',
+      content: `${state.me?.name || '群成员'}发起了群${video ? '视频' : '语音'}通话`,
+      meta: { roomId: String(roomId), video: Boolean(video), groupName: groupName || '' },
+      clientMid: mid() });
+  }
+
   function sendRoom(kind, content, meta) {
     const roomId = getRoomId();
     if (!roomId) { say('请先加入会议'); return; }
@@ -1601,7 +1644,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     // 语音气泡是动态渲染的：事件委托只绑定一次，避免每次 renderDm 重复绑定导致播放被立刻暂停
     el('chatLog')?.addEventListener('click', (e) => {
       const bubble = e.target.closest?.('.chat-voice-bubble');
-      if (bubble?.dataset.voiceUrl) playVoice(bubble.dataset.voiceUrl, bubble);
+      if (bubble?.dataset.voiceUrl) { playVoice(bubble.dataset.voiceUrl, bubble); return; }
+      const callCard = e.target.closest?.('[data-group-call]');
+      if (callCard?.dataset.groupCall) {
+        onGroupCall?.join?.(callCard.dataset.groupCall, callCard.dataset.groupCallVideo === '1');
+      }
     });
     // 私聊窗口
     const form = el('chatForm');
@@ -1648,7 +1695,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const picker = el('chatEmojiPicker');
       if (!picker) return;
       picker.classList.toggle('hidden');
-      buildEmojiPicker(picker, (e) => sendDm('emoji', e));
+      buildEmojiPicker(picker, (emoji) => {
+        if (state.currentGroupId) sendGroup('emoji', emoji);
+        else sendDm('emoji', emoji);
+      });
     });
     el('chatVoiceBtn')?.addEventListener('click', () => {
       if (state.voice?.mode === 'asr') void stopVoice();
@@ -1676,21 +1726,41 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('gdMemberSearch')?.addEventListener('input', () => { if (state.groupDetail) renderGroupMemberList(state.groupDetail); });
     el('gdInviteSearch')?.addEventListener('input', renderGroupInviteList);
     el('groupInfoBtn')?.addEventListener('click', () => openGroupModal('detail'));
+    el('groupCallVoice')?.addEventListener('click', () => onGroupCall?.start?.(state.currentGroupId, false));
+    el('groupCallVideo')?.addEventListener('click', () => onGroupCall?.start?.(state.currentGroupId, true));
     el('groupModalClose')?.addEventListener('click', () => el('groupModal')?.classList.add('hidden'));
     el('groupCreateSubmit')?.addEventListener('click', createGroupFromModal);
     el('gdDissolveBtn')?.addEventListener('click', dissolveCurrentGroup);
-    el('gdInviteBtn')?.addEventListener('click', () => {
-      el('gdInvitePanel')?.classList.remove('hidden');
+    // P19：群资料编辑
+    el('gdEditBtn')?.addEventListener('click', () => {
+      const g = state.groupDetail;
+      if (!g) return;
+      el('gdEditName').value = g.name || '';
+      el('gdEditDesc').value = g.description || '';
+      el('gdEditPanel')?.classList.remove('hidden');
+    });
+    el('gdEditCancel')?.addEventListener('click', () => el('gdEditPanel')?.classList.add('hidden'));
+    el('gdEditSave')?.addEventListener('click', () => {
+      const name = el('gdEditName')?.value?.trim();
+      if (!name) { say('请输入群名称'); return; }
+      send({ type: 'group-update', groupId: state.currentGroupId, name, description: el('gdEditDesc')?.value?.trim() || '' });
+      el('gdEditPanel')?.classList.add('hidden');
+    });
+    // P19：独立邀请弹窗（移动端全屏子页面）
+    const openInvite = () => {
+      el('groupInviteModal')?.classList.remove('hidden');
       if (el('gdInviteSearch')) el('gdInviteSearch').value = '';
       renderGroupInviteList();
-    });
-    el('gdInviteCancel')?.addEventListener('click', () => el('gdInvitePanel')?.classList.add('hidden'));
+    };
+    const closeInvite = () => el('groupInviteModal')?.classList.add('hidden');
+    el('gdInviteBtn')?.addEventListener('click', openInvite);
+    el('gdInviteBack')?.addEventListener('click', closeInvite);
+    el('gdInviteClose')?.addEventListener('click', closeInvite);
     el('gdInviteSubmit')?.addEventListener('click', () => {
       const ids = [...document.querySelectorAll('#gdInviteList input[data-gd-invite]:checked')].map((x) => Number(x.value));
       if (!ids.length) { say('请先勾选要邀请的好友'); return; }
       send({ type: 'group-invite', groupId: state.currentGroupId, memberIds: ids });
-      el('gdInvitePanel')?.classList.add('hidden');
-      el('groupModal')?.classList.add('hidden');
+      closeInvite();
     });
     el('convFilter')?.addEventListener('input', renderConvList);
     // P8 需求9：启动时清掉浏览器对搜索框的自动填充（误当用户名）
@@ -1804,7 +1874,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   return {
     onMessage, bindUI, onRoomJoined, openDm, closeDm, refresh, closeAddFriend,
-    closeContactProfile,
+    closeContactProfile, sendGroupCallCard,
     getState: () => state,
     setMyUserId: (id) => { state.myUserId = id; window.JingleiLocal?.init?.(id).catch(() => {}); },
     setMe: (u) => { state.me = u || null; },

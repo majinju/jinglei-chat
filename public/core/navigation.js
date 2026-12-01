@@ -118,16 +118,21 @@
       return true;
     }
     if (entry?.key === 'appframe' || (c?.activeNav === 'apps' && c?._appsSubOpen)) {
+      // P19：返回应用中心二级菜单——彻底收起 iframe 视图，移动端让列表栏恢复显示。
+      // 关键：必须先 _closeAppsPanel 再 _switchNav，否则 appsView 会以 apps-home 空态
+      // 覆盖在二级菜单上，表现为「第一次返回是空白页」。
       if (c) {
         c._appsSubOpen = false;
         c.activeApp = 'duty';
+        c._closeAppsPanel?.();
         c._switchNav('apps');
       }
       const view = document.getElementById('appsView');
       const frame = document.getElementById('appsFrame');
       if (frame) frame.src = 'about:blank';
-      view?.classList.remove('hidden');
-      view?.classList.add('apps-home');
+      // PC 保留 apps-home 提示态；移动端列表栏已恢复，appsView 必须彻底隐藏
+      if (isMobile()) view?.classList.add('hidden');
+      else if (view && !view.classList.contains('apps-home')) view.classList.add('apps-home');
       if (c?.dom?.appsViewTitle) c.dom.appsViewTitle.textContent = '应用中心';
       document.querySelectorAll('.apps-nav-item, .apps-switch-item').forEach((b) => b.classList.remove('active'));
       c?.chat?.refresh?.();

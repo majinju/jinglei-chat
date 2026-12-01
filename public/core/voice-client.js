@@ -161,6 +161,7 @@ class VoiceClient {
       appsView: document.getElementById('appsView'),
       appsFrame: document.getElementById('appsFrame'),
       appsViewTitle: document.getElementById('appsViewTitle'),
+      appsViewBack: document.getElementById('appsViewBack'),
       tabCall: document.getElementById('tabCall'),
       panelCall: document.getElementById('panelCall'),
       viewChatList: document.getElementById('viewChatList'),
@@ -171,6 +172,8 @@ class VoiceClient {
       chatWindow: document.getElementById('chatWindow'),
       chatEmpty: document.getElementById('chatEmpty'),
       groupInfoBtn: document.getElementById('groupInfoBtn'),
+      groupCallVoice: document.getElementById('groupCallVoice'),
+      groupCallVideo: document.getElementById('groupCallVideo'),
       contactsEmpty: document.getElementById('contactsEmpty'),
     };
 
@@ -284,6 +287,10 @@ class VoiceClient {
         notify: (msg) => this.showToast(msg),
         notifyMessage: ({ title, body, text, peerId }) => this._notifyMessage({ title, body, text, peerId }),
         onCallFriend: (userId, video) => this._callFriend(userId, video),
+        onGroupCall: {
+          start: (groupId, video) => this._startGroupCall(groupId, video),
+          join: (roomId, video) => this._joinGroupCall(roomId, video),
+        },
         onViewChanged: (v) => this._onChatViewEvent(v),
       });
       this.chat.bindUI();
@@ -1773,6 +1780,31 @@ class VoiceClient {
     this.dom.toast.textContent = message;
     this.dom.toast.classList.remove('hidden');
     this.toastId = setTimeout(() => this.dom.toast.classList.add('hidden'), duration);
+  }
+
+  /**
+   * P19：群语音/视频通话——复用会议 SFU/Mesh，房间号为随机群通话号。
+   * 发起后向群里广播一条 group-call 卡片，成员点击即可加入同一房间。
+   */
+  async _startGroupCall(groupId, video = false) {
+    if (this.state !== 'idle' || this.pc) { this.showToast('请先结束当前通话'); return; }
+    if (this.meetingActive) { this.showToast('已在会议中，可邀请群成员加入当前会议'); return; }
+    if (!this.mediaOk) { this.showToast('当前环境无法使用麦克风，请改用 HTTPS 访问', 5000); return; }
+    const gid = Number(groupId);
+    const roomId = String(Math.floor(100000 + Math.random() * 900000));
+    const groupName = this.chat?.getState?.().groupList?.find((g) => Number(g.id) === gid)?.name || `群${gid}`;
+    // 告知服务层这是一次群通话房间，允许成员无预定会议直接加入
+    this.sendQuiet({ type: 'meeting-start', roomId });
+    await this._doJoin(roomId, `${groupName}群${video ? '视频' : '语音'}`, { video, audio: true });
+    this.chat?.sendGroupCallCard?.(gid, roomId, video, groupName);
+  }
+
+  /** 群成员点击 group-call 卡片加入通话 */
+  async _joinGroupCall(roomId, video = false) {
+    if (this.state !== 'idle' || this.pc) { this.showToast('请先结束当前通话'); return; }
+    if (this.meetingActive) { this.showToast('已在会议中'); return; }
+    if (!this.mediaOk) { this.showToast('当前环境无法使用麦克风，请改用 HTTPS 访问', 5000); return; }
+    await this._doJoin(String(roomId), `群${video ? '视频' : '语音'}通话`, { video, audio: true });
   }
 
   /**
