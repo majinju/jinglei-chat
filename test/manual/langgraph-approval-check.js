@@ -104,6 +104,16 @@ async function runCase(browser, viewport, label) {
   await page.screenshot({ path: path.join(OUT, `${label}-01-pending.png`), fullPage: false });
 
   await page.locator('.chat-approval [data-approval-decision="approve"]').last().click();
+  const locked = await page.evaluate(() => {
+    const box = [...document.querySelectorAll('.chat-approval')].find((el) => el.dataset.approvalState);
+    return {
+      state: box?.dataset.approvalState || '',
+      buttons: document.querySelectorAll('[data-approval-decision]').length,
+      text: box?.textContent || '',
+    };
+  });
+  check(`${label} 点击确认后立即锁定卡片`, locked.state === 'deciding'
+    && locked.buttons === 0 && /正在执行/.test(locked.text), JSON.stringify(locked).slice(0, 120));
   await page.waitForFunction(
     () => [...document.querySelectorAll('.chat-action')].some((el) => el.textContent.includes('已通过模板')),
     null, { timeout: 90000 },

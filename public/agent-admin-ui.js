@@ -132,6 +132,7 @@
 
   // ---------- P21：智能体记忆（按用户 + 智能体隔离） ----------
   let memLoaded = false;
+  let memUsers = [];
   function memSelection() {
     return {
       userId: $('#aaMemUser')?.value || '',
@@ -146,8 +147,14 @@
     const userSel = $('#aaMemUser'), agentSel = $('#aaMemAgent');
     if (userSel) {
       const cur = userSel.value;
-      userSel.innerHTML = '<option value="">— 选择用户 —</option>'
-        + (usersRes.users || []).map((u) => `<option value="${Number(u.id)}">${esc(u.name || u.phone || u.email || ('用户' + u.id))}（#${Number(u.id)}）</option>`).join('');
+    memUsers = usersRes.users || [];
+    const users = memUsers;
+    userSel.innerHTML = '<option value="">— 全部用户 —</option>'
+        + users.map((u) => {
+          const type = Number(u.accountType) || 1;
+          const tag = type === 2 ? '系统' : type === 4 ? '网关' : '';
+          return `<option value="${Number(u.id)}">${esc(u.name || u.phone || u.email || ('用户' + u.id))}（#${Number(u.id)}${tag ? ' · ' + tag : ''}）</option>`;
+        }).join('');
       userSel.value = cur;
     }
     if (agentSel) {
@@ -161,15 +168,21 @@
     const box = $('#aaMemList');
     if (!box) return;
     const { userId, agentUserId } = memSelection();
-    if (!userId || !agentUserId) {
-      box.innerHTML = '<p class="hint">请先选择用户与智能体。</p>';
+    if (!agentUserId) {
+      box.innerHTML = '<p class="hint">请先选择智能体；用户可留空表示查看该智能体的全部用户记忆。</p>';
       return;
     }
-    const url = `/api/admin/memories?userId=${encodeURIComponent(userId)}&agentUserId=${encodeURIComponent(agentUserId)}`;
-    const data = await api(url);
+    const params = [`agentUserId=${encodeURIComponent(agentUserId)}`];
+    if (userId) params.push(`userId=${encodeURIComponent(userId)}`);
+    const data = await api(`/api/admin/memories?${params.join('&')}`);
     const rows = data.memories || [];
+    const userLabel = (id) => {
+      const u = memUsers.find((x) => Number(x.id) === Number(id));
+      return u ? (u.name || u.phone || u.email || `用户${u.id}`) : `用户${id}`;
+    };
     box.innerHTML = rows.length
       ? rows.map((m) => `<div class="aa-mem-row">
+        ${userId ? '' : `<span class="aa-mem-user">${esc(userLabel(m.userId))}（#${Number(m.userId)}）</span>`}
         <span class="aa-mem-text">${esc(m.content)}</span>
         <span class="aa-mem-meta">${m.updatedAt ? new Date(m.updatedAt).toLocaleDateString('zh-CN') : ''}</span>
         <button class="aa-btn ghost aa-mem-edit" type="button" data-id="${Number(m.id)}">编辑</button>

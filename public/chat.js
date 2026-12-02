@@ -13,6 +13,8 @@
 
 function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMessage, onCallFriend, onGroupCall, onViewChanged }) {
   const PAGE_SIZE = 20; // P8：聊天记录分页大小
+  // 人工确认按钮点下后即使 WS 重渲染也不能复活；记录本会话已决过的审批 id。
+  const decidedApprovals = new Set();
 
   const state = {
     myUserId: null,
@@ -173,10 +175,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         <span class="group-call-join">加入</span>
       </button>`;
     } else if (msg.kind === 'agent-action') {
-      const waiting = msg.meta?.approvalId && msg.meta?.approvalStatus === 'pending';
+      const waiting = msg.meta?.approvalId && msg.meta?.approvalStatus === 'pending'
+        && !decidedApprovals.has(String(msg.meta.approvalId));
       const ok = msg.meta?.ok !== false;
       const status = waiting ? '等待人工确认' : ok ? '工具已执行' : '工具未执行';
-      const approval = msg.meta?.approvalId && msg.meta?.approvalStatus === 'pending'
+      const approval = waiting
         ? `<div class="chat-approval" data-approval-id="${esc(msg.meta.approvalId)}">
             <div class="chat-approval-title">⚠️ 需要人工确认</div>
             <div class="chat-approval-desc">${esc(msg.meta.summary || msg.content || '')}</div>
@@ -1670,8 +1673,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   /** LangGraph 人工确认：确认/取消都走后端审批接口，结果由 WS 推回同一会话 */
   async function decideApproval(id, decision, btn) {
-    if (!id || !btn || btn.disabled) return;
-    btn.disabled = true;
+    const box = btn?.closest?.('.chat-approval');
+    if (!id || !btn || !box || box.dataset.approvalState) return;
+    // 后端要等模型恢复图执行才返回（可能几十秒），先锁住整张卡片并给出即时反馈。
+    decidedApprovals.add(String(id));
+    box.dataset.approvalState = 'deciding';
+    const previous = box.innerHTML;
+    box.innerHTML = `<div class="chat-approval-done">${decision === 'approve' ? '已确认，正在执行…' : '已取消'}</div>`;
     try {
       let token = '';
       try { token = localStorage.getItem('jinglei-session-token') || ''; } catch { /* ignore */ }
@@ -1681,12 +1689,17 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         headers: { 'Content-Type': 'application/json', ...(token ? { 'x-session-token': token } : {}) },
         body: JSON.stringify({ decision }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const box = btn.closest('.chat-approval');
-      if (box) box.innerHTML = `<div class="chat-approval-done">${decision === 'approve' ? '已确认，正在执行…' : '已取消'}</div>`;
-    } catch {
-      btn.disabled = false;
-      btn.textContent = '操作失败，重试';
+      if (!res.ok) {
+        const detail = await res.json().catch(() => ({}));
+        throw new Error(detail.message || detail.error || `HTTP ${res.status}`);
+      }
+      box.dataset.approvalState = 'decided';
+    } catch (err) {
+      // 网络/权限失败才恢复按钮，避免用户以为已生效。
+      decidedApprovals.delete(String(id));
+      box.dataset.approvalState = '';
+      box.innerHTML = previous;
+      btn.textContent = `操作失败：${err?.message || '重试'}`;
     }
   }
 

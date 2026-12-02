@@ -143,15 +143,16 @@ sequenceDiagram
 - 敏感工具默认 `fan.set`（`AGENT_APPROVAL_TOOLS` 可配）。模型发出工具调用后，图在真正调用前 `interrupt()`，工具一次都没执行；
 - 会话里落一条 `agent-action` 消息，`meta.approvalId` + `meta.approvalStatus='pending'` 让前端渲染「确认执行 / 取消」按钮；也可直接回复“确认 / 取消”；
 - 两种入口都走 `POST /api/agents/approvals/:id/decide`（会话参与者或管理员），服务端 `Command({resume})` 恢复同一张图：批准后执行工具并把最终结果推回原会话，拒绝则生成 `cancelled` 回执；
-- 记录放在 `lib/agent/approval-store.js`（进程内，TTL 默认 15 分钟）；图状态由 LangGraph `MemorySaver` 持有，进程重启后未决审批会失效——需要跨重启审批时应换持久化 checkpointer。
+- 记录放在 `lib/agent/approval-store.js`，默认 TTL 15 分钟；传入 `db` 时整表序列化到 `agent_approval_state`，重启后仍可查/可审批；
+- 图状态由 `lib/agent/db-checkpointer.js` 持久化到 `agent_graph_state`（复用官方 `MemorySaver` 协议实现，不另起数据库）；工具注册表含函数不能进 checkpoint，按 thread 旁路保存，重启后由 `runtime.decideApproval` 按智能体白名单重建再恢复图。
 
 ### 4.8 MCP Server（把 IM 能力开放给 WorkBuddy）
 
-- `mcp/server.js`：stdio 换行分隔 JSON-RPC 2.0（`initialize` / `ping` / `tools/list` / `tools/call`），无新增依赖，复用项目 `ws`；
-- 认证：`JINGLEI_SESSION` 直接注入既有 token，或调用 `jinglei_login(account,password)` 在线登录（`JINGLEI_ACCOUNT/JINGLEI_PASSWORD` 可自动登录）；token 只在进程内存，不写盘、不回显；
+- `mcp/server.js`：JSON-RPC 2.0 协议核心（`initialize` / `ping` / `tools/list` / `tools/call`），stdio 与 HTTP 共用；`mcp/http-server.js` 提供 **Streamable HTTP** 传输（`POST /mcp`、`Mcp-Session-Id`），默认 `127.0.0.1:3007`；
+- 认证优先走浏览器弹窗：`jinglei_auth_start()` 返回本地 `/auth?state=…` → 用户浏览器输入账号密码 → `POST /auth/callback` 转发登录并保存 token → `jinglei_auth_wait(state)` 一次性领取身份；密码不进入模型上下文、不写盘、不回显。`jinglei_login(account,password)` 与 `JINGLEI_SESSION`/`JINGLEI_ACCOUNT+JINGLEI_PASSWORD` 仍作兼容；
 - 工具：登录状态、会话列表、历史消息、发文本/图片/附件、通讯录、群聊、待审批列表、审批确认；
 - 聊天/通讯录走 WS（`/ws?st=<token>`，串行请求避免回包串包），上传/登录/审批走 HTTP；WS 地址由 `JINGLEI_BASE_URL` 自动推导；
-- WorkBuddy 配置在 `~/.workbuddy/mcp.json` 的 `mcpServers.jinglei-chat`，新增后需在连接器界面信任/重载该 MCP。
+- WorkBuddy 配置在 `~/.workbuddy/mcp.json`，`type: "streamableHttp"` + `url: "http://127.0.0.1:3007/mcp"`；需先 `npm run mcp:http` 启动服务，再在连接器界面信任/重载。编排细节另见 `docs/LANGGRAPH-ORCHESTRATION.md`。
 
 ## 5. 逐步对比：当前实现 vs DeepSeek Harness vs XXL-AI
 

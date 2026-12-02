@@ -58,6 +58,7 @@
     .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
     .aa-mem-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
     .aa-mem-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface-2); }
+    .aa-mem-user { font-size:12px; color:var(--muted); flex-shrink:0; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .aa-mem-text { flex:1; min-width:0; font-size:13px; color:var(--text); overflow-wrap:anywhere; }
     .aa-mem-meta { font-size:11px; color:var(--faint); flex-shrink:0; }
     .aa-footer { margin-top: 18px; text-align: center; font-size: 13px; }
@@ -277,9 +278,9 @@
     <section class="aa-panel hidden" data-panel="memories">
       <div class="aa-card">
         <h2 class="aa-h2">智能体记忆管理</h2>
-        <p class="hint">记忆按「用户 + 智能体」隔离，智能体回复时会自动使用当前用户对应的记忆。选择用户与智能体后即可增删改查。</p>
+        <p class="hint">记忆按「用户 + 智能体」隔离，智能体回复时会自动使用当前用户对应的记忆。选择智能体即可查看全部用户记忆；新增时再指定具体用户。</p>
         <div class="aa-row">
-          <label>用户<select id="aaMemUser"><option value="">— 选择用户 —</option></select></label>
+          <label>用户<select id="aaMemUser"><option value="">— 全部用户 —</option></select></label>
           <label>智能体<select id="aaMemAgent"><option value="">— 选择智能体 —</option></select></label>
         </div>
         <div class="aa-row">

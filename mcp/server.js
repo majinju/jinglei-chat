@@ -1,11 +1,16 @@
 'use strict';
 
 /**
- * jinglei-chat 的 MCP Server（stdio，换行分隔 JSON-RPC 2.0）。
+ * jinglei-chat 的 MCP 协议核心（JSON-RPC 2.0），stdio 与 HTTP 传输共用。
  *
  * 把 IM 常用能力暴露给 WorkBuddy 等 MCP 客户端：在线登录为某个用户、
  * 收发消息、图片/附件、通讯录、群聊，以及 LangGraph 的人工确认审批。
  * 聊天/通讯录能力走 WS（项目本身没有 HTTP 发消息接口），上传/登录/审批走 HTTP。
+ *
+ * 认证两种方式：
+ *   1) jinglei_login(account, password) —— 直接在工具里传凭据；
+ *   2) jinglei_auth_start() 打开浏览器登录页 → 回调 /auth/callback → jinglei_auth_wait(state)
+ *      —— 推荐，密码不进入模型上下文。
  *
  * 环境变量：
  *   JINGLEI_BASE_URL   服务地址，默认 https://trimdata.cn:2006
@@ -56,6 +61,20 @@ const TOOLS = [
         password: { type: 'string', description: '登录密码' },
       },
       required: ['account', 'password'],
+    },
+  },
+  {
+    name: 'jinglei_auth_start',
+    description: '发起浏览器弹窗认证：返回一个本地登录页 URL，用系统浏览器/内置浏览器打开，用户在页面上输入账号密码完成登录后回 WorkBuddy 调用 jinglei_auth_wait(state)。密码不会进入模型上下文。',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'jinglei_auth_wait',
+    description: '查询浏览器认证结果；参数是 jinglei_auth_start 返回的 state。pending 表示用户还没完成登录，completed 表示已自动以该用户身份登录。',
+    inputSchema: {
+      type: 'object',
+      properties: { state: { type: 'string', description: 'jinglei_auth_start 返回的 state' } },
+      required: ['state'],
     },
   },
   {
@@ -186,6 +205,7 @@ function createMcpServer({
   WebSocketCtor = WebSocket,
   input = process.stdin,
   output = process.stdout,
+  authBroker = null,
 } = {}) {
   const state = {
     baseUrl: normalizeBase(baseOption || env.JINGLEI_BASE_URL),
@@ -233,6 +253,13 @@ function createMcpServer({
     if (!state.token) throw new Error('登录成功但未返回会话 token');
     await closeWs();
     return { user: state.user, authenticated: true };
+  }
+
+  /** 浏览器回调成功后由 HTTP 层注入会话 token；不再需要模型接触密码。 */
+  function setToken(token, user) {
+    state.token = String(token || '');
+    state.user = user || null;
+    return closeWs();
   }
 
   async function ensureAuth() {
@@ -367,6 +394,25 @@ function createMcpServer({
   }
 
   async function callTool(name, args = {}) {
+    if (name === 'jinglei_auth_start') {
+      if (!authBroker) throw new Error('当前 MCP 为 stdio 模式，没有浏览器认证服务；请改用 jinglei_login 或启动 HTTP 模式');
+      const challenge = authBroker.start();
+      return toolResult({
+        state: challenge.state,
+        authUrl: challenge.authUrl,
+        expiresAt: challenge.expiresAt,
+        message: '请用浏览器打开 authUrl 完成登录，然后调用 jinglei_auth_wait(state)。',
+      });
+    }
+    if (name === 'jinglei_auth_wait') {
+      if (!authBroker) throw new Error('当前 MCP 不支持浏览器认证');
+      const result = await authBroker.poll(String(args.state || ''), { consume: true });
+      if (result.status === 'completed') {
+        await setToken(result.token, result.user);
+        return toolResult({ authenticated: true, user: result.user });
+      }
+      return toolResult(result);
+    }
     if (name === 'jinglei_login') return toolResult(await login(args));
     if (name === 'jinglei_auth_status') {
       if (state.token && !state.user) {
@@ -504,7 +550,7 @@ function createMcpServer({
   }
 
   return {
-    start, handleMessage, callTool, closeWs,
+    start, handleMessage, callTool, closeWs, setToken,
     tools: TOOLS,
     get state() { return state; },
   };
