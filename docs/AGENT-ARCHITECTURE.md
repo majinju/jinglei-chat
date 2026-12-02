@@ -144,7 +144,7 @@ sequenceDiagram
 - 会话里落一条 `agent-action` 消息，`meta.approvalId` + `meta.approvalStatus='pending'` 让前端渲染「确认执行 / 取消」按钮；也可直接回复“确认 / 取消”；
 - 两种入口都走 `POST /api/agents/approvals/:id/decide`（会话参与者或管理员），服务端 `Command({resume})` 恢复同一张图：批准后执行工具并把最终结果推回原会话，拒绝则生成 `cancelled` 回执；
 - 记录放在 `lib/agent/approval-store.js`，默认 TTL 15 分钟；传入 `db` 时整表序列化到 `agent_approval_state`，重启后仍可查/可审批；
-- 图状态由 `lib/agent/db-checkpointer.js` 持久化到 `agent_graph_state`（复用官方 `MemorySaver` 协议实现，不另起数据库）；工具注册表含函数不能进 checkpoint，按 thread 旁路保存，重启后由 `runtime.decideApproval` 按智能体白名单重建再恢复图。
+- 图状态由 `lib/agent/db-checkpointer.js` 持久化到 `agent_graph_state`（复用官方 `MemorySaver` 协议实现，不另起数据库）；工具注册表含函数不能进 checkpoint，按 thread 旁路保存，重启后由 `runtime.decideApproval` 按智能体白名单重建再恢复图；若 checkpoint 确实缺失，审批记录里的 `payload.calls` 可直接执行并收尾。
 
 ### 4.8 MCP Server（把 IM 能力开放给 WorkBuddy）
 

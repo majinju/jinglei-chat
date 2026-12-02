@@ -111,3 +111,26 @@ test('模拟服务重启：新引擎凭持久化的审批与图状态恢复执�
   assert.deepEqual(invoked2, [['fan.set', { action: 'on' }]]);
   assert.equal(resumed.content, '风扇已打开');
 });
+
+test('checkpoint 丢失时凭审批记录里的工具调用仍能恢复执行', async () => {
+  const invoked = [];
+  const tools = {
+    definitions: () => [{ type: 'function', function: { name: 'fan.set', parameters: {} } }],
+    invoke: async (name, args) => { invoked.push([name, args]); return { ok: true, summary: '已执行' }; },
+  };
+  const engine = createLangGraphEngine({
+    db: { listMessages: async () => [] },
+    llm: { chat: async () => ({ content: '风扇已打开', toolCalls: [] }) },
+    tools,
+    approvalStore: createApprovalStore(),
+  });
+  const result = await engine.resume({
+    approval: {
+      threadId: 'never-started-thread', convId: 'dm:2:7', agentUserId: 7,
+      payload: { calls: [{ name: 'fan.set', arguments: { action: 'on' } }] },
+    },
+    decision: 'approve', by: 2, tools,
+  });
+  assert.deepEqual(invoked, [['fan.set', { action: 'on' }]]);
+  assert.equal(result.content, '风扇已打开');
+});

@@ -82,7 +82,7 @@ const graph = new StateGraph(State)
 1. **函数不能进 checkpoint**：工具注册表含 `invoke` 函数，被序列化后会失效。代码用 `toolkitByThread` 按 thread 旁路保存；服务重启后由 `runtime.decideApproval()` 重建并传给 `engine.resume({ tools })`。新增自定义工具时要保证 `toolsFor(agent)` 能重建出来。
 2. **节点名不能和 state channel 同名**：曾经把节点叫 `tools`、state 也叫 `tools`，导致状态解析异常；现在节点叫 `tools`、state 叫 `definitions`。
 3. **给会话看的提示不要进模型上下文**：审批提示必须带 `meta.systemNotice` 并从历史里过滤，否则模型会照抄“等待确认”而不调用工具。
-4. **持久化**：审批记录和图状态都在业务库（`agent_approval_state` / `agent_graph_state`），重启后仍可点确认；新增表要同时改 `lib/db.js` 的 `DDL` 和 `lib/schema-mysql.js` 的 `MYSQL_DDL`。
+4. **持久化**：审批记录和图状态都在业务库（`agent_approval_state` / `agent_graph_state`），重启后仍可点确认；新增表要同时改 `lib/db.js` 的 `DDL` 和 `lib/schema-mysql.js` 的 `MYSQL_DDL`。checkpoint 若异常缺失，`resume()` 会用审批记录里的 `payload.calls` 直接执行并收尾，所以敏感工具的调用参数必须写进审批记录。
 5. **改完必须重启服务**，并用真机验证 PC + 手机两端；本地 `npm test` 只是回归信号。
 
 ## 4. 自测命令

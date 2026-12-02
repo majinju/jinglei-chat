@@ -108,7 +108,7 @@ async function runCase(browser, viewport, label) {
     const box = [...document.querySelectorAll('.chat-approval')].find((el) => el.dataset.approvalState);
     return {
       state: box?.dataset.approvalState || '',
-      buttons: document.querySelectorAll('[data-approval-decision]').length,
+      buttons: box?.querySelectorAll('[data-approval-decision]').length ?? -1,
       text: box?.textContent || '',
     };
   });
