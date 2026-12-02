@@ -14,6 +14,8 @@ async function cleanUser(db, label) {
   await db.prepare('DELETE FROM friendships WHERE user_a=? OR user_b=?').run(u.id, u.id);
   await db.prepare('DELETE FROM messages WHERE conv_id LIKE ? OR conv_id LIKE ?')
     .run(`dm:${u.id}:%`, `dm:%:${u.id}`);
+  // 长期记忆按 user_id 隔离，删用户时一并清理，否则管理页会出现「用户<id>」孤儿记录。
+  await db.prepare('DELETE FROM agent_memories WHERE user_id=?').run(u.id);
   await db.prepare('DELETE FROM users WHERE id=?').run(u.id);
   console.log(`${label}: 已删除测试账号 id=${u.id}`);
 }

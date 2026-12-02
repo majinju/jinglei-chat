@@ -3,8 +3,10 @@
 /**
  * jinglei-chat MCP Server 的 Streamable HTTP 传输 + 浏览器认证页。
  *
- * WorkBuddy 配置：
- *   "jinglei-chat": { "type": "streamableHttp", "url": "http://127.0.0.1:3007/mcp" }
+ * WorkBuddy 配置（~/.workbuddy/mcp.json，只认 type=streamable-http，字段仅限 type/url/headers）：
+ *   "jinglei-chat": { "type": "streamable-http", "url": "http://127.0.0.1:3007/mcp" }
+ * 注意：HTTP 服务必须先启动（npm run mcp:http），否则连接器连不上。
+ * 浏览器直接访问 /mcp 会返回 405（Streamable HTTP 只接受 POST），属正常；健康检查用 /healthz。
  *
  * 启动：node mcp/http-server.js（或 npm run mcp:http）
  * 认证：调用 jinglei_auth_start 拿到 authUrl → 浏览器打开并登录 → jinglei_auth_wait(state)

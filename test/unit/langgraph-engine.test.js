@@ -112,6 +112,31 @@ test('LangGraph：待确认提示不进入模型上下文，避免模型照抄�
   assert.ok(!contents.some((c) => c.includes('待人工确认')));
 });
 
+test('LangGraph：已确认/取消的审批回执与照抄的伪工具文本不进上下文', async () => {
+  const rows = [
+    { senderId: 2, content: '打开风扇', kind: 'text' },
+    { senderId: 7, kind: 'agent-action', meta: { approvalId: 'a1', approvalStatus: 'approved', summary: '待人工确认：fan.set({"action":"on"})' } },
+    { senderId: 7, content: '工具：待人工确认：fan.set({"action":"on"})', kind: 'text', meta: { think: '照抄历史' } },
+    { senderId: 7, content: '工具已执行：已通过模板启动风扇', kind: 'agent-action', meta: { summary: '已通过模板启动风扇' } },
+  ];
+  const llmCalls = [];
+  const local = createLangGraphEngine({
+    db: { listMessages: async () => rows },
+    llm: { chat: async (payload) => { llmCalls.push(payload); return { content: '好的', toolCalls: [] }; } },
+    tools: {
+      definitions: () => [{ type: 'function', function: { name: 'fan.set', parameters: {} } }],
+      invoke: async () => ({ ok: true }),
+    },
+    approvalStore: createApprovalStore(),
+  });
+  await local.reply({ agent, convId: 'dm:2:7', userId: 2 });
+  const contents = llmCalls[0].messages.map((m) => m.content || '');
+  assert.ok(!contents.some((c) => c.includes('待人工确认')));
+  assert.ok(!contents.some((c) => c.includes('fan.set({"action":"on"})')));
+  assert.ok(contents.some((c) => c.includes('工具已执行完成：已通过模板启动风扇')));
+  assert.match(llmCalls[0].messages[0].content, /必须真正发起工具调用/);
+});
+
 test('LangGraph：LLM 异常返回友好提示而不是抛错', async () => {
   const { engine } = setup([new Error('upstream 401')]);
   const out = await engine.reply({ agent, convId: 'dm:2:7', userId: 2 });
