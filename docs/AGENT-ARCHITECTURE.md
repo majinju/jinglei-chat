@@ -230,7 +230,7 @@ sequenceDiagram
 - **持久化**：`agent_approval_state` + `agent_graph_state` 两张表（SQLite/MySQL DDL 同步）；服务重启后待审批仍可点，真实工具回执落库。生产重启专项：待审批 `74c953d99a56a07e152e5dae` 在 `docker restart` 后确认，回执「已通过模板『启动风扇』发送启动指令，风扇已打开。」；截图 `restart-01-before-restart.png` / `restart-02-after-restart-approved.png`。
 - **checkpoint 缺失兜底**：若图状态异常丢失，`engine.resume()` 用审批记录里的 `payload.calls` 直接执行工具并收尾，避免“确认了但什么都没发生”。
 - **记忆管理**：用户下拉框原来只列普通账号，且必须选用户才显示；改为包含系统/网关账号并支持「全部用户」视图，避免误判记忆丢失。实测智能体 `memory.write` 正常写入（2 条），管理页可按智能体查全部。
-- **MCP HTTP**：`mcp/http-server.js` 提供 Streamable HTTP（`/mcp` + `Mcp-Session-Id`）与 `/auth?state=…` 浏览器认证页、`/auth/callback` 回调接口；`jinglei_auth_start` → 浏览器登录 → `jinglei_auth_wait` 一次性领身份。真机 `test/manual/mcp-browser-auth-check.js` PC/手机各 4 项、合计 **8/8**，证据 `test-artifacts/mcp-browser-auth/`。`~/.workbuddy/mcp.json` 已改为 `type: "streamableHttp"`，需先运行 `npm run mcp:http` 再在连接器界面重载。
+- **MCP HTTP**：`mcp/http-server.js` 提供 Streamable HTTP（`/mcp` + `Mcp-Session-Id`）与 `/auth?state=…` 浏览器认证页、`/auth/callback` 回调接口；`jinglei_auth_start` → 浏览器登录 → `jinglei_auth_wait` 一次性领身份。真机 `test/manual/mcp-browser-auth-check.js` PC/手机各 4 项、合计 **8/8**，证据 `test-artifacts/mcp-browser-auth/`。`~/.workbuddy/mcp.json` 已改为 `type: "streamable-http"`，需先运行 `npm run mcp:http` 再在连接器界面重载。详见 `docs/MCP-SETUP.md`。
 - 本地全量 `npm test` **287/287**；生产部署提交 `82be3c5`（完整镜像重建因服务器 apt/wrapdb 代理不可达受阻，本次用容器代码更新 + `docker commit` 部署，代码版本已核对）。
 
 ## 8. P17 补充：群聊与全场景 @机器人
