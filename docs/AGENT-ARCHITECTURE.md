@@ -224,6 +224,15 @@ sequenceDiagram
 - 线上 MCP Server 用真实账号验证：`jinglei_login` 登录成功（不回显 token）、`jinglei_list_contacts` 返回好友、`jinglei_send_message` 真实落库并回传 message id/convId；测试账号已删除。
 - 引入 `@langchain/langgraph@1.7.5`（CJS 构建，容器 Node 26 可用）；`AGENT_LANGGRAPH=0` 可一键回退旧引擎。
 
+## 7.3 P23 修复轮：审批交互、持久化、HTTP MCP（2026-12-02）
+
+- **审批按钮**：后端要等模型恢复图执行才返回（几十秒），前端改为点击后即时锁整张卡片、隐藏两个按钮并显示「已确认，正在执行…」；网络失败才回滚。WS 重渲染也不会让按钮复活（本地 `decidedApprovals`）。PC 1440×900 / 手机 390×844 各 **8/8**，证据 `test-artifacts/langgraph-approval/`。
+- **持久化**：`agent_approval_state` + `agent_graph_state` 两张表（SQLite/MySQL DDL 同步）；服务重启后待审批仍可点，真实工具回执落库。生产重启专项：待审批 `74c953d99a56a07e152e5dae` 在 `docker restart` 后确认，回执「已通过模板『启动风扇』发送启动指令，风扇已打开。」；截图 `restart-01-before-restart.png` / `restart-02-after-restart-approved.png`。
+- **checkpoint 缺失兜底**：若图状态异常丢失，`engine.resume()` 用审批记录里的 `payload.calls` 直接执行工具并收尾，避免“确认了但什么都没发生”。
+- **记忆管理**：用户下拉框原来只列普通账号，且必须选用户才显示；改为包含系统/网关账号并支持「全部用户」视图，避免误判记忆丢失。实测智能体 `memory.write` 正常写入（2 条），管理页可按智能体查全部。
+- **MCP HTTP**：`mcp/http-server.js` 提供 Streamable HTTP（`/mcp` + `Mcp-Session-Id`）与 `/auth?state=…` 浏览器认证页、`/auth/callback` 回调接口；`jinglei_auth_start` → 浏览器登录 → `jinglei_auth_wait` 一次性领身份。真机 `test/manual/mcp-browser-auth-check.js` PC/手机各 4 项、合计 **8/8**，证据 `test-artifacts/mcp-browser-auth/`。`~/.workbuddy/mcp.json` 已改为 `type: "streamableHttp"`，需先运行 `npm run mcp:http` 再在连接器界面重载。
+- 本地全量 `npm test` **287/287**；生产部署提交 `82be3c5`（完整镜像重建因服务器 apt/wrapdb 代理不可达受阻，本次用容器代码更新 + `docker commit` 部署，代码版本已核对）。
+
 ## 8. P17 补充：群聊与全场景 @机器人
 
 - 群聊是**持久 IM 能力**，不是会议房间临时聊天：新增 `chat_groups` / `chat_group_members`，会话 id 为 `grp:<gid>`，复用 `messages` / `conv_reads` / `appendMessage` / `listMessages`。
