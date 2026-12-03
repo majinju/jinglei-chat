@@ -247,3 +247,9 @@ sequenceDiagram
 - 微信式交互：聊天列表 `+` 发起群聊、通讯录「我的群聊」分区、群详情（名称/创建时间/群主/成员/邀请/群主解散）、群消息支持文本/图片/文件/语音/@机器人。
 - @机器人三场景：私聊 `dm-send` → `afterDmSend`；群聊 `group-send` → `afterGroupSend`（机器人必须先在群里）；聊聊 `POST /api/moments` 解析 @名称 → `engine.reply` → 机器人评论落 `moments_comments`，并通过 `moments-updated` WS 推送刷新。
 - 验收：生产浏览器 **63/63**，证据 `test-artifacts/browser-final/`（含 `group-detail.png`、`group-chat.png`、`contacts-groups.png`、`moments-agent.png`）。
+
+### P24 真机验收（2026-12-03）
+
+- `test/manual/p24-deployed-check.js`（需 `ADMIN_TOKEN`）：PC 1440×900 与手机 390×844 各验证流程编排页可打开、示例流程 4 节点、无横向溢出、AI 通话按钮出现、浮层打开/挂断、无 JS 报错，合计 **20/20**；截图 `test/artifacts/p24/`。
+- 流程执行证据：把绑定风扇管家的流程临时改成「开始 → 固定回复 FLOW-VERIFY-OK → 结束」，从测试账号发消息后会话真实收到 `FLOW-VERIFY-OK`，证明配置驱动引擎生效（已恢复无流程绑定）。
+- 本地全量 `npm test` **299/299**；生产以容器代码更新 + `docker commit` 部署（完整镜像重建仍受服务器 apt/wrapdb 代理阻断）。
