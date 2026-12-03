@@ -1,7 +1,7 @@
 const { chromium } = require('playwright-core');
 const path = require('node:path');
 const BASE = process.env.AGENT_TEST_URL || 'https://trimdata.cn:2006';
-const OUT = path.resolve(__dirname, '../artifacts/p24');
+const OUT = path.resolve(__dirname, '../../test-artifacts/p24');
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
 if (!ADMIN_TOKEN) { console.error('请设置 ADMIN_TOKEN（临时管理员会话 token）'); process.exit(1); }
 const checks = [];
