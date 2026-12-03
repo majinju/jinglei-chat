@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jinglei Chat · 流程编排</title>
+<style>
+:root{--bg:#f5f7fb;--panel:#fff;--line:#e2e6ef;--text:#20242e;--muted:#68718a;--brand:#315efb;--danger:#d33;}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0 12px 0 0}
+header select,header input,header button,aside input,aside select,aside textarea{font:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--text)}
+header button,aside button{cursor:pointer;background:var(--brand);color:#fff;border-color:var(--brand)}
+header button.ghost,aside button.ghost{background:#fff;color:var(--text);border-color:var(--line)}
+header button.danger,aside button.danger{background:var(--danger);border-color:var(--danger)}
+#hint{font-size:12px;color:var(--muted)}
+main{flex:1;display:flex;min-height:0}
+#palette{width:150px;padding:12px;background:var(--panel);border-right:1px solid var(--line);overflow:auto}
+#palette h2,.props h2{font-size:12px;color:var(--muted);margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}
+.pal-item{padding:9px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:8px;cursor:grab;background:#fafbfe;font-size:13px;user-select:none}
+.pal-item:hover{border-color:var(--brand);color:var(--brand)}
+#canvas-wrap{flex:1;position:relative;overflow:auto;background-image:radial-gradient(#d8deea 1px,transparent 1px);background-size:20px 20px}
+#links{position:absolute;inset:0;pointer-events:none;overflow:visible}
+#canvas{position:relative;width:2200px;height:1400px}
+.node{position:absolute;width:172px;min-height:64px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:10px;padding:9px 10px;box-shadow:0 4px 14px rgba(30,40,70,.07);cursor:move;user-select:none}
+.node.selected{border-color:var(--brand);box-shadow:0 0 0 2px rgba(49,94,251,.25)}
+.node .title{font-size:13px;font-weight:600}
+.node .desc{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4;word-break:break-all}
+.node[data-type="condition"]{border-left-color:#e0a100}
+.node[data-type="approval"]{border-left-color:#d33}
+.node[data-type="end"]{border-left-color:#6b7280}
+.node .port{position:absolute;right:-9px;top:24px;width:16px;height:16px;border-radius:50%;background:var(--brand);color:#fff;font-size:11px;line-height:16px;text-align:center;cursor:pointer}
+.node.link-source{outline:2px dashed var(--brand)}
+aside.props{width:290px;padding:14px;background:var(--panel);border-left:1px solid var(--line);overflow:auto}
+aside.props label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+aside.props input,aside.props select,aside.props textarea{width:100%}
+aside.props textarea{min-height:72px;resize:vertical;font-family:ui-monospace,Consolas,monospace}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row button{flex:1}
+#msg{font-size:12px;color:var(--brand);min-height:18px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>流程编排（管理员）</h1>
+  <select id="flowSel" title="选择已有流程"><option value="">— 新建流程 —</option></select>
+  <input id="flowName" placeholder="流程名称" style="width:180px">
+  <select id="agentSel" title="绑定到哪个智能体"><option value="0">— 不绑定 —</option></select>
+  <button id="btnNew">新建</button>
+  <button id="btnSave">保存</button>
+  <button id="btnDelete" class="danger">删除</button>
+  <a href="/agent-admin.html" style="font-size:13px">返回智能体管理</a>
+  <span id="hint">拖拽左侧节点到画布；点节点的 ○ 选择连线目标；点节点编辑参数。</span>
+</header>
+<main>
+  <div id="palette">
+    <h2>节点</h2>
+    <div class="pal-item" draggable="true" data-type="start">开始</div>
+    <div class="pal-item" draggable="true" data-type="context">准备上下文</div>
+    <div class="pal-item" draggable="true" data-type="model">调用模型</div>
+    <div class="pal-item" draggable="true" data-type="tools">执行待调用工具</div>
+    <div class="pal-item" draggable="true" data-type="tool">指定工具</div>
+    <div class="pal-item" draggable="true" data-type="condition">条件分支</div>
+    <div class="pal-item" draggable="true" data-type="reply">固定回复</div>
+    <div class="pal-item" draggable="true" data-type="approval">人工确认</div>
+    <div class="pal-item" draggable="true" data-type="end">结束</div>
+  </div>
+  <div id="canvas-wrap"><svg id="links"></svg><div id="canvas"></div></div>
+  <aside class="props">
+    <h2>节点参数</h2>
+    <div id="propsBody"><p style="font-size:12px;color:var(--muted)">选中节点后可编辑。</p></div>
+    <div id="msg"></div>
+    <div class="row"><button id="btnTemplate" class="ghost">载入示例流程</button></div>
+  </aside>
+</main>
+<script src="/flow-admin-ui.js"></script>
+</body>
+</html>

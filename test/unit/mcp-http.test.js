@@ -2,7 +2,15 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { createHttpMcpServer } = require('../../mcp/http-server');
+
+function freshEnv() {
+  const file = path.join(os.tmpdir(), `jinglei-mcp-test-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+  return { ...process.env, JINGLEI_SESSION_FILE: file };
+}
 
 function fakeFetch(url, options = {}) {
   const target = String(url);
@@ -39,7 +47,9 @@ function textOf(result) {
 }
 
 test('HTTP MCP：初始化 → 浏览器认证 → 以该用户身份查询状态', async (t) => {
-  const instance = createHttpMcpServer({ port: 0, host: '127.0.0.1', fetchImpl: fakeFetch });
+  const env = freshEnv();
+  t.after(() => fs.rmSync(env.JINGLEI_SESSION_FILE, { force: true }));
+  const instance = createHttpMcpServer({ port: 0, host: '127.0.0.1', fetchImpl: fakeFetch, env });
   const addr = await instance.start();
   t.after(() => instance.close());
   const base = `http://127.0.0.1:${instance.server.address().port}`;
@@ -90,6 +100,35 @@ test('HTTP MCP：初始化 → 浏览器认证 → 以该用户身份查询状�
     jsonrpc: '2.0', id: 6, method: 'tools/call',
     params: { name: 'jinglei_auth_wait', arguments: { state: challenge.state } },
   });
-  assert.equal(textOf(again.body.result).status, 'unknown', '认证 state 必须一次性消费');
+  assert.equal(textOf(again.body.result).authenticated, true, '重复轮询同一 state 必须仍返回已认证');
   assert.equal(addr.url.startsWith('http://127.0.0.1:'), true);
+});
+
+test('HTTP MCP：认证回调即时注入已存在的会话，无需每个操作重新登录', async (t) => {
+  const env = freshEnv();
+  t.after(() => fs.rmSync(env.JINGLEI_SESSION_FILE, { force: true }));
+  const instance = createHttpMcpServer({ port: 0, host: '127.0.0.1', fetchImpl: fakeFetch, env });
+  const addr = await instance.start();
+  t.after(() => instance.close());
+  const base = `http://127.0.0.1:${instance.server.address().port}`;
+
+  const init = await rpc(base, {}, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  const header = { 'Mcp-Session-Id': init.response.headers.get('mcp-session-id') };
+
+  const started = await rpc(base, header, {
+    jsonrpc: '2.0', id: 2, method: 'tools/call',
+    params: { name: 'jinglei_auth_start', arguments: {} },
+  });
+  const challenge = textOf(started.body.result);
+  await fetch(`${base}/auth/callback`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ state: challenge.state, account: '13900000001', password: '123456' }),
+  });
+
+  const status = await rpc(base, header, {
+    jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'jinglei_auth_status', arguments: {} },
+  });
+  assert.equal(textOf(status.body.result).authenticated, true, '回调后旧会话应立即生效');
+  assert.equal(textOf(status.body.result).user.id, 206);
 });

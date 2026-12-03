@@ -538,6 +538,7 @@ body {
 .chat-approval-btn.reject { color: var(--danger); }
 .chat-approval-btn:disabled { opacity: .55; cursor: default; }
 .chat-approval-done { color: var(--muted); font-size: 12px; }
+.chat-approval-done.expired { color: var(--danger); }
 
 /* 智能体思考过程：默认折叠，点击标题展开/收起（不污染可见答案） */
 .chat-think { margin-top: 6px; max-width: 100%; }
@@ -1870,4 +1871,41 @@ body {
 .apps-frame.apps-frame-float {
   position: fixed; left: 0; top: 0; width: 1px; height: 1px;
   opacity: 0.01; border: 0; pointer-events: none; z-index: -1;
+}
+
+/* AI 语音通话：全屏通话层，PC 居中卡片，手机铺满 */
+.ai-call-overlay {
+  position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center;
+  background: rgba(14, 20, 38, .78); backdrop-filter: blur(6px);
+}
+.ai-call-card {
+  width: min(92vw, 380px); background: var(--panel, #fff); color: var(--text, #20242e);
+  border-radius: 20px; padding: 28px 24px 24px; text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .3); display: flex; flex-direction: column; align-items: center;
+}
+.ai-call-avatar {
+  width: 76px; height: 76px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(145deg, #4d7cff, #8b5cf6); color: #fff; font-size: 26px; font-weight: 600;
+}
+.ai-call-card h2 { font-size: 19px; margin: 14px 0 4px; }
+.ai-call-status { font-size: 13px; color: var(--muted, #68718a); margin: 0 0 18px; min-height: 18px; }
+.ai-call-wave { display: flex; gap: 5px; height: 30px; align-items: center; margin-bottom: 12px; }
+.ai-call-wave span { width: 5px; height: 8px; border-radius: 4px; background: var(--brand, #315efb); transition: height .12s ease; }
+.ai-call-wave.active span:nth-child(2) { animation: aiwave .8s ease-in-out infinite alternate; }
+.ai-call-wave.active span:nth-child(3) { animation: aiwave .6s ease-in-out infinite alternate-reverse; }
+.ai-call-wave.active span:nth-child(4) { animation: aiwave .9s ease-in-out infinite alternate; }
+@keyframes aiwave { from { height: 7px; } to { height: 28px; } }
+.ai-call-log {
+  width: 100%; max-height: 180px; overflow-y: auto; text-align: left; font-size: 12px;
+  color: var(--muted, #68718a); line-height: 1.6; margin-bottom: 16px;
+}
+.ai-call-log p { margin: 4px 0; }
+.ai-call-log b { color: var(--text, #20242e); }
+.ai-call-hangup {
+  border: 0; background: #e5484d; color: #fff; border-radius: 24px; padding: 11px 46px;
+  font-size: 15px; cursor: pointer;
+}
+@media (max-width: 600px) {
+  .ai-call-overlay { align-items: stretch; }
+  .ai-call-card { width: 100vw; border-radius: 0; justify-content: center; }
 }

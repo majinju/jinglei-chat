@@ -62,7 +62,7 @@ function setup() {
   const sockets = [];
   const server = createMcpServer({
     baseUrl: 'https://example.test:2006',
-    env: {},
+    env: { JINGLEI_SESSION_FILE: `${require('node:os').tmpdir()}/jinglei-mcp-unit-${process.pid}-${Math.random().toString(36).slice(2)}.json` },
     fetchImpl: fakeFetch(calls),
     WebSocketCtor: fakeWebSocketFactory(sockets),
   });
@@ -133,8 +133,8 @@ test('通讯录与审批工具走正确接口', async () => {
 
 test('WS 地址由 HTTP 地址推导并带上会话令牌', () => {
   assert.equal(
-    wsUrlOf('https://trimdata.cn:2006/', 'tok'),
-    `wss://trimdata.cn:2006/ws?k=jinglei-mcp-${process.pid}&st=tok`,
+    wsUrlOf('https://trimdata.cn:2006/', 'tok', 'fixed-key'),
+    'wss://trimdata.cn:2006/ws?k=fixed-key&st=tok',
   );
   assert.ok(TOOLS.some((t) => t.name === 'jinglei_send_file'));
 });

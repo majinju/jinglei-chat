@@ -14,7 +14,7 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { createMcpServer, normalizeBase } = require('./server');
+const { createMcpServer, normalizeBase, saveStoredSession } = require('./server');
 
 const DEFAULT_PORT = 3007;
 const DEFAULT_HOST = '127.0.0.1';
@@ -53,8 +53,10 @@ function createAuthBroker({
   publicBaseUrl = '',
   ttlMs = CHALLENGE_TTL_MS,
   now = () => Date.now(),
+  env = process.env,
 } = {}) {
   const challenges = new Map();
+  const attached = new Set();
   const target = normalizeBase(baseUrl);
 
   function start() {
@@ -90,23 +92,39 @@ function createAuthBroker({
     challenge.status = 'completed';
     challenge.token = payload.sessionToken;
     challenge.user = payload.user || null;
+    challenge.completedAt = now();
+    // 登录回调成功即持久化 token，后续新 MCP 会话自动加载，免去重复登录。
+    saveStoredSession(challenge.token, challenge.user, env);
+    // 关键：回调发生时已存在的 MCP 会话（WorkBuddy 往往先建会话再认证）也必须立刻拿到 token；
+    // 否则用户看到“认证成功”，下一个工具却报“尚未认证”。
+    for (const server of attached) {
+      try { await server.setToken(challenge.token, challenge.user); } catch { /* 单个会话失败不影响整体 */ }
+    }
     return { ok: true, user: challenge.user };
   }
 
-  async function poll(state, { consume = true } = {}) {
-    const challenge = challenges.get(String(state || ''));
+  async function poll(state, { consume = false } = {}) {
+    const key = String(state || '');
+    const challenge = challenges.get(key);
     if (!challenge) return { status: 'unknown' };
     if (challenge.expiresAt <= now()) {
-      challenges.delete(challenge.state);
+      challenges.delete(key);
       return { status: 'expired' };
     }
     if (challenge.status !== 'completed') return { status: 'pending', expiresAt: challenge.expiresAt };
     const result = { status: 'completed', token: challenge.token, user: challenge.user };
-    if (consume) challenges.delete(challenge.state);
+    // 不再一次性消费：客户端/模型可能重复轮询同一 state（重试、确认结果）；
+    // 重复调用必须仍返回 completed，否则会被误判为“登录态失效”。
+    if (consume) challenges.delete(key);
     return result;
   }
 
-  return { start, complete, poll, size: () => challenges.size };
+  function attach(server) {
+    attached.add(server);
+    return () => attached.delete(server);
+  }
+
+  return { start, complete, poll, attach, size: () => challenges.size };
 }
 
 function authPage(state) {
@@ -125,8 +143,8 @@ button:disabled{opacity:.6;cursor:default}.msg{margin-top:14px;font-size:13px;mi
 .ok{color:#16865b}.err{color:#c9372c}
 </style></head><body>
 <div class="card">
-<h1>WorkBuddy 正在请求登录</h1>
-<p>登录后将以此账号身份使用 Jinglei Chat 的消息、通讯录等能力。密码只提交给本服务并转发到聊天服务器，不会进入对话上下文。</p>
+<h1>Jinglei Chat · 授权登录</h1>
+<p>有 AI 客户端（WorkBuddy、Trae、Cursor 等）请求以你的账号使用 Jinglei Chat 的消息、通讯录等能力。登录成功后返回该客户端继续即可，无需在此停留。密码只提交给本服务并转发到聊天服务器，不会进入对话上下文。</p>
 <form id="form">
 <label for="account">手机号或邮箱</label><input id="account" name="account" autocomplete="username" required>
 <label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
@@ -149,7 +167,7 @@ document.getElementById('form').addEventListener('submit', async (e) => {
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || '登录失败');
     msg.className = 'msg ok';
-    msg.textContent = '认证成功（' + (data.user?.name || data.user?.phone || '已登录') + '），请回到 WorkBuddy 继续。';
+    msg.textContent = '认证成功（' + (data.user?.name || data.user?.phone || '已登录') + '），请返回你的 AI 客户端继续，所有后续操作会自动使用此身份。';
     document.getElementById('password').value = '';
   } catch (err) {
     msg.className = 'msg err'; msg.textContent = err.message || '登录失败';
@@ -166,14 +184,19 @@ function createHttpMcpServer({
   fetchImpl = globalThis.fetch,
   authBroker = null,
   WebSocketCtor,
+  env = process.env,
 } = {}) {
-  const broker = authBroker || createAuthBroker({ baseUrl, fetchImpl, publicBaseUrl });
+  const broker = authBroker || createAuthBroker({ baseUrl, fetchImpl, publicBaseUrl, env });
   const sessions = new Map();
 
   function sessionFor(id) {
     const key = id || 'default';
     if (!sessions.has(key)) {
-      const server = createMcpServer({ baseUrl, fetchImpl, authBroker: broker, ...(WebSocketCtor ? { WebSocketCtor } : {}) });
+      const server = createMcpServer({
+        baseUrl, fetchImpl, authBroker: broker, env, sessionKey: key,
+        ...(WebSocketCtor ? { WebSocketCtor } : {}),
+      });
+      broker.attach?.(server);
       sessions.set(key, { server, queue: Promise.resolve() });
     }
     return { key, ...sessions.get(key) };

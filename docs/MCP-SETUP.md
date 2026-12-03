@@ -52,7 +52,9 @@ npm run mcp:http          # 默认监听 127.0.0.1:3007
 2. 用浏览器打开该 URL，输入聊天系统的手机号/邮箱和密码，点「登录并授权」
 3. 回到 WorkBuddy 说「登录完成」，模型调用 `jinglei_auth_wait(state)` 领取身份
 
-密码只在认证页提交给本服务并转发到聊天服务器，**不进入模型上下文、不写盘、不回显**；state 5 分钟有效、一次性使用。
+密码只在认证页提交给本服务并转发到聊天服务器，**不进入模型上下文、不写盘、不回显**。登录成功后只把会话 token 存到本地 `~/.jinglei-mcp-session.json`（权限 0600，可用 `JINGLEI_SESSION_FILE` 改路径），服务端会话失效时自动清理。
+
+认证页是**通用 OAuth 式授权页**，不写死 WorkBuddy——Trae、Cursor 或任意 MCP 客户端打开同一个 `authUrl` 都能用，文案只提示“返回你的 AI 客户端”。state 5 分钟有效；`jinglei_auth_wait(state)` 可重复调用，返回同样的已认证结果，不会因重试被误判为“登录态失效”。登录回调会**立刻注入所有已创建的 MCP 会话**，因此认证后每个操作自动复用身份，不需要每个工具重新登录。
 
 也可用 `jinglei_login(account, password)` 直接登录（密码仍不回显），或预先设置 `JINGLEI_SESSION` / `JINGLEI_ACCOUNT` + `JINGLEI_PASSWORD` 环境变量自动登录。
 
@@ -71,7 +73,7 @@ npm run mcp:http          # 默认监听 127.0.0.1:3007
 4. 列表里是否点过「信任」。
 
 **Q：工具能列出来，但调用报未认证？**
-重新走一遍第 3 步浏览器登录；会话 token 只在 MCP 服务进程内存里，重启服务后需重新登录。
+先调用 `jinglei_auth_status`：它会校验服务端会话是否有效、并从本地 token 文件恢复身份。如果确实失效，再走第 3 步浏览器登录一次即可，后续工具自动复用，不必每次登录。若刚认证完就报未认证，说明 MCP HTTP 服务不是本次修复后的版本，重启 `npm run mcp:http`。
 
 **Q：远程机器/局域网访问？**
 设置 `JINGLEI_MCP_HOST=0.0.0.0` 和 `JINGLEI_MCP_PUBLIC_URL=http://<你的IP>:3007`，并把 mcp.json 的 url 换成对应地址；注意这是明文 HTTP，仅限可信网络使用。

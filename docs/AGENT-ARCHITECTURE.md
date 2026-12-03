@@ -233,6 +233,13 @@ sequenceDiagram
 - **MCP HTTP**：`mcp/http-server.js` 提供 Streamable HTTP（`/mcp` + `Mcp-Session-Id`）与 `/auth?state=…` 浏览器认证页、`/auth/callback` 回调接口；`jinglei_auth_start` → 浏览器登录 → `jinglei_auth_wait` 一次性领身份。真机 `test/manual/mcp-browser-auth-check.js` PC/手机各 4 项、合计 **8/8**，证据 `test-artifacts/mcp-browser-auth/`。`~/.workbuddy/mcp.json` 已改为 `type: "streamable-http"`，需先运行 `npm run mcp:http` 再在连接器界面重载。详见 `docs/MCP-SETUP.md`。
 - 本地全量 `npm test` **287/287**；生产部署提交 `82be3c5`（完整镜像重建因服务器 apt/wrapdb 代理不可达受阻，本次用容器代码更新 + `docker commit` 部署，代码版本已核对）。
 
+## 7.4 P24：管理员可视化编排、AI 语音电话与认证/审批修复（2026-12-03）
+
+- **可视化编排**：`/flow-admin.html`（管理员白名单）拖拽节点/连线，流程定义存 `agent_flows.definition_json`，按 `agent_user_id` 绑定智能体；配置主体只有管理员，与终端用户账号无关。`lib/agent/flow-engine.js` 把配置编译成 LangGraph `StateGraph`，支持上下文/模型/工具/条件/固定回复/人工确认节点；未绑定流程的智能体继续走默认引擎。详见 `docs/LANGGRAPH-ORCHESTRATION.md` 第 5 节。
+- **AI 语音电话**：与智能体私聊时聊天头部出现麦克风按钮，点开通话浮层后持续采集麦克风、VAD 检测停顿，自动走 `POST /api/agents/voice-turn`（ASR → 智能体回复 → TTS）并播放；用户插话会打断播报。用户话语与回复以 `meta.voiceCall=true` 落进同一会话，保证上下文连续；敏感工具仍先走人工确认，不直接播报 TTS。
+- **MCP 认证**：认证页改为通用授权页（不再写死 WorkBuddy，Trae/Cursor 等任意 MCP 客户端可用）；登录回调即时注入所有已存在的 MCP 会话，`jinglei_auth_wait` 重复调用仍返回已认证；`jinglei_auth_status` 校验服务端会话并从本地 token 文件恢复，避免“刚认证完每个操作都要重新登录”。每个 MCP 会话使用独立 WS `k`，避免多会话互踢。
+- **审批超时**：默认 TTL 从 15 分钟改为 24 小时（`AGENT_APPROVAL_TTL_MS` 可配）；过期/已处理/未授权返回明确错误码，前端显示友好提示而不是“操作失败，重试”。
+
 ## 8. P17 补充：群聊与全场景 @机器人
 
 - 群聊是**持久 IM 能力**，不是会议房间临时聊天：新增 `chat_groups` / `chat_group_members`，会话 id 为 `grp:<gid>`，复用 `messages` / `conv_reads` / `appendMessage` / `listMessages`。

@@ -714,8 +714,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('groupInfoBtn')?.classList.add('hidden');
     el('groupCallVoice')?.classList.add('hidden');
     el('groupCallVideo')?.classList.add('hidden');
-    el('dmCallVoice')?.classList.remove('hidden');
-    el('dmCallVideo')?.classList.remove('hidden');
+    const isAgent = Boolean(agentOf(peerId));
+    el('aiVoiceCallBtn')?.classList.toggle('hidden', !isAgent);
+    el('dmCallVoice')?.classList.toggle('hidden', isAgent);
+    el('dmCallVideo')?.classList.toggle('hidden', isAgent);
     state.currentDm = Number(peerId);
     state.currentDmName = name || friendName(peerId);
     state.dmMessages.set(state.currentDm, state.dmMessages.get(state.currentDm) || []);
@@ -749,6 +751,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   function closeDm() {
+    stopAiCall();
     state.currentDm = null;
     closeGroup();
     el('chatWindow')?.classList.add('hidden');
@@ -1474,6 +1477,128 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     });
   }
 
+  // ---------- AI 语音电话：说话 → ASR → 智能体回复 → TTS，半双工但像电话一样连续 ----------
+  const aiCall = { active: false, peerId: 0, name: '', stream: null, ctx: null, source: null, processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null };
+
+  function aiCallLog(who, text) {
+    const box = el('aiCallLog');
+    if (!box || !text) return;
+    const p = document.createElement('p');
+    const b = document.createElement('b');
+    b.textContent = `${who}：`;
+    p.append(b, document.createTextNode(String(text).slice(0, 240)));
+    box.appendChild(p);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function aiCallStatus(text) {
+    const node = el('aiCallStatus');
+    if (node) node.textContent = text;
+    el('aiCallWave')?.classList.toggle('active', /正在听|说话/.test(text));
+  }
+
+  async function aiVoiceTurn(wav) {
+    if (!aiCall.active || aiCall.busy || !wav.size) return;
+    aiCall.busy = true;
+    aiCallStatus('正在思考…');
+    try {
+      const q = new URLSearchParams({ agentUserId: String(aiCall.peerId) });
+      const res = await fetch(`/api/agents/voice-turn?${q}`, {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' }, credentials: 'same-origin', body: wav,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+      if (data.text) aiCallLog('我', data.text);
+      if (data.reply) aiCallLog(aiCall.name, data.reply);
+      if (data.pendingApproval) {
+        aiCallStatus('这一步需要你确认，已发到聊天窗口');
+        return;
+      }
+      if (data.audio) {
+        if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
+        const audio = new Audio(`data:${data.contentType || 'audio/mpeg'};base64,${data.audio}`);
+        aiCall.audio = audio;
+        audio.onended = () => { if (!aiCall.active) return; aiCall.audio = null; aiCallStatus('请说话…'); };
+        await audio.play();
+        aiCallStatus('正在播放回复…');
+      } else {
+        aiCallStatus('语音合成暂不可用，文字已显示在通话记录中');
+      }
+    } catch (err) {
+      aiCallStatus(err?.message === '429' ? '当前人数较多，请稍后再试' : `通话异常：${err?.message || '网络错误'}`);
+    } finally {
+      aiCall.busy = false;
+      if (aiCall.active && !aiCall.audio) aiCallStatus('请说话…');
+    }
+  }
+
+  function flushAiVoice() {
+    const chunks = aiCall.chunks;
+    aiCall.chunks = [];
+    if (!chunks.length || !aiCall.ctx) return;
+    const samples = chunks.reduce((n, c) => n + c.length, 0);
+    if (samples < aiCall.ctx.sampleRate * 0.25) return; // 太短当噪音丢弃
+    void aiVoiceTurn(encodeWav(chunks, aiCall.ctx.sampleRate));
+  }
+
+  async function startAiCall(peerId, name) {
+    if (aiCall.active) return;
+    if (!navigator.mediaDevices?.getUserMedia) { say('当前浏览器不支持麦克风'); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      Object.assign(aiCall, {
+        active: true, peerId: Number(peerId), name: name || '智能体',
+        stream, ctx, source, processor, chunks: [], speaking: false,
+        lastVoiceAt: Date.now(), busy: false, audio: null,
+      });
+      processor.onaudioprocess = (e) => {
+        if (!aiCall.active) return;
+        const data = e.inputBuffer.getChannelData(0);
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 1) sum += data[i] * data[i];
+        const rms = Math.sqrt(sum / data.length);
+        const now = Date.now();
+        if (rms > 0.035) {
+          aiCall.speaking = true;
+          aiCall.lastVoiceAt = now;
+          // 用户插话：立即打断播报，像真实电话一样。
+          if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; aiCallStatus('请说话…'); }
+          if (!aiCall.busy) aiCall.chunks.push(new Float32Array(data));
+          el('aiCallWave')?.classList.add('active');
+        } else {
+          aiCall.speaking = false;
+          el('aiCallWave')?.classList.remove('active');
+          if (aiCall.chunks.length && now - aiCall.lastVoiceAt > 900) flushAiVoice();
+        }
+      };
+      source.connect(processor);
+      processor.connect(ctx.destination);
+      await ctx.resume?.();
+      el('aiCallOverlay')?.classList.remove('hidden');
+      el('aiCallName').textContent = aiCall.name;
+      el('aiCallAvatar').textContent = String(aiCall.name || 'AI').slice(0, 2);
+      el('aiCallLog').innerHTML = '';
+      aiCallStatus('请说话…');
+    } catch (err) {
+      say('无法开启语音通话：' + (err?.message || '麦克风不可用'));
+    }
+  }
+
+  function stopAiCall() {
+    if (!aiCall.active) return;
+    aiCall.active = false;
+    if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
+    try { aiCall.processor?.disconnect(); aiCall.source?.disconnect(); } catch { /* ignore */ }
+    aiCall.stream?.getTracks().forEach((t) => t.stop());
+    aiCall.ctx?.close().catch(() => {});
+    Object.assign(aiCall, { stream: null, ctx: null, source: null, processor: null, chunks: [] });
+    el('aiCallOverlay')?.classList.add('hidden');
+  }
+
   async function speakAgentReply(text) {
     if (!text || localStorage.getItem('jingleiAgentTts') === '0') return;
     try {
@@ -1691,11 +1816,24 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       });
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.message || detail.error || `HTTP ${res.status}`);
+        const err = new Error(detail.message || detail.error || `HTTP ${res.status}`);
+        err.code = detail.error || '';
+        err.status = res.status;
+        throw err;
       }
       box.dataset.approvalState = 'decided';
     } catch (err) {
-      // 网络/权限失败才恢复按钮，避免用户以为已生效。
+      const terminal = ['EXPIRED', 'NOT_FOUND', 'ALREADY_DECIDED', 'UNAUTHORIZED'].includes(err?.code);
+      if (terminal) {
+        decidedApprovals.add(String(id));
+        box.dataset.approvalState = 'expired';
+        const hint = err.code === 'UNAUTHORIZED' ? '登录已失效，请重新登录后再操作'
+          : err.code === 'ALREADY_DECIDED' ? '这条审批已经处理过了'
+            : '这条审批已过期，请让智能体重新发起';
+        box.innerHTML = `<div class="chat-approval-done expired">${hint}</div>`;
+        return;
+      }
+      // 仅网络/服务异常才恢复按钮，避免用户以为已生效。
       decidedApprovals.delete(String(id));
       box.dataset.approvalState = '';
       box.innerHTML = previous;
@@ -1705,6 +1843,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   // ---------- 绑定 UI ----------
   function bindUI() {
+    // AI 语音电话按钮只绑定一次（openDm 会被多次调用）
+    el('aiVoiceCallBtn')?.addEventListener('click', () => {
+      startAiCall(state.currentDm, state.currentDmName || agentOf(state.currentDm)?.name || '智能体');
+    });
+    el('aiCallHangup')?.addEventListener('click', stopAiCall);
+
     // 语音气泡是动态渲染的：事件委托只绑定一次，避免每次 renderDm 重复绑定导致播放被立刻暂停
     el('chatLog')?.addEventListener('click', (e) => {
       const approvalBtn = e.target.closest?.('[data-approval-decision]');

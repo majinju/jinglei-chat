@@ -16,9 +16,15 @@
  *   JINGLEI_BASE_URL   服务地址，默认 https://trimdata.cn:2006
  *   JINGLEI_SESSION    已有会话 token（优先，免去登录）
  *   JINGLEI_ACCOUNT / JINGLEI_PASSWORD  首次调用时自动在线登录（可选）
+ *   JINGLEI_SESSION_FILE  会话 token 持久化文件，默认 ~/.jinglei-mcp-session.json
+ *
+ * 会话持久化：登录成功（jinglei_login 或浏览器认证）后 token 写入本地文件，
+ * 后续新 MCP 会话启动时自动加载，避免每个轮次重复登录；jinglei_logout 会清除该文件。
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const WebSocket = require('ws');
@@ -31,10 +37,36 @@ function normalizeBase(value) {
   return String(value || 'https://trimdata.cn:2006').replace(/\/+$/, '');
 }
 
-function wsUrlOf(baseUrl, token) {
+/** 会话 token 本地持久化：避免每次新 MCP 会话都要重新登录。 */
+function sessionFilePath(env = process.env) {
+  return env.JINGLEI_SESSION_FILE || path.join(os.homedir(), '.jinglei-mcp-session.json');
+}
+
+function loadStoredSession(env = process.env) {
+  if (env.JINGLEI_SESSION) return { token: String(env.JINGLEI_SESSION), user: null };
+  try {
+    const data = JSON.parse(fs.readFileSync(sessionFilePath(env), 'utf8'));
+    if (data && data.token) return { token: String(data.token), user: data.user || null };
+  } catch { /* 文件不存在或损坏时忽略 */ }
+  return { token: '', user: null };
+}
+
+function saveStoredSession(token, user, env = process.env) {
+  try {
+    const payload = { token: String(token), user: user || null, savedAt: new Date().toISOString() };
+    fs.writeFileSync(sessionFilePath(env), JSON.stringify(payload, null, 2), { mode: 0o600 });
+  } catch { /* 写盘失败不影响登录流程 */ }
+}
+
+function clearStoredSession(env = process.env) {
+  try { fs.unlinkSync(sessionFilePath(env)); } catch { /* 文件不存在时忽略 */ }
+}
+
+function wsUrlOf(baseUrl, token, key = null) {
   const url = new URL('/ws', baseUrl);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.searchParams.set('k', `jinglei-mcp-${process.pid}`);
+  // 每个 MCP 会话用独立 k，避免多会话共用同一个 signaling peer id 互相踢线。
+  url.searchParams.set('k', key || `jinglei-mcp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
   url.searchParams.set('st', token);
   return url.toString();
 }
@@ -65,7 +97,7 @@ const TOOLS = [
   },
   {
     name: 'jinglei_auth_start',
-    description: '发起浏览器弹窗认证：返回一个本地登录页 URL，用系统浏览器/内置浏览器打开，用户在页面上输入账号密码完成登录后回 WorkBuddy 调用 jinglei_auth_wait(state)。密码不会进入模型上下文。',
+    description: '发起浏览器弹窗认证：返回一个本地登录页 URL，用任意浏览器打开，用户在页面上输入账号密码完成登录后调用 jinglei_auth_wait(state)。适用于 WorkBuddy、Trae、Cursor 等任意 MCP 客户端，密码不会进入模型上下文。',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -206,11 +238,14 @@ function createMcpServer({
   input = process.stdin,
   output = process.stdout,
   authBroker = null,
+  sessionKey = null,
 } = {}) {
+  const stored = loadStoredSession(env);
   const state = {
     baseUrl: normalizeBase(baseOption || env.JINGLEI_BASE_URL),
-    token: env.JINGLEI_SESSION || '',
-    user: null,
+    token: stored.token,
+    user: stored.user,
+    sessionKey: sessionKey || `jinglei-mcp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`,
     ws: null,
     wsPromise: null,
     lock: Promise.resolve(),
@@ -251,6 +286,7 @@ function createMcpServer({
     state.token = payload.sessionToken || '';
     state.user = payload.user || null;
     if (!state.token) throw new Error('登录成功但未返回会话 token');
+    saveStoredSession(state.token, state.user, env);
     await closeWs();
     return { user: state.user, authenticated: true };
   }
@@ -259,16 +295,25 @@ function createMcpServer({
   function setToken(token, user) {
     state.token = String(token || '');
     state.user = user || null;
+    saveStoredSession(state.token, state.user, env);
     return closeWs();
   }
 
   async function ensureAuth() {
     if (state.token) return;
+    // 浏览器认证写入 token 文件后，早于此创建/或新开的 MCP 会话要能立即看到，
+    // 否则用户刚认证完就报“尚未认证”，被迫每个操作都重新登录。
+    const stored = loadStoredSession(env);
+    if (stored.token) {
+      state.token = stored.token;
+      state.user = stored.user;
+      return;
+    }
     if (env.JINGLEI_ACCOUNT && env.JINGLEI_PASSWORD) {
       await login({ account: env.JINGLEI_ACCOUNT, password: env.JINGLEI_PASSWORD });
       return;
     }
-    throw new Error('尚未认证：请先调用 jinglei_login（或配置 JINGLEI_SESSION / JINGLEI_ACCOUNT+JINGLEI_PASSWORD）');
+    throw new Error('尚未认证：请调用 jinglei_auth_start 打开浏览器登录页完成认证（或配置 JINGLEI_SESSION）');
   }
 
   function closeWs() {
@@ -284,7 +329,7 @@ function createMcpServer({
     if (state.ws?.readyState === WebSocketCtor.OPEN) return Promise.resolve(state.ws);
     if (state.wsPromise) return state.wsPromise;
     state.wsPromise = new Promise((resolve, reject) => {
-      const ws = new WebSocketCtor(wsUrlOf(state.baseUrl, state.token));
+      const ws = new WebSocketCtor(wsUrlOf(state.baseUrl, state.token, state.sessionKey));
       const timer = setTimeout(() => {
         try { ws.close(); } catch { /* ignore */ }
         reject(new Error('连接聊天服务超时'));
@@ -406,23 +451,45 @@ function createMcpServer({
     }
     if (name === 'jinglei_auth_wait') {
       if (!authBroker) throw new Error('当前 MCP 不支持浏览器认证');
-      const result = await authBroker.poll(String(args.state || ''), { consume: true });
+      const result = await authBroker.poll(String(args.state || ''), { consume: false });
       if (result.status === 'completed') {
         await setToken(result.token, result.user);
-        return toolResult({ authenticated: true, user: result.user });
+        return toolResult({
+          authenticated: true, user: result.user,
+          message: '认证成功，后续工具会自动使用该身份，无需重复登录。',
+        });
+      }
+      if (result.status === 'unknown') {
+        return toolResult({
+          ...result,
+          message: '该认证请求不存在或已过期。若已登录，直接调用 jinglei_auth_status 检查；否则重新调用 jinglei_auth_start。',
+        });
       }
       return toolResult(result);
     }
     if (name === 'jinglei_login') return toolResult(await login(args));
     if (name === 'jinglei_auth_status') {
-      if (state.token && !state.user) {
-        try { state.user = (await http('/api/me')).user || null; } catch { /* 会话失效时保留 token，由后续请求报错 */ }
+      if (!state.token) {
+        const stored = loadStoredSession(env);
+        if (stored.token) { state.token = stored.token; state.user = stored.user; }
+      }
+      if (state.token) {
+        try {
+          const me = await http('/api/me');
+          state.user = me.user || state.user;
+        } catch (err) {
+          // 服务端会话已失效：立刻清掉本地 token，引导重新认证，避免“显示已登录但操作全失败”。
+          if (/401|403/.test(err?.message || '')) {
+            state.token = ''; state.user = null; clearStoredSession(env); await closeWs();
+          }
+        }
       }
       return toolResult({ authenticated: Boolean(state.token), user: state.user, baseUrl: state.baseUrl });
     }
     if (name === 'jinglei_logout') {
       await http('/api/auth/logout', { method: 'POST' }).catch(() => {});
       state.token = ''; state.user = null;
+      clearStoredSession(env);
       await closeWs();
       return toolResult({ ok: true });
     }
@@ -560,4 +627,4 @@ if (require.main === module) {
   createMcpServer().start();
 }
 
-module.exports = { createMcpServer, TOOLS, normalizeBase, wsUrlOf };
+module.exports = { createMcpServer, TOOLS, normalizeBase, wsUrlOf, loadStoredSession, saveStoredSession, clearStoredSession };
