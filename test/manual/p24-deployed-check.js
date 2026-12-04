@@ -5,7 +5,7 @@ const OUT = path.resolve(__dirname, '../../test-artifacts/p24');
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
 if (!ADMIN_TOKEN) { console.error('请设置 ADMIN_TOKEN（临时管理员会话 token）'); process.exit(1); }
 const checks = [];
-function check(name, ok) { checks.push({ name, ok }); console.log((ok ? 'PASS ' : 'FAIL ') + name); }
+function check(name, ok, extra) { checks.push({ name, ok, extra }); console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : '')); }
 async function loginCookie(account, password) {
   const res = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account, password }) });
   return (res.headers.get('set-cookie') || '').match(/session=([^;]+)/)[1];
@@ -73,11 +73,16 @@ async function verifyAiCall(browser, viewport, label, userToken) {
 
   await page.locator('#dmCallVideo').click();
   await page.waitForSelector('#aiCallVideoWrap:not(.hidden)', { timeout: 20000 });
-  const videoReady = await page.evaluate(() => {
+  await page.waitForFunction(() => {
     const v = document.getElementById('aiCallVideo');
-    return Boolean(v && v.readyState >= 2 && v.videoWidth > 0 && v.srcObject);
+    return v && v.readyState >= 2 && v.videoWidth > 0;
+  }, null, { timeout: 10000 }).catch(() => {});
+  const videoInfo = await page.evaluate(() => {
+    const v = document.getElementById('aiCallVideo');
+    return { exists: !!v, readyState: v?.readyState, width: v?.videoWidth, height: v?.videoHeight, src: !!v?.srcObject, hidden: document.getElementById('aiCallVideoWrap')?.classList.contains('hidden') };
   });
-  check(`${label} 视频通话显示本地画面`, videoReady);
+  const videoReady = videoInfo.exists && videoInfo.readyState >= 2 && videoInfo.width > 0 && videoInfo.src && !videoInfo.hidden;
+  check(`${label} 视频通话显示本地画面`, videoReady, JSON.stringify(videoInfo));
   check(`${label} 视频模式显示视觉提问按钮`, await page.locator('#aiCallAskVision').isVisible());
   await page.screenshot({ path: path.join(OUT, `${label}-ai-video-call.png`) });
   await page.locator('#aiCallHangup').click();
