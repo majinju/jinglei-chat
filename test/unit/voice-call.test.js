@@ -12,7 +12,7 @@ function fakeRes() {
   };
 }
 
-async function invoke({ audio = Buffer.from('wav'), engineResult, jsonPayload, llm = null, resolveModel = null, visionModel = '' } = {}) {
+async function invoke({ audio = Buffer.from('wav'), engineResult, jsonPayload, llm = null, resolveModel = null, visionModel = '', baseUrl = '' } = {}) {
   const calls = [];
   const engineCalls = [];
   const res = fakeRes();
@@ -37,7 +37,7 @@ async function invoke({ audio = Buffer.from('wav'), engineResult, jsonPayload, l
     },
     toolsFor: () => ({ definitions: () => [], invoke: async () => ({}) }),
     appendMessage: async (db, msg) => { calls.push(msg); return msg; },
-    llmConfig: { visionModel },
+    llmConfig: { visionModel, baseUrl },
     llm,
     resolveModel,
   });
@@ -109,4 +109,18 @@ test('AI 视频电话：视觉模型失败时降级为纯语音，不阻断通�
   assert.equal(res.status, 200);
   assert.equal(res.body.vision, false);
   assert.equal(engineCalls[0].systemPrompt, undefined);
+});
+
+test('AI 视频电话：智谱视觉接口用 data URL 字符串而非 {url} 对象', async () => {
+  const visionCalls = [];
+  const frame = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
+  await invoke({
+    jsonPayload: { audio: Buffer.from('wav').toString('base64'), frame },
+    llm: { chat: async (input) => { visionCalls.push(input); return { content: '看到一张照片' }; } },
+    resolveModel: async () => null,
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    visionModel: 'glm-4v-flash',
+  });
+  assert.equal(visionCalls.length, 1);
+  assert.equal(visionCalls[0].messages[1].content[1].image_url, frame);
 });
