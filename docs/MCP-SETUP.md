@@ -60,7 +60,35 @@ npm run mcp:http          # 默认监听 127.0.0.1:3007
 
 登录后可直接说：「给张三发一条消息：晚上见」「发张图片给李四」「查一下我的好友列表」「列出待我确认的操作」。
 
-## 二、常见问题
+## 二、正式环境部署（trimdata.cn:2006）
+
+已部署在 `https://trimdata.cn:2006/jinglei-mcp/`，由 nginx 反代到服务器本机 `127.0.0.1:3007`。任何 MCP 客户端（WorkBuddy / Trae / Cursor 等）用同一份配置即可：
+
+```json
+{
+  "mcpServers": {
+    "jinglei-chat": {
+      "type": "streamable-http",
+      "url": "https://trimdata.cn:2006/jinglei-mcp/mcp"
+    }
+  }
+}
+```
+
+服务端部署命令（代码已 pull 到 `/data/webth`）：
+
+```bash
+cd /data/webth
+pm2 start mcp/ecosystem.config.js --env production   # 或 pm2 restart jinglei-mcp
+pm2 save
+curl -k https://trimdata.cn:2006/jinglei-mcp/healthz # {"ok":true,...}
+```
+
+- `mcp/ecosystem.config.js` 固定回环监听、`JINGLEI_BASE_URL=http://127.0.0.1:3006`（容器内主服务）、对外地址 `JINGLEI_MCP_PUBLIC_URL=https://trimdata.cn:2006/jinglei-mcp`。
+- 认证页里的回调地址会跟随这个对外前缀，避免提交到主站 404。
+- 会话 token 落在服务器 `/data/webth/.mcp-session.json`（不在仓库内），一次认证后新会话自动复用。
+
+## 三、常见问题
 
 **Q：浏览器访问 `http://127.0.0.1:3007/mcp` 空白 / 405？**
 正常。Streamable HTTP 的 `/mcp` 只接受 POST（JSON-RPC），浏览器地址栏是 GET，会返回 405。健康检查请访问 `/healthz`，应返回 `{"ok":true,...}`。
@@ -78,6 +106,6 @@ npm run mcp:http          # 默认监听 127.0.0.1:3007
 **Q：远程机器/局域网访问？**
 设置 `JINGLEI_MCP_HOST=0.0.0.0` 和 `JINGLEI_MCP_PUBLIC_URL=http://<你的IP>:3007`，并把 mcp.json 的 url 换成对应地址；注意这是明文 HTTP，仅限可信网络使用。
 
-## 三、可用工具
+## 四、可用工具
 
 在线登录、登录状态、会话列表、历史消息、发文本/图片/附件、通讯录、搜索、群聊创建/列表/发消息、待审批列表、审批确认。完整清单见 `mcp/server.js` 的 `TOOLS` 常量，或在 WorkBuddy 里调用 `tools/list` 查看。
