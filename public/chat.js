@@ -78,6 +78,17 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     return (state.agents || []).find((a) => Number(a.userId) === Number(peerId)) || null;
   }
 
+  /** 普通好友走 SFU 通话；智能体走同一按钮的 AI 通话（语音/视频）。 */
+  function callDmPeer(peerId, video, name) {
+    if (!peerId) return;
+    const agent = agentOf(peerId);
+    if (agent) {
+      startAiCall(peerId, name || agent.name || '智能体', Boolean(video));
+      return;
+    }
+    onCallFriend?.(Number(peerId), Boolean(video));
+  }
+
   function friendName(peerId) {
     const f = state.friends.find((x) => x.id === Number(peerId));
     return f?.name || agentOf(peerId)?.name || String(peerId);
@@ -689,7 +700,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     bindMergedFiles(log);
     // P42：语音/视频通话记录点击后按原类型重新发起呼叫
     log.querySelectorAll('[data-call-record]').forEach((btn) => btn.addEventListener('click', () => {
-      if (peerId) onCallFriend?.(Number(peerId), btn.dataset.callKind === 'video');
+      callDmPeer(peerId, btn.dataset.callKind === 'video');
     }));
     window.JingleiLocal?.ensureAssets?.(log);
     const loadBtn = log.querySelector('[data-load-more="dm"]');
@@ -714,10 +725,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('groupInfoBtn')?.classList.add('hidden');
     el('groupCallVoice')?.classList.add('hidden');
     el('groupCallVideo')?.classList.add('hidden');
-    const isAgent = Boolean(agentOf(peerId));
-    el('aiVoiceCallBtn')?.classList.toggle('hidden', !isAgent);
-    el('dmCallVoice')?.classList.toggle('hidden', isAgent);
-    el('dmCallVideo')?.classList.toggle('hidden', isAgent);
+    // 智能体与普通好友共用同一组语音/视频按钮，不设专属通话图标。
+    el('dmCallVoice')?.classList.remove('hidden');
+    el('dmCallVideo')?.classList.remove('hidden');
     state.currentDm = Number(peerId);
     state.currentDmName = name || friendName(peerId);
     state.dmMessages.set(state.currentDm, state.dmMessages.get(state.currentDm) || []);
@@ -971,7 +981,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     }));
     list.querySelectorAll('[data-call-friend]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
-      onCallFriend?.(Number(b.dataset.callFriend), false);
+      callDmPeer(Number(b.dataset.callFriend), false);
     }));
     list.querySelectorAll('[data-star]').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1478,7 +1488,28 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   // ---------- AI 语音电话：说话 → ASR → 智能体回复 → TTS，半双工但像电话一样连续 ----------
-  const aiCall = { active: false, peerId: 0, name: '', stream: null, ctx: null, source: null, processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null };
+  const aiCall = { active: false, peerId: 0, name: '', video: false, stream: null, ctx: null, source: null, processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null };
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = () => reject(reader.error || new Error('音频读取失败'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  /** 抓当前摄像头一帧 JPEG（缩到 640 宽），让智能体“看到”用户正在拍的东西。 */
+  function captureAiFrame() {
+    const video = el('aiCallVideo');
+    if (!aiCall.video || !video || video.readyState < 2 || !video.videoWidth) return '';
+    const scale = Math.min(1, 640 / video.videoWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.62);
+  }
 
   function aiCallLog(who, text) {
     const box = el('aiCallLog');
@@ -1497,18 +1528,24 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('aiCallWave')?.classList.toggle('active', /正在听|说话/.test(text));
   }
 
-  async function aiVoiceTurn(wav) {
-    if (!aiCall.active || aiCall.busy || !wav.size) return;
+  async function aiVoiceTurn(wav, question = '') {
+    if (!aiCall.active || aiCall.busy || (!wav?.size && !question)) return;
     aiCall.busy = true;
-    aiCallStatus('正在思考…');
+    aiCallStatus(question ? '正在看画面…' : '正在思考…');
     try {
+      const payload = { audio: wav ? await blobToBase64(wav) : '', mimeType: 'audio/wav' };
+      if (question) payload.question = question;
+      const frame = captureAiFrame();
+      if (frame) payload.frame = frame;
       const q = new URLSearchParams({ agentUserId: String(aiCall.peerId) });
       const res = await fetch(`/api/agents/voice-turn?${q}`, {
-        method: 'POST', headers: { 'Content-Type': 'audio/wav' }, credentials: 'same-origin', body: wav,
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
       if (data.text) aiCallLog('我', data.text);
+      else if (question) aiCallLog('我', question);
       if (data.reply) aiCallLog(aiCall.name, data.reply);
       if (data.pendingApproval) {
         aiCallStatus('这一步需要你确认，已发到聊天窗口');
@@ -1541,17 +1578,20 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     void aiVoiceTurn(encodeWav(chunks, aiCall.ctx.sampleRate));
   }
 
-  async function startAiCall(peerId, name) {
+  async function startAiCall(peerId, name, video = false) {
     if (aiCall.active) return;
-    if (!navigator.mediaDevices?.getUserMedia) { say('当前浏览器不支持麦克风'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { say('当前浏览器不支持麦克风或摄像头'); return; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: video ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
+      });
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioCtx();
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(4096, 1, 1);
       Object.assign(aiCall, {
-        active: true, peerId: Number(peerId), name: name || '智能体',
+        active: true, peerId: Number(peerId), name: name || '智能体', video: Boolean(video),
         stream, ctx, source, processor, chunks: [], speaking: false,
         lastVoiceAt: Date.now(), busy: false, audio: null,
       });
@@ -1582,9 +1622,19 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       el('aiCallName').textContent = aiCall.name;
       el('aiCallAvatar').textContent = String(aiCall.name || 'AI').slice(0, 2);
       el('aiCallLog').innerHTML = '';
-      aiCallStatus('请说话…');
+      const card = el('aiCallOverlay')?.querySelector('.ai-call-card');
+      const wrap = el('aiCallVideoWrap');
+      const videoEl = el('aiCallVideo');
+      wrap?.classList.toggle('hidden', !aiCall.video);
+      card?.classList.toggle('ai-call-card-video', Boolean(video));
+      el('aiCallAskVision')?.classList.toggle('hidden', !aiCall.video);
+      if (video && videoEl) {
+        videoEl.srcObject = stream;
+        try { await videoEl.play(); } catch { /* 自动播放策略下仍可显示首帧 */ }
+      }
+      aiCallStatus(video ? '视频已接通，说话或直接点「问它看到什么」' : '请说话…');
     } catch (err) {
-      say('无法开启语音通话：' + (err?.message || '麦克风不可用'));
+      say(`无法开启${video ? '视频' : '语音'}通话：` + (err?.message || '麦克风/摄像头不可用'));
     }
   }
 
@@ -1595,7 +1645,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     try { aiCall.processor?.disconnect(); aiCall.source?.disconnect(); } catch { /* ignore */ }
     aiCall.stream?.getTracks().forEach((t) => t.stop());
     aiCall.ctx?.close().catch(() => {});
-    Object.assign(aiCall, { stream: null, ctx: null, source: null, processor: null, chunks: [] });
+    Object.assign(aiCall, { stream: null, ctx: null, source: null, processor: null, chunks: [], video: false });
+    if (el('aiCallVideo')) el('aiCallVideo').srcObject = null;
+    el('aiCallVideoWrap')?.classList.add('hidden');
+    el('aiCallAskVision')?.classList.add('hidden');
+    el('aiCallOverlay')?.querySelector('.ai-call-card')?.classList.remove('ai-call-card-video');
     el('aiCallOverlay')?.classList.add('hidden');
   }
 
@@ -1843,11 +1897,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
   // ---------- 绑定 UI ----------
   function bindUI() {
-    // AI 语音电话按钮只绑定一次（openDm 会被多次调用）
-    el('aiVoiceCallBtn')?.addEventListener('click', () => {
-      startAiCall(state.currentDm, state.currentDmName || agentOf(state.currentDm)?.name || '智能体');
-    });
     el('aiCallHangup')?.addEventListener('click', stopAiCall);
+    el('aiCallAskVision')?.addEventListener('click', () => {
+      if (!aiCall.active || !aiCall.video) return;
+      aiCallStatus('正在看画面…');
+      void aiVoiceTurn(null, '请描述你现在看到的画面，并说明可能在哪里、能做什么。');
+    });
 
     // 语音气泡是动态渲染的：事件委托只绑定一次，避免每次 renderDm 重复绑定导致播放被立刻暂停
     el('chatLog')?.addEventListener('click', (e) => {
@@ -2014,15 +2069,15 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       closeContactProfile();
       openDm(profilePeerId, f?.remark || f?.name || '');
     });
-    el('cpVideo')?.addEventListener('click', () => { if (profilePeerId) onCallFriend?.(profilePeerId, true); });
-    el('cpVoice')?.addEventListener('click', () => { if (profilePeerId) onCallFriend?.(profilePeerId, false); });
+    el('cpVideo')?.addEventListener('click', () => { if (profilePeerId) callDmPeer(profilePeerId, true); });
+    el('cpVoice')?.addEventListener('click', () => { if (profilePeerId) callDmPeer(profilePeerId, false); });
 
-    // 呼叫按钮（聊天窗口头部）
+    // 呼叫按钮（聊天窗口头部）：智能体也用同一组按钮
     el('dmCallVoice')?.addEventListener('click', () => {
-      if (state.currentDm) onCallFriend?.(state.currentDm, false);
+      if (state.currentDm) callDmPeer(state.currentDm, false, state.currentDmName);
     });
     el('dmCallVideo')?.addEventListener('click', () => {
-      if (state.currentDm) onCallFriend?.(state.currentDm, true);
+      if (state.currentDm) callDmPeer(state.currentDm, true, state.currentDmName);
     });
 
     // 通讯录

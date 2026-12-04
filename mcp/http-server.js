@@ -127,7 +127,17 @@ function createAuthBroker({
   return { start, complete, poll, attach, size: () => challenges.size };
 }
 
-function authPage(state) {
+/** 认证回调必须跟随对外地址的子路径（反代前缀），否则页面会提交到主站而非 MCP 服务。 */
+function callbackPathOf(publicBaseUrl) {
+  try {
+    const prefix = new URL(String(publicBaseUrl || '')).pathname.replace(/\/+$/, '');
+    return `${prefix}/auth/callback`;
+  } catch {
+    return '/auth/callback';
+  }
+}
+
+function authPage(state, callbackPath = '/auth/callback') {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -160,7 +170,7 @@ document.getElementById('form').addEventListener('submit', async (e) => {
   const msg = document.getElementById('msg');
   btn.disabled = true; msg.className = 'msg'; msg.textContent = '正在登录…';
   try {
-    const res = await fetch('/auth/callback', {
+    const res = await fetch(${JSON.stringify(callbackPath)}, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({state, account: document.getElementById('account').value, password: document.getElementById('password').value}),
     });
@@ -224,7 +234,7 @@ function createHttpMcpServer({
       if (url.pathname === '/healthz') return json(res, 200, { ok: true, sessions: sessions.size });
       if (url.pathname === '/auth' && req.method === 'GET') {
         const state = String(url.searchParams.get('state') || '');
-        const body = authPage(state);
+        const body = authPage(state, callbackPathOf(publicBaseUrl));
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
         return res.end(body);
       }
@@ -256,7 +266,11 @@ function createHttpMcpServer({
   function start() {
     return new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(port, host, () => resolve({ host, port, url: `http://${host}:${port}` }));
+      server.listen(port, host, () => {
+        const actual = server.address();
+        const boundPort = actual && typeof actual === 'object' ? actual.port : port;
+        resolve({ host, port: boundPort, url: `http://${host}:${boundPort}` });
+      });
     });
   }
 

@@ -1883,6 +1883,22 @@ body {
   border-radius: 20px; padding: 28px 24px 24px; text-align: center;
   box-shadow: 0 24px 70px rgba(0, 0, 0, .3); display: flex; flex-direction: column; align-items: center;
 }
+.ai-call-card.ai-call-card-video { width: min(94vw, 460px); padding: 14px 18px 18px; }
+.ai-call-card-video .ai-call-avatar { display: none; }
+.ai-call-card-video h2 { margin-top: 10px; }
+.ai-call-video-wrap {
+  position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 300px; overflow: hidden;
+  border-radius: 14px; background: #111827; flex-shrink: 0;
+}
+.ai-call-video-wrap video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.ai-call-video-badge {
+  position: absolute; left: 10px; top: 10px; color: #fff; background: rgba(0, 0, 0, .45);
+  border-radius: 12px; padding: 3px 9px; font-size: 11px;
+}
+.ai-call-ask {
+  border: 1px solid var(--brand, #315efb); background: transparent; color: var(--brand, #315efb);
+  border-radius: 20px; padding: 8px 20px; font-size: 13px; cursor: pointer; margin-bottom: 12px;
+}
 .ai-call-avatar {
   width: 76px; height: 76px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(145deg, #4d7cff, #8b5cf6); color: #fff; font-size: 26px; font-weight: 600;

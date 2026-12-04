@@ -25,12 +25,19 @@ test('页面入口：管理页链接与管理员鉴权白名单', () => {
   assert.match(read('server.js'), /\/flow-admin\.html/);
 });
 
-test('AI 语音电话：聊天头部按钮、通话浮层与前端闭环齐全', () => {
+test('AI 语音/视频电话：复用普通通话按钮，浮层支持摄像头画面', () => {
   const html = read('public/index.html');
   const js = read('public/chat.js');
-  assert.match(html, /id="aiVoiceCallBtn"/);
+  assert.doesNotMatch(html, /id="aiVoiceCallBtn"/);
+  assert.match(html, /id="dmCallVoice"/);
+  assert.match(html, /id="dmCallVideo"/);
+  assert.match(html, /id="aiCallVideo"/);
+  assert.match(html, /id="aiCallAskVision"/);
   assert.match(html, /id="aiCallOverlay"/);
   assert.match(html, /id="aiCallHangup"/);
+  assert.match(js, /callDmPeer\(peerId/);
+  assert.match(js, /getUserMedia\(\{[\s\S]*video: video/);
+  assert.match(js, /captureAiFrame/);
   assert.match(js, /\/api\/agents\/voice-turn/);
   assert.match(js, /encodeWav\(chunks, aiCall\.ctx\.sampleRate\)/);
   assert.match(js, /new Audio\(`data:/);

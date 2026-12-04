@@ -132,3 +132,16 @@ test('HTTP MCP：认证回调即时注入已存在的会话，无需每个操作
   assert.equal(textOf(status.body.result).authenticated, true, '回调后旧会话应立即生效');
   assert.equal(textOf(status.body.result).user.id, 206);
 });
+
+test('HTTP MCP：反代子路径下认证页回调地址自动带前缀', async (t) => {
+  const instance = createHttpMcpServer({
+    port: 0, host: '127.0.0.1', fetchImpl: fakeFetch, env: freshEnv(),
+    publicBaseUrl: 'https://trimdata.cn:2006/jinglei-mcp',
+  });
+  const addr = await instance.start();
+  t.after(async () => { await instance.close(); });
+  const res = await fetch(`${addr.url}/auth?state=abc`);
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /fetch\("\/jinglei-mcp\/auth\/callback"/);
+});

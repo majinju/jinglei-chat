@@ -56,18 +56,30 @@ async function verifyAiCall(browser, viewport, label, userToken) {
   await page.waitForSelector('.contact-row [data-dm]', { state: 'attached', timeout: 20000 });
   await page.locator('.contact-row', { hasText: '风扇管家' }).first().locator('[data-dm]').click({ force: true });
   await page.waitForSelector('#chatInput:visible', { timeout: 15000 });
-  const aiVisible = await page.locator('#aiVoiceCallBtn').isVisible();
-  check(`${label} 智能体会话显示 AI 通话按钮`, aiVisible);
-  if (!aiVisible) { await ctx.close(); return; }
-  await page.locator('#aiVoiceCallBtn').click();
+  const voiceVisible = await page.locator('#dmCallVoice').isVisible();
+  const videoVisible = await page.locator('#dmCallVideo').isVisible();
+  check(`${label} 智能体会话复用普通语音/视频按钮`, voiceVisible && videoVisible);
+  if (!voiceVisible || !videoVisible) { await ctx.close(); return; }
+  const noSpecialIcon = await page.locator('#aiVoiceCallBtn').count();
+  check(`${label} 没有单独的 AI 通话图标`, noSpecialIcon === 0);
+
+  await page.locator('#dmCallVoice').click();
   await page.waitForSelector('#aiCallOverlay:not(.hidden)', { timeout: 20000 });
-  check(`${label} 通话浮层打开`, true);
-  const status = await page.locator('#aiCallStatus').textContent();
-  check(`${label} 通话状态提示就绪`, /请说话|接通/.test(status || ''), status);
+  check(`${label} 语音通话浮层打开`, true);
+  check(`${label} 语音模式不显示摄像头`, await page.locator('#aiCallVideoWrap').isHidden());
   await page.screenshot({ path: path.join(OUT, `${label}-ai-call.png`) });
   await page.locator('#aiCallHangup').click();
   await page.waitForFunction(() => document.getElementById('aiCallOverlay')?.classList.contains('hidden'), null, { timeout: 5000 });
-  check(`${label} 挂断后浮层关闭`, true);
+
+  await page.locator('#dmCallVideo').click();
+  await page.waitForSelector('#aiCallVideoWrap:not(.hidden)', { timeout: 20000 });
+  const videoStatus = await page.locator('#aiCallStatus').textContent();
+  check(`${label} 视频通话显示本地画面`, /视频已接通/.test(videoStatus || ''), videoStatus);
+  check(`${label} 视频模式显示视觉提问按钮`, await page.locator('#aiCallAskVision').isVisible());
+  await page.screenshot({ path: path.join(OUT, `${label}-ai-video-call.png`) });
+  await page.locator('#aiCallHangup').click();
+  await page.waitForFunction(() => document.getElementById('aiCallOverlay')?.classList.contains('hidden'), null, { timeout: 5000 });
+  check(`${label} 挂断后摄像头区隐藏`, await page.locator('#aiCallVideoWrap').isHidden());
   check(`${label} 无 JS 报错`, errors.length === 0);
   await ctx.close();
 }

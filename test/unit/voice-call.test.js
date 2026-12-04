@@ -12,8 +12,9 @@ function fakeRes() {
   };
 }
 
-async function invoke({ audio = Buffer.from('wav'), engineResult } = {}) {
+async function invoke({ audio = Buffer.from('wav'), engineResult, jsonPayload, llm = null, resolveModel = null, visionModel = '' } = {}) {
   const calls = [];
+  const engineCalls = [];
   const res = fakeRes();
   const api = createAgentApi({
     db: {},
@@ -26,22 +27,27 @@ async function invoke({ audio = Buffer.from('wav'), engineResult } = {}) {
     isAdmin: async () => 0,
     currentUserId: async () => 2,
     readBody: async () => ({}),
-    readBinary: async () => audio,
+    readBinary: async () => (jsonPayload ? Buffer.from(JSON.stringify(jsonPayload)) : audio),
     sendJson: (r, status, body) => { r.writeHead(status, {}); r.end(JSON.stringify(body)); },
     engine: {
-      reply: async () => engineResult || { content: '风扇已打开', actions: [], think: '' },
+      reply: async (input) => {
+        engineCalls.push(input);
+        return engineResult || { content: '风扇已打开', actions: [], think: '' };
+      },
     },
     toolsFor: () => ({ definitions: () => [], invoke: async () => ({}) }),
     appendMessage: async (db, msg) => { calls.push(msg); return msg; },
-    llmConfig: {},
+    llmConfig: { visionModel },
+    llm,
+    resolveModel,
   });
   const req = {
     method: 'POST',
     url: '/api/agents/voice-turn?agentUserId=7',
-    headers: { 'content-type': 'audio/wav' },
+    headers: { 'content-type': jsonPayload ? 'application/json' : 'audio/wav' },
   };
   await api(req, res, '/api/agents/voice-turn');
-  return { res, calls };
+  return { res, calls, engineCalls };
 }
 
 test('AI 语音电话：识别后的文本与回复都落到会话，返回可播放语音', async () => {
@@ -66,4 +72,41 @@ test('AI 语音电话：待人工确认时不播 TTS，回传审批信息', asyn
   });
   assert.equal(res.body.audio, '');
   assert.equal(res.body.pendingApproval.id, 'a1');
+});
+
+test('AI 视频电话：摄像头画面经视觉模型后并入本轮提示词', async () => {
+  const visionCalls = [];
+  const frame = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
+  const { res, engineCalls } = await invoke({
+    jsonPayload: {
+      audio: Buffer.from('wav').toString('base64'),
+      frame,
+      question: '这是什么',
+    },
+    llm: {
+      chat: async (input) => { visionCalls.push(input); return { content: '画面里是一盆绿植' }; },
+    },
+    resolveModel: async (name) => ({ model: name, baseUrl: 'https://example.test', apiKey: 'k' }),
+    visionModel: 'glm-4v-flash',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.vision, true);
+  assert.equal(visionCalls.length, 1);
+  assert.equal(visionCalls[0].model, 'glm-4v-flash');
+  assert.equal(visionCalls[0].messages[1].content[1].type, 'image_url');
+  assert.match(engineCalls[0].systemPrompt, /画面里是一盆绿植/);
+  assert.match(engineCalls[0].systemPrompt, /结合画面回答/);
+});
+
+test('AI 视频电话：视觉模型失败时降级为纯语音，不阻断通话', async () => {
+  const frame = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
+  const { res, engineCalls } = await invoke({
+    jsonPayload: { audio: Buffer.from('wav').toString('base64'), frame },
+    llm: { chat: async () => { throw new Error('429'); } },
+    resolveModel: async (name) => ({ model: name }),
+    visionModel: 'glm-4v-flash',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.vision, false);
+  assert.equal(engineCalls[0].systemPrompt, undefined);
 });
