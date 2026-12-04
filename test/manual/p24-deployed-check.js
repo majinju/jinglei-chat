@@ -73,8 +73,11 @@ async function verifyAiCall(browser, viewport, label, userToken) {
 
   await page.locator('#dmCallVideo').click();
   await page.waitForSelector('#aiCallVideoWrap:not(.hidden)', { timeout: 20000 });
-  const videoStatus = await page.locator('#aiCallStatus').textContent();
-  check(`${label} 视频通话显示本地画面`, /视频已接通/.test(videoStatus || ''), videoStatus);
+  const videoReady = await page.evaluate(() => {
+    const v = document.getElementById('aiCallVideo');
+    return Boolean(v && v.readyState >= 2 && v.videoWidth > 0 && v.srcObject);
+  });
+  check(`${label} 视频通话显示本地画面`, videoReady);
   check(`${label} 视频模式显示视觉提问按钮`, await page.locator('#aiCallAskVision').isVisible());
   await page.screenshot({ path: path.join(OUT, `${label}-ai-video-call.png`) });
   await page.locator('#aiCallHangup').click();

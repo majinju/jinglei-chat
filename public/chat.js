@@ -1531,6 +1531,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   async function aiVoiceTurn(wav, question = '') {
     if (!aiCall.active || aiCall.busy || (!wav?.size && !question)) return;
     aiCall.busy = true;
+    let terminalStatus = false;
     aiCallStatus(question ? '正在看画面…' : '正在思考…');
     try {
       const payload = { audio: wav ? await blobToBase64(wav) : '', mimeType: 'audio/wav' };
@@ -1549,6 +1550,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (data.reply) aiCallLog(aiCall.name, data.reply);
       if (data.pendingApproval) {
         aiCallStatus('这一步需要你确认，已发到聊天窗口');
+        terminalStatus = true;
         return;
       }
       if (data.audio) {
@@ -1560,12 +1562,15 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         aiCallStatus('正在播放回复…');
       } else {
         aiCallStatus('语音合成暂不可用，文字已显示在通话记录中');
+        terminalStatus = true;
       }
     } catch (err) {
+      terminalStatus = true;
       aiCallStatus(err?.message === '429' ? '当前人数较多，请稍后再试' : `通话异常：${err?.message || '网络错误'}`);
     } finally {
       aiCall.busy = false;
-      if (aiCall.active && !aiCall.audio) aiCallStatus('请说话…');
+      // 不要把“需要确认 / 合成不可用 / 网络异常”等终态覆盖成“请说话”，否则用户看不到原因。
+      if (aiCall.active && !aiCall.audio && !terminalStatus) aiCallStatus('请说话…');
     }
   }
 
