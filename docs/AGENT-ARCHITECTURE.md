@@ -253,3 +253,17 @@ sequenceDiagram
 - `test/manual/p24-deployed-check.js`（需 `ADMIN_TOKEN`）：PC 1440×900 与手机 390×844 各验证流程编排页可打开、示例流程 4 节点、无横向溢出、AI 通话按钮出现、浮层打开/挂断、无 JS 报错，合计 **20/20**；截图 `test/artifacts/p24/`。
 - 流程执行证据：把绑定风扇管家的流程临时改成「开始 → 固定回复 FLOW-VERIFY-OK → 结束」，从测试账号发消息后会话真实收到 `FLOW-VERIFY-OK`，证明配置驱动引擎生效（已恢复无流程绑定）。
 - 本地全量 `npm test` **299/299**；生产以容器代码更新 + `docker commit` 部署（完整镜像重建仍受服务器 apt/wrapdb 代理阻断）。
+
+### P25：AI 通话统一入口与视频视觉问答（2026-12-04）
+
+- 删除独立的 `aiVoiceCallBtn`；与智能体会话时直接显示聊天头部的普通语音/视频按钮（会话列表、通讯录头像、通话记录同样复用 `callDmPeer`）。好友仍走 SFU，智能体走 AI 通话，用户无感切换。
+- 视频通话用 `getUserMedia({audio,video})`，浮层内显示本地画面；说话成句时抓取当前帧（640 宽 JPEG）随 `POST /api/agents/voice-turn` 的 JSON body 提交。也可点「问它看到什么」主动发一帧。
+- 后端先让视觉模型（默认跟随 `LLM_MODEL`，`AGENT_VISION_MODEL` 可覆盖）用 OpenAI 兼容 `image_url.url` data URL 看画面，再把观察结果并入本轮系统提示词，交给原有 LangGraph/流程引擎继续处理；视觉失败只降级为纯语音。智谱兼容接口实测 `image_url` 必须用 `{url}` 对象，不能用裸字符串。
+- 坑：通话里异常/待确认提示曾被 `finally` 的「请说话…」覆盖，现只覆盖正常终态。
+
+### P25 生产 MCP 验收（2026-12-04）
+
+- 地址 `https://trimdata.cn:2006/jinglei-mcp/mcp`（nginx 反代到 pm2 进程 `127.0.0.1:3007`，配置 `mcp/ecosystem.config.js`）；认证页 `/auth?state=` 与回调 `/auth/callback` 均带 `/jinglei-mcp` 前缀。
+- 服务器 `/data/webth` 主机侧需要 `ws` 依赖（已用 npm 镜像安装，未改仓库文件）；pm2 已 `save`。
+- 全链路 9/9：初始化 → 浏览器认证 → 原会话立即生效 → 工具调用 → 重复 `auth_wait` → 新会话复用持久化登录态 → 真实发消息。生产临时账号与 token 已清理，重启后未残留登录态。
+- PC 1440×900 + 手机 390×844 真机 26/26（`test/manual/p24-deployed-check.js`，截图 `test-artifacts/p24/`）；生产视觉模型用真实图片返回「HELLO 123」，ASR/TTS 仍受智谱 429 限制，需配额恢复后补验真人语音。
