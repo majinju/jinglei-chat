@@ -311,6 +311,8 @@
       : (name === 'knowledge' ? '知识库'
         : (name === 'openapi' ? '第三方对接' : '客服中心')));
     if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = title;
+    // a11y：iframe 标题用具体应用名，读屏用户可区分内嵌面板
+    if (this.dom.appsFrame) this.dom.appsFrame.title = title;
     this.dom.appsView?.classList.remove('hidden');
     this.dom.appsView?.classList.remove('apps-home');
     if (!this.dom.appsFrame) return;

@@ -70,26 +70,15 @@
       const account = user.phone || user.email || '';
       myAccount.textContent = account ? `${user.name || '用户'}（${account}）` : (user.name || '用户');
     }
-    // 应用菜单：「用户管理」「第三方对接」仅管理员可见（以服务端判定为准）
+    // 应用菜单：C 管理后台整组按管理员显隐；第三方对接保留原有单项权限门槛
     fetch('/api/duty/config').then((r) => r.ok ? r.json() : null).then((cfg) => {
       const admin = Boolean(cfg && cfg.admin);
-      const btn = document.getElementById('appUsers');
-      if (btn) btn.classList.toggle('hidden', !admin);
-      const sw = document.getElementById('appsSwitchUsers');
-      if (sw) sw.classList.toggle('hidden', !admin);
+      // C 组（智能体管理 / 用户管理 / 知识库）整组显隐，不再逐项 toggle
+      document.getElementById('appsGroupAdmin')?.classList.toggle('hidden', !admin);
+      document.getElementById('appsSwitchGroupAdmin')?.classList.toggle('hidden', !admin);
       // 对接规范是对第三方的承诺，只给管理员看；普通客服不需要也不该看到
-      const apiBtn = document.getElementById('appOpenapi');
-      if (apiBtn) apiBtn.classList.toggle('hidden', !admin);
-      const apiSw = document.querySelector('#appsSwitch [data-app="openapi"]');
-      if (apiSw) apiSw.classList.toggle('hidden', !admin);
-      const agentBtn = document.getElementById('appAgents');
-      if (agentBtn) agentBtn.classList.toggle('hidden', !admin);
-      const agentSw = document.getElementById('appsSwitchAgents');
-      if (agentSw) agentSw.classList.toggle('hidden', !admin);
-      const kbBtn = document.getElementById('appKnowledge');
-      if (kbBtn) kbBtn.classList.toggle('hidden', !admin);
-      const kbSw = document.getElementById('appsSwitchKnowledge');
-      if (kbSw) kbSw.classList.toggle('hidden', !admin);
+      document.getElementById('appOpenapi')?.classList.toggle('hidden', !admin);
+      document.getElementById('appsSwitchOpenapi')?.classList.toggle('hidden', !admin);
     }).catch(() => {});
   } else {
     // 开发模式（未开启鉴权）下没有账号信息

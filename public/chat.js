@@ -208,7 +208,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const kind = m.callKind === 'video' ? 'video' : 'voice';
       body = `<button class="chat-call-msg" type="button" data-call-record="1" data-call-kind="${kind}" title="点击重新发起${callName}">${icon} ${callName} · ${detail}</button>`;
     } else {
-      body = esc(msg.content) + thinkBlock(msg.meta?.think);
+      body = `<span class="chat-text">${esc(msg.content)}</span>` + thinkBlock(msg.meta?.think);
     }
     const senderName = mine ? '我' : (msg.senderName || friendName(msg.senderId));
     const senderUser = mine ? (state.me || { name: '我' }) : (friendOf(msg.senderId) || { name: senderName });
@@ -238,13 +238,20 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   /** 会话列表摘要：语音/图片/附件显示占位文案，不暴露媒体文件路径 */
   function convPreviewOf(last, myUserId) {
     if (!last) return '';
-    const prefix = last.senderId === myUserId ? '我：' : '';
+    const mine = last.mine ?? (myUserId != null && last.senderId === myUserId);
+    const prefix = mine ? '我：' : '';
+    if (last.kind === 'call') {
+      return `${prefix}[${last.meta?.callKind === 'video' ? '视频通话' : '语音通话'}·${last.meta?.answered === false ? '未接通' : formatDur(last.meta?.durationSec || 0)}]`;
+    }
     if (last.kind === 'voice') return `${prefix}[语音] ${formatVoiceDuration(last.meta?.durationMs || 0)}`;
     if (last.kind === 'image') return `${prefix}[图片]`;
     if (last.kind === 'file') return `${prefix}[文件]`;
     if (last.kind === 'files') return `${prefix}[${last.meta?.count || last.meta?.files?.length || 0}个附件]`;
     if (last.kind === 'agent-action') return `${prefix}[工具：${String(last.meta?.summary || '').slice(0, 40)}]`;
-    return prefix + String(last.content ?? '').slice(0, 200);
+    // 会议邀请等长文本：折叠空白、压缩长链接，避免撑破两行预览。
+    let text = String(last.content ?? '').replace(/\s+/g, ' ').trim();
+    text = text.replace(/https?:\/\/\S+/g, (url) => url.length > 32 ? `${url.slice(0, 30)}…` : url);
+    return prefix + text.slice(0, 120);
   }
 
   function formatSize(bytes) {
@@ -447,7 +454,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         <span class="conv-avatar group-avatar">群</span>
         <span class="conv-main">
           <span class="conv-name"><span class="conv-group-badge">群</span>${esc(g.name)}</span>
-          <span class="conv-preview">${esc(preview)}</span>
+          <span class="conv-preview" title="${esc(preview)}">${esc(preview)}</span>
         </span>
         <span class="conv-side"><span class="conv-time">${time}</span>${g.unread ? `<span class="unread-dot">${g.unread > 99 ? '99+' : g.unread}</span>` : ''}</span>
         <button class="conv-pin${pinned.has(key) ? ' pinned' : ''}" type="button" data-pin="${key}" title="${pinned.has(key) ? '取消置顶' : '置顶'}">${pinned.has(key) ? '★' : '☆'}</button>
@@ -456,9 +463,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     }
     for (const c of items) {
       const name = c.peer?.name || String(c.peerId);
-      const preview = c.last
-        ? `${c.last.mine ? '我：' : ''}${c.last.content || ''}`
-        : '打个招呼吧';
+      const preview = c.last ? convPreviewOf(c.last, state.myUserId) : '打个招呼吧';
       const time = c.last?.createdAt
         ? new Date(c.last.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
         : '';
@@ -469,7 +474,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         ${avatarOf(c.peer, 'conv-avatar', name)}
         <span class="conv-main">
           <span class="conv-name">${esc(name)}</span>
-          <span class="conv-preview">${esc(preview)}</span>
+          <span class="conv-preview" title="${esc(preview)}">${esc(preview)}</span>
         </span>
         <span class="conv-side">
           <span class="conv-time">${time}</span>
@@ -1488,7 +1493,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   // ---------- AI 语音电话：说话 → ASR → 智能体回复 → TTS，半双工但像电话一样连续 ----------
-  const aiCall = { active: false, peerId: 0, name: '', video: false, stream: null, ctx: null, source: null, processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null };
+  const aiCall = {
+    active: false, peerId: 0, name: '', video: false, stream: null, ctx: null, source: null,
+    processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null,
+    startedAt: 0, answered: false, // 通话记录：发起时间与是否产生有效对话
+  };
 
   function blobToBase64(blob) {
     return new Promise((resolve, reject) => {
@@ -1547,7 +1556,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
       if (data.text) aiCallLog('我', data.text);
       else if (question) aiCallLog('我', question);
-      if (data.reply) aiCallLog(aiCall.name, data.reply);
+      if (data.reply) {
+        aiCall.answered = true; // 有一轮有效对话即视为接通，通话记录显示时长
+        aiCallLog(aiCall.name, data.reply);
+      }
       if (data.pendingApproval) {
         aiCallStatus('这一步需要你确认，已发到聊天窗口');
         terminalStatus = true;
@@ -1599,6 +1611,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         active: true, peerId: Number(peerId), name: name || '智能体', video: Boolean(video),
         stream, ctx, source, processor, chunks: [], speaking: false,
         lastVoiceAt: Date.now(), busy: false, audio: null,
+        startedAt: Date.now(), answered: false,
       });
       processor.onaudioprocess = (e) => {
         if (!aiCall.active) return;
@@ -1646,11 +1659,19 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   function stopAiCall() {
     if (!aiCall.active) return;
     aiCall.active = false;
+    // 与普通 1v1 通话一致：挂断上报 call-end，服务端给双方落通话记录 + 会话内通话卡片。
+    const peerUserId = Number(aiCall.peerId);
+    if (peerUserId && aiCall.startedAt) {
+      sendQ({ type: 'call-end', peerId: peerUserId, kind: aiCall.video ? 'video' : 'voice',
+        startedAt: aiCall.startedAt,
+        durationSec: aiCall.answered ? Math.max(0, Math.round((Date.now() - aiCall.startedAt) / 1000)) : 0,
+        answered: aiCall.answered });
+    }
     if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
     try { aiCall.processor?.disconnect(); aiCall.source?.disconnect(); } catch { /* ignore */ }
     aiCall.stream?.getTracks().forEach((t) => t.stop());
     aiCall.ctx?.close().catch(() => {});
-    Object.assign(aiCall, { stream: null, ctx: null, source: null, processor: null, chunks: [], video: false });
+    Object.assign(aiCall, { stream: null, ctx: null, source: null, processor: null, chunks: [], video: false, startedAt: 0, answered: false });
     if (el('aiCallVideo')) el('aiCallVideo').srcObject = null;
     el('aiCallVideoWrap')?.classList.add('hidden');
     el('aiCallAskVision')?.classList.add('hidden');

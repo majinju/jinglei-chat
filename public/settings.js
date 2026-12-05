@@ -33,11 +33,25 @@
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  // a11y：弹窗打开时记住触发元素，关闭后焦点归位（元素仍可见才归位，避免聚焦隐藏节点）
+  let modalReturnFocus = null;
+  function captureFocus() {
+    const el = document.activeElement;
+    modalReturnFocus = el && el !== document.body ? el : null;
+  }
+  function restoreFocus() {
+    const el = modalReturnFocus;
+    modalReturnFocus = null;
+    if (el?.isConnected && el.getClientRects?.().length) el.focus({ preventScroll: true });
+  }
+
   function setHint(text, tone = 'info') {
     const el = $('settingsHint');
     if (!el) return;
     el.textContent = text;
     el.dataset.tone = tone;
+    // a11y：错误/警告用 role=alert 立即播报，普通提示保持 role=status
+    el.setAttribute('role', tone === 'err' || tone === 'warn' ? 'alert' : 'status');
     el.classList.toggle('hidden', !text);
     if (text) {
       clearTimeout(setHint._timer);
@@ -142,7 +156,17 @@
 
   function switchPane(name) {
     currentPane = name;
-    document.querySelectorAll('.settings-nav-item').forEach((b) => b.classList.toggle('active', b.dataset.settings === name));
+    // a11y：tablist/tab 选中态与视觉态同步（侧栏 + 移动端菜单）
+    document.querySelectorAll('.settings-nav-item').forEach((b) => {
+      const on = b.dataset.settings === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.settings-menu-item').forEach((b) => {
+      const on = b.dataset.menu === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
     document.querySelectorAll('[data-settings-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.settingsPane !== name));
     if (name === 'records') refreshRecords(1);
     if (name === 'system') { renderThemes(); renderNativePanel(); runKeepAliveCheck(); }
@@ -223,6 +247,7 @@
 
   // ---------- 手机/邮箱修改弹窗（需求4：验证码 → 信息 → 按钮）----------
   function openProfileEdit(field) {
+    captureFocus();
     editingField = field;
     const title = $('profileEditTitle');
     const input = $('profileEditInput');
@@ -244,6 +269,7 @@
   function closeProfileEdit() {
     $('profileEditModal')?.classList.add('hidden');
     editingField = null;
+    restoreFocus();
   }
 
   async function sendVerifyCode() {
@@ -435,9 +461,11 @@
     if (!btn) return;
     const bridge = window.JingleiNativeBridge;
     const supported = bridge?.isNative || typeof window.Notification !== 'undefined';
-    if (!supported) { btn.textContent = '不支持'; btn.disabled = true; return; }
+    if (!supported) { btn.disabled = true; btn.setAttribute('aria-label', '当前环境不支持消息通知'); return; }
+    btn.disabled = false;
     const on = notifyEnabled();
-    btn.textContent = on ? '已开启' : '开启';
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    btn.setAttribute('aria-label', on ? '关闭消息通知' : '开启消息通知');
     btn.classList.toggle('on', on);
     btn.dataset.state = on ? 'on' : 'off';
   }
@@ -445,9 +473,12 @@
     const bridge = window.JingleiNativeBridge;
     if (!bridge?.isNative && typeof window.Notification === 'undefined') return;
     if (notifyEnabled()) {
-      try { localStorage.setItem(NOTIFY_KEY, '0'); } catch { /* ignore */ }
+      // 先成功后切换：写入失败时 renderNotify 从存储重读，自动回滚为开启态
+      try { localStorage.setItem(NOTIFY_KEY, '0'); }
+      catch { renderNotify(); return setHint('关闭失败，请重试', 'warn'); }
       renderNotify(); return setHint('已关闭消息通知', 'ok');
     }
+    // 权限类开关：先申请权限，拿到授权后才落状态
     let granted = true;
     if (bridge?.isNative) {
       const res = await bridge.requestPermissions();
@@ -456,7 +487,8 @@
       granted = (await Notification.requestPermission()) === 'granted';
     }
     if (!granted) { renderNotify(); return setHint('未获得通知权限，请到浏览器/系统设置中允许', 'warn'); }
-    try { localStorage.setItem(NOTIFY_KEY, '1'); } catch { /* ignore */ }
+    try { localStorage.setItem(NOTIFY_KEY, '1'); }
+    catch { renderNotify(); return setHint('开启失败，请重试', 'warn'); }
     renderNotify(); setHint('已开启消息通知', 'ok');
     pushNotify(APP_NAME, '消息通知已开启');
   }
@@ -469,7 +501,8 @@
     const bridge = window.JingleiNativeBridge;
     btn.classList.toggle('hidden', !bridge?.isNative);
     const on = guardianEnabled();
-    btn.textContent = on ? '已开启' : '已关闭';
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    btn.setAttribute('aria-label', on ? '关闭后台守护' : '开启后台守护');
     btn.classList.toggle('on', on);
     const note = $('guardianNote');
     if (note) note.textContent = on
@@ -480,12 +513,17 @@
     const bridge = window.JingleiNativeBridge;
     if (!bridge?.isNative) return;
     const enable = !guardianEnabled();
-    try { localStorage.setItem(GUARDIAN_KEY, enable ? '1' : '0'); } catch { /* ignore */ }
+    // 先成功后切换：关闭先停原生服务，任一步失败都从存储重读回滚 UI
+    if (!enable) {
+      try { await bridge.stopMessenger?.(); }
+      catch { renderGuardian(); return setHint('关闭失败，请稍后重试', 'warn'); }
+    }
+    try { localStorage.setItem(GUARDIAN_KEY, enable ? '1' : '0'); }
+    catch { renderGuardian(); return setHint('设置保存失败，请重试', 'warn'); }
     if (enable) {
       window.dispatchEvent(new CustomEvent('jinglei-guardian-change', { detail: { enabled: true } }));
       setHint('后台守护已开启，消息和来电恢复实时提醒', 'ok');
     } else {
-      await bridge.stopMessenger?.();
       setHint('后台守护已关闭；后台消息和来电可能延迟', 'warn');
     }
     renderGuardian();
@@ -596,8 +634,8 @@
   function exportChat() { setHint('正在导出…'); window.location.href = '/api/chat/export'; setTimeout(() => setHint('已开始下载（JSON）', 'ok'), 600); }
 
   // ---------- 退出确认 ----------
-  function askLogout() { $('logoutConfirm')?.classList.remove('hidden'); }
-  function hideLogout() { $('logoutConfirm')?.classList.add('hidden'); }
+  function askLogout() { captureFocus(); $('logoutConfirm')?.classList.remove('hidden'); }
+  function hideLogout() { $('logoutConfirm')?.classList.add('hidden'); restoreFocus(); }
   async function doLogout() {
     hideLogout();
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
@@ -605,7 +643,8 @@
   }
 
   // ---------- 打开/关闭 ----------
-  const isMobile = () => window.matchMedia('(max-width: 720px)').matches;
+  // 与 styles.css / core/navigation.js 的 920px 断点保持一致（原 720px 会在 ~763px 视口错位）
+  const isMobile = () => window.matchMedia('(max-width: 920px)').matches;
   /** 移动端：头像先进入二级菜单页；选中项后才进入对应分区 */
   function showMenu(show) {
     const page = $('settingsPage');
@@ -614,7 +653,9 @@
     page.classList.toggle('in-menu', show);
     menu.classList.toggle('hidden', !show);
     if (show && !menu.querySelector('.settings-menu-item.active')) {
-      menu.querySelector('.settings-menu-item')?.classList.add('active');
+      const first = menu.querySelector('.settings-menu-item');
+      first?.classList.add('active');
+      first?.setAttribute('aria-selected', 'true');
     }
     window.__voiceClient?._syncRail?.();
   }
@@ -640,6 +681,8 @@
     window.WebthNavigation?.leave?.('settings-pane');
     window.WebthNavigation?.leave?.('settings');
     window.__voiceClient?._syncRail?.();
+    // a11y：关闭设置页后焦点回到入口头像
+    document.getElementById('authUserInfo')?.focus?.({ preventScroll: true });
   }
 
   function bind() {

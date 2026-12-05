@@ -52,3 +52,32 @@ test('语音电话后端：ASR → 智能体 → TTS 且落库为通话消息', 
   assert.match(api, /voiceCall: true/);
   assert.match(api, /pendingApproval/);
 });
+
+test('AI 通话与普通通话一致：挂断上报 call-end 生成通话记录', () => {
+  const js = read('public/chat.js');
+  assert.match(js, /startedAt: Date\.now\(\), answered: false/);
+  assert.match(js, /sendQ\(\{ type: 'call-end', peerId: peerUserId/);
+  assert.match(js, /aiCall\.answered = true/);
+  assert.match(js, /durationSec: aiCall\.answered \? Math\.max/);
+});
+
+test('长内容显示：会话列表两行预览 + 全文 title + 正文保留换行', () => {
+  const js = read('public/chat.js');
+  const css = read('public/styles.css');
+  assert.match(js, /convPreviewOf\(c\.last, state\.myUserId\)/);
+  assert.match(js, /class="conv-preview" title="\$\{esc\(preview\)\}"/);
+  assert.match(js, /replace\(\/\\s\+\/g, ' '\)/);
+  assert.match(js, /class="chat-text"/);
+  assert.match(css, /\.conv-preview \{[\s\S]*?-webkit-line-clamp: 2/);
+  assert.match(css, /\.chat-text \{ white-space: pre-wrap/);
+});
+
+test('审批恢复失败不再伪装成"已确认，继续执行"', () => {
+  const hook = read('lib/agent/dm-hook.js');
+  const langgraph = read('lib/agent/langgraph-engine.js');
+  const flow = read('lib/agent/flow-engine.js');
+  assert.match(hook, /failed \? '⚠️ 已确认，但结果生成异常：'/);
+  assert.match(langgraph, /summaryOfActions/);
+  assert.match(langgraph, /degraded: 'RESUME_FAILED'/);
+  assert.match(flow, /degraded: 'RESUME_FAILED'/);
+});
