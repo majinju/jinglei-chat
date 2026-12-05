@@ -267,3 +267,21 @@ sequenceDiagram
 - 服务器 `/data/webth` 主机侧需要 `ws` 依赖（已用 npm 镜像安装，未改仓库文件）；pm2 已 `save`。
 - 全链路 9/9：初始化 → 浏览器认证 → 原会话立即生效 → 工具调用 → 重复 `auth_wait` → 新会话复用持久化登录态 → 真实发消息。生产临时账号与 token 已清理，重启后未残留登录态。
 - PC 1440×900 + 手机 390×844 真机 26/26（`test/manual/p24-deployed-check.js`，截图 `test-artifacts/p24/`）；生产视觉模型用真实图片返回「HELLO 123」，ASR/TTS 仍受智谱 429 限制，需配额恢复后补验真人语音。
+
+### P26：审批失败友好化 / 长内容 / 通话记录 / 应用与设置 UI 高端化（2026-12-05）
+
+- **审批「已确认，继续执行：抱歉，我暂时无法回复」**：根因是确认后二次调用模型生成确认文案时遇 429，异常被吞成兜底 `FALLBACK`，又拼上「✅ 已确认」当成功回复落库。现恢复回执优先用工具执行摘要确定性生成；模型确认文案只在成功且非兜底时采用，失败保留原回执。`resultOf` 空内容标 `degraded: EMPTY_REPLY`，恢复异常标 `RESUME_FAILED`，`dm-hook` 据此显示「⚠️ 已确认，但结果生成异常」而非成功话术。
+- **长内容显示**：会话列表摘要私聊分支统一走 `convPreviewOf`（此前只有群聊走），折叠空白/压缩长 URL，CSS 两行 `-webkit-line-clamp` + `overflow-wrap: anywhere`，加 `title` 看全文；正文气泡 `.chat-text` 加 `white-space: pre-wrap` 保留会议邀请等多行格式。
+- **AI 通话记录**：挂断时 `sendQ({type:'call-end'})` 上报，与好友通话共用服务端落库逻辑，会话内出现可点击重拨的 `kind:'call'` 卡片；有一轮有效对话记为接通。
+- **429 治本**：智谱 ASR/TTS 对 429 做有限退避重试（350/900ms），持续限流时语音接口返回 429 + `RATE_LIMITED`，前端显示「当前人数较多，请稍后再试」。注意：**429 是智谱账号限流，不是模型不支持语音**——ASR/TTS 走独立的 `/audio/transcriptions`、`/audio/speech` 端点，与聊天模型（glm-5.3-flash）无关。
+- **应用/设置 UI 高端化（专家团三阶段）**：视觉方向 → 体验规范 → 前端落地。定位「专业仪器般的可信质感」，冷青光带签名仅 3 处（主按钮/选中指示条/顶部光晕）；选中态改左侧 3px 指示条；应用中心 6 项平铺改 3 组（沟通协作/业务支撑/管理后台，管理员整组显隐）+ 补知识库入口；设置页 emoji 图标换线性 SVG、开关改轨道 switch + 失败回滚、分组卡化；修复移动端 `isMobile()` 720px 与 CSS/navigation 920px 断点错位 bug。取舍：设置页 7 分区拆分属 P1 未做（保留 5 pane）；一级切换 PPT 动画位移未收敛到 ≤2px。
+- **验收**：本地全量 `npm test` **310/310**；P24 双端回归 **26/26**；P26 双端 **24/24**（`test/manual/p26-deployed-check.js`，截图 `test-artifacts/p26/`）。生产临时账号/管理员会话/审批状态/MCP token 均已清理。pm2 daemon 曾重启导致 MCP 502，已重启 `jinglei-mcp` 并重新 `pm2 save`。
+
+### 模型能力澄清（2026-12-05，官方文档核对）
+
+- `glm-5.3-flash` / `glm-5.3-flashx`：GLM-5 首个**原生多模态**模型，输入=视频/图像/文本/文件，输出=文本，1M 上下文，FlashX 200 tokens/s；`image_url.url` 传 URL 或 Base64 Data URL。**语音输入/输出不是这个模型的能力**，智谱用独立的 GLM-ASR（`glm-asr-2512`）/GLM-TTS（`glm-tts`）端点，本项目的语音电话就是这么接的。
+- `deepseek-flash`（V4.1-Flash）：原生图像理解，但**音频与视频输入均不支持**（GCP MaaS 文档明确 audio/video not supported）；DeepSeek 另提供独立 ASR/TTS API。因此换 DeepSeek 不能解决智谱 ASR 429，视觉问答也不如多模态的 GLM-5.3-Flash 直接。当前选型（GLM-5.3-Flash 做对话+视觉 + 智谱 ASR/TTS 做语音）是合理的。
+
+### MCP 服务定位澄清（2026-12-05）
+
+MCP 服务**不是独立应用，也不是系统核心**，是 Jinglei Chat 的**可选外部接入适配层**：单独起一个 Node 进程（`mcp/http-server.js`，生产用 pm2），把本系统已有的消息/通讯录/群聊/审批能力按 MCP 协议暴露给 WorkBuddy/Trae/Cursor 等 AI 客户端；以浏览器授权的真实用户身份操作，不存消息、不管账号、不参与会议信令，数据仍在主系统库。之所以是独立进程，是因为 MCP 是 stdio/Streamable-HTTP 协议，需要独立传输层与会话保活；运维上必须单独启动/保活，否则工具不可用。仓库里 `lib/agent/mcp-client.js` 是**反方向**的能力（智能体调用外部 MCP 工具），两者名字相同但方向相反，不要混淆。
