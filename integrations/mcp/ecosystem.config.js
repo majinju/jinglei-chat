@@ -3,14 +3,14 @@
 const path = require('node:path');
 
 /**
- * 生产部署：cd /data/webth && pm2 start mcp/ecosystem.config.js --env production
+ * 生产部署：cd /data/webth && pm2 start integrations/mcp/ecosystem.config.js --env production
  * 本服务只监听本机回环，由 nginx 以 https://trimdata.cn:2006/jinglei-mcp/ 对外反代。
  */
 module.exports = {
   apps: [{
     name: 'jinglei-mcp',
-    script: 'mcp/http-server.js',
-    cwd: path.resolve(__dirname, '..'),
+    script: 'integrations/mcp/http-server.js',
+    cwd: path.resolve(__dirname, '..', '..'),
     interpreter: 'node',
     env: {
       NODE_ENV: 'production',

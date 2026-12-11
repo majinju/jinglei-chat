@@ -8,7 +8,7 @@
  * 注意：HTTP 服务必须先启动（npm run mcp:http），否则连接器连不上。
  * 浏览器直接访问 /mcp 会返回 405（Streamable HTTP 只接受 POST），属正常；健康检查用 /healthz。
  *
- * 启动：node mcp/http-server.js（或 npm run mcp:http）
+ * 启动：node integrations/mcp/http-server.js（或 npm run mcp:http）
  * 认证：调用 jinglei_auth_start 拿到 authUrl → 浏览器打开并登录 → jinglei_auth_wait(state)
  */
 

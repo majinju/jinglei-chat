@@ -213,40 +213,35 @@ docker compose up -d
 
 ## 目录结构
 
+按职责分层，不按模块名平铺：
+
 ```
-server.js              HTTP/HTTPS + WebSocket 入口，装配各服务
-lib/
-  config.js            环境变量解析（.env + process.env）
-  db.js                数据层：建表/迁移/种子 + 全部 SQL 读写函数
-  driver.js            驱动层：本地 SQLite 与线上 MySQL 二选一（统一 await 语义）
-  schema-mysql.js      MySQL 建表 DDL（与 SQLite 侧一一对应）
-  origins.js           origin 归一化（票据父窗口来源绑定）
-  signaling.js         信令中心：在线状态、1:1 呼叫、房间成员
-  sfu.js               mediasoup worker/router 管理
-  services/            鉴权、邮件、HTTP API、聊天服务
-public/                前端（无构建步骤的普通脚本）
-  app.js               主控制器：通话 / 会议 / 布局
-  core/util.js         公共纯函数（含 postMessage 父窗口守卫）
-  chat.js moments.js   聊天、通讯录、动态
-  meeting.js           Mesh 会议媒体
-  sfu-client.js        SFU 客户端
-  filetransfer.js whiteboard.js
-  styles.css
-desktop/               Electron 主进程、preload、悬浮窗
-mobile/                React Native 原生客户端（Android/iOS）
-capacitor/             Capacitor WebView 壳（兼容旧部署）
-scripts/
-  dev/                 本地启动器、证书、隧道、演示数据、图标生成
-  diag/                STUN/TURN 连通性诊断
-  ops/                 运维配置（Nginx 片段、CI、备份）
-test/                  按执行方式分目录，见 test/README.md
-  unit/ integration/ e2e/ desktop/ acceptance/ manual/ artifacts/
+server.js              HTTP/WS/SFU 启动编排（TLS 由 nginx 终结，见「部署」）
+lib/                   服务端核心
+  config.js origins.js model-config.js     配置/白名单
+  db.js driver.js schema-mysql.js          数据层（SQLite/MySQL 二选一）
+  signaling.js sfu.js                      信令与 SFU
+  services/            HTTP 业务：auth/chat/duty/openapi/mail/api
+  agent/               智能体：编排/记忆/工具/审批/MCP/RAG/ASR/TTS
+integrations/          外部集成层（独立部署的对接服务）
+  mcp/                 MCP Server（streamable-http + stdio，独立 pm2）
+public/                浏览器前端（无构建步骤的原生 JS）
+  index.html app.js chat.js settings.js    主界面与 IM
+  core/                shell/navigation/meeting/voice-client/form-host/util
+  *.html               独立管理页：agent/flow/knowledge/model/user-admin、openapi、duty、widget
+  vendor/              第三方库（mediasoup-client）
+desktop/               Electron 置顶悬浮窗
+capacitor/             Capacitor 壳（主力手机端，加载线上 Web，同源复用全部功能）
+mobile/                React Native 原生客户端（早期方案，完整媒体栈）
+scripts/               dev 开发 / diag 诊断 / ops 运维
+test/                  unit / integration / e2e / acceptance / desktop / manual / artifacts
 docs/
-  DESIGN.md            架构、数据模型、API、安全与测试说明
-  TEST-CHECKLIST.md    历史真机验收清单
-  OPERATIONS.md        部署、备份与恢复规范
-  design/              设计参考资料
+  HANDBOOK.md          工程手册（唯一权威文档，含系统设计/子系统/工程实践/专项问题记录）
+  agent-architecture.svg  智能体架构图
 ```
+
+HTTPS 走正式证书 `https://trimdata.cn:2006/`，由 nginx 终结，项目内不保留自签名证书。
+完整设计、目录职责、各子系统原理与前因后果，见 [`docs/HANDBOOK.md`](docs/HANDBOOK.md)。`AGENTS.md` 是给 AI Agent 的开发约定（不入库），项目行为准则以其中「测试」章节为准。
 
 ---
 

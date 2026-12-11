@@ -3,10 +3,15 @@ package com.jinglei.chat.web;
 import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.WebView;
+import android.widget.Toast;
 import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+
+    /** P28：根级「再按一次退出」窗口；有下级页面时由 JS 处理，不进入此窗口。 */
+    private static final long EXIT_DOUBLE_TAP_MS = 2500;
+    private long lastRootBackAt = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -78,8 +83,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * P40：安卓实体/手势返回键先交给 Web 层处理下级页面返回。
-     * JS 返回 "handled" 表示已回到上一级；否则沿用 Capacitor 默认行为（退出/WebView 回退）。
+     * P28：安卓实体/手势返回键统一交给 Web 层唯一的 back 栈。
+     * JS handled = 已退一级/已关弹窗：不退出、不提示、重置双击窗口；
+     * 根级 pass → 2.5s 内第二次才真正退出，首次/超时弹原生 Toast。
      */
     @Override
     public void onBackPressed() {
@@ -89,10 +95,20 @@ public class MainActivity extends BridgeActivity {
         }
         WebView webView = bridge.getWebView();
         webView.evaluateJavascript(
-            "(function(){try{return window.WebthNavigation && window.WebthNavigation.back() ? 'handled' : 'pass';}catch(e){return 'pass';}})()",
+            "(function(){try{return (window.WebthNavigation&&window.WebthNavigation.back({native:true}))?'handled':'pass';}catch(e){return 'pass';}})()",
             value -> {
-                if (!"\"handled\"".equals(value) && !"handled".equals(value)) {
+                boolean handled = "\"handled\"".equals(value) || "handled".equals(value);
+                if (handled) {
+                    lastRootBackAt = 0;
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastRootBackAt <= EXIT_DOUBLE_TAP_MS) {
+                    lastRootBackAt = 0;
                     runOnUiThread(this::exitOnBack);
+                } else {
+                    lastRootBackAt = now;
+                    runOnUiThread(() -> Toast.makeText(this, "再按一次退出", Toast.LENGTH_SHORT).show());
                 }
             });
     }

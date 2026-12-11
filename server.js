@@ -70,7 +70,8 @@ const CSP = [
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "media-src 'self' blob: mediastream:",
+  // AI 语音通话的 TTS 回包用 data:audio/* base64 交给 <audio> 播放；不放行会被 CSP 拦截，表现为有文字无声音。
+  "media-src 'self' blob: mediastream: data:",
   "connect-src 'self' ws: wss:",
   "font-src 'self' data:",
   "object-src 'none'",
@@ -95,34 +96,16 @@ function serveStatic(req, res) {
     return;
   }
 
-  // 证书下载：供手机安装自签名证书使用
-  if (pathname === '/cert.pem') {
-    const certPath = path.join(__dirname, 'certs', 'cert.pem');
-    if (!fs.existsSync(certPath)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('尚未生成证书，请先执行 npm run cert');
-      return;
-    }
-    res.writeHead(200, {
-      'Content-Type': 'application/x-x509-ca-cert',
-      'Content-Disposition': 'attachment; filename="voice-call-cert.crt"',
-      'Cache-Control': 'no-store',
-    });
-    fs.createReadStream(certPath).pipe(res);
-    return;
-  }
-
   // favicon：页面已内联 SVG 图标，这里直接返回 204，避免浏览器报 404
   if (pathname === '/favicon.ico') {
     res.writeHead(204).end();
     return;
   }
 
-  // 简写路径：/cert → cert.html（手机端接入指引）
+  // 自签名证书接入页已移除：生产统一走 nginx 正式证书 https://trimdata.cn:2006/
   const relative = pathname === '/'
     ? 'index.html'
-    : pathname === '/cert'
-      ? 'cert.html'
-      : pathname.replace(/^\/+/, '');
+    : pathname.replace(/^\/+/, '');
   const filepath = path.resolve(PUBLIC_DIR, relative);
 
   // 防目录穿越

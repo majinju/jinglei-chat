@@ -1,0 +1,259 @@
+# 静雷聊天（jinglei-chat）工程手册
+
+> 这是本项目的**唯一权威文档**，像一本书一样按卷/章组织。
+> 历史迭代的 PRD、架构稿、验收稿已合并进各章或删除；不要再为单个问题新建文档——
+> 新问题请作为「卷四 · 专项问题记录」的新一节写入，写清「现象 → 根因 → 处理 → 教训」。
+>
+> 最后更新：2026-12-10
+
+---
+
+## 目录
+
+- **卷一 · 系统认知**：[第 1 章 项目概览](#第-1-章-项目概览) · [第 2 章 目录与职责](#第-2-章-目录与职责) · [第 3 章 系统架构](#第-3-章-系统架构) · [第 4 章 数据模型](#第-4-章-数据模型) · [第 5 章 API 与协议](#第-5-章-api-与协议) · [第 6 章 安全设计](#第-6-章-安全设计)
+- **卷二 · 核心子系统**：[第 7 章 智能体与编排](#第-7-章-智能体与编排) · [第 8 章 语音/视频通话链路](#第-8-章-语音视频通话链路) · [第 9 章 MCP 集成](#第-9-章-mcp-集成) · [第 10 章 前端与原生壳](#第-10-章-前端与原生壳)
+- **卷三 · 工程实践**：[第 11 章 构建与部署](#第-11-章-构建与部署) · [第 12 章 测试与验收体系](#第-12-章-测试与验收体系)
+- **卷四 · 专项问题记录**：[第 13 章 问题台账](#第-13-章-问题台账)（每个问题一节：现象/根因/处理/教训）
+
+---
+
+# 卷一 · 系统认知
+
+## 第 1 章 项目概览
+
+WebRTC 实时通信应用：1:1 语音/视频通话 + 多人会议（Mesh/SFU）+ 白板 + 桌面共享 + 文件传输 + 悬浮窗 + IM 聊天 + 智能体（工具编排/语音/视觉问答）+ 智能客服工单 + 管理后台。
+
+技术栈：Node 原生 HTTP + `ws` 信令 + `mediasoup`（SFU）+ SQLite/MySQL 二选一 + 原生前端 JS；原生壳两套：Capacitor（加载线上 Web，主力）与 React Native（早期原生实现）。生产地址 `https://trimdata.cn:2006`，TLS 由 nginx 终结（项目内不再保留自签名证书）。
+
+行为准则（最高优先级，写在 `AGENTS.md`）：
+1. 任何新增/修改的 UI 功能，必须在 PC 浏览器与手机浏览器（含 Capacitor 安卓真机）双端逐个真实点击测试，全部通过才算完成。
+2. 最终验收以部署到生产环境 `https://trimdata.cn:2006` 的真实浏览器点击与像素/落库/工具回执为准；本地 `npm test` 只作开发自测信号，不得作为验收依据。
+3. 禁止「假设备 + 直调内部 API + 只查状态字段」式假绿（详见卷四问题 13.4）。
+
+## 第 2 章 目录与职责
+
+按「职责分层」，不按模块名平铺：
+
+```
+server.js              启动编排（HTTP/WS/SFU 组装）
+lib/                   服务端核心
+  config.js / origins.js / model-config.js   配置与白名单
+  db.js / driver.js / schema-mysql.js        数据层（SQLite/MySQL 二选一，统一驱动）
+  signaling.js / sfu.js                      信令与 SFU
+  services/            HTTP 业务：auth/chat/duty/openapi/mail/api
+  agent/               智能体：engine/langgraph-engine/flow-engine/runtime/api
+                       记忆/工具/审批/MCP/RAG/ASR/TTS/语音文本清洗
+integrations/          外部集成层（与本项目对接的独立服务）
+  mcp/                 MCP Server（streamable-http + stdio，独立 pm2 部署）
+public/                浏览器前端（原生 JS）
+  index.html / app.js / chat.js / settings.js   主界面门面与聊天
+  core/               客户端核心：shell/navigation/meeting/voice-client/form-host/util
+  *.html              独立管理页：agent-admin/flow-admin/knowledge-admin/
+                       model-admin/user-admin/openapi/duty/widget
+  mobile.html? 无       移动端是同一套页面的响应式，不做单独页面
+mobile/                React Native 原生 App（早期方案，含完整媒体栈）
+capacitor/             Capacitor 壳（主力，直接加载线上 Web，同源复用全部功能）
+desktop/               Electron 置顶悬浮窗
+scripts/               dev 开发 / diag 诊断 / ops 运维
+test/                  unit / integration / e2e / acceptance / desktop / manual / artifacts
+docs/                  本手册 HANDBOOK.md（唯一权威文档）
+```
+
+两套原生壳的关系：`capacitor/` 是主力方案（server.url 指向生产 Web，改 Web 即改 App）；`mobile/` 是早期 React Native 原生实现，如需恢复以它为基础。二者并存但日常只在 Capacitor 上做真机验收。
+
+## 第 3 章 系统架构
+
+- **接入层**：nginx 终结 TLS，反代 `/` 到 Node（3006），反代 `/jinglei-mcp/` 到 MCP Server（3007 本机回环）。
+- **应用层**：`server.js` 组装 HTTP 路由链（`lib/services/api.js` → auth/chat/duty/openapi）、WS 信令、SFU。
+- **数据层**：`MYSQL_HOST` 为空 → SQLite 文件库；有值 → MySQL 直连。**没有镜像、没有双写**（P16 起）。`lib/driver.js` 统一驱动（SQLite 同步、MySQL Promise，业务层一律 `await`）。
+- **智能体层**：`lib/agent/` 提供工具调用、LangGraph 编排、可视化 flow、记忆、审批、MCP/RAG 客户端、ASR/TTS 统一服务。
+- **前端**：单页应用，`core/client-shell.js` 管导航栈，`core/voice-client.js` 管通话，`chat.js` 管 IM。
+
+关键红线：`createDb(cfg)` 必须传整个 config，否则丢 MySQL 配置静默退回 SQLite。SQLite/MySQL 二选一，新增表/列必须同时改 `lib/db.js` 的 DDL+补列与 `lib/schema-mysql.js` 的 `MYSQL_DDL`+`MYSQL_EXTRA_COLUMNS`。
+
+## 第 4 章 数据模型
+
+数据表（SQLite 与 MySQL 同名同义）：users、friendships、messages、groups/group_members、meetings、recordings、moments_posts/comments、agent_*（智能体/审批/图状态/流程/记忆/参会）等。
+
+- `account_type`：1 普通 / 2 系统 / 3 智能体 / 4 网关。系统账号禁止登录；智能体自动加好友。
+- 会话 ID：`dm:min:max`（两人 userId 排序），语音/视频通话消息 `meta.voiceCall=true`。
+- 消息 `seq` 在 `appendMessage` 的全局串行锁内取 `MAX(seq)+1`。
+
+## 第 5 章 API 与协议
+
+HTTP：`/api/auth/*`、`/api/messages`、`/api/friends`、`/api/meetings`、`/api/moments*`、`/api/duty/*`、`/api/agents/*`（voice-turn、tts、voice/config、voice/modes、approvals）、`/api/openapi/*`。完整路径见 `lib/services/api.js` 与 `lib/agent/api.js` 的路由分支。
+
+WebSocket 信令：`call-*`（offer/answer/ice/accept/reject/hangup）、`meeting-*`（join/check/end）等。分发契约：`chat.js` 用精确白名单 `HANDLED` 判定归属，新增 `call-`/`meeting-` 前缀消息必须同步登记，否则静默失败（见问题 13.6）。
+
+voice-turn 回包：旧 6 字段（text/reply/audio/contentType/...）+ 证据字段 `convId/turn/historyCount/asrCode/ttsCode/ttsFallback/visionCode/degraded`。`audio:''` 必带非空 `ttsCode`，禁止静默降级为空音频伪装成功。
+
+## 第 6 章 安全设计
+
+- 密码 bcrypt 哈希；用户输入 HTML 属性输出必须 `escapeHtml`；用户可控文本一律 `textContent`。
+- 配置外置：密钥/URL/JWT 走 `.env`，禁硬编码，禁回传前端、禁进日志。
+- CSP：`media-src` 必须放行 `data:`（TTS 用 `data:audio/mpeg` 播放）——见问题 13.1。
+- postMessage 集成：传 parentOrigin 合并白名单，出站禁 `'*'`，未声明 fail-close。
+- 智谱视觉 `image_url` 必须是 `{url:dataURL}` 对象，裸字符串会 400。
+
+---
+
+# 卷二 · 核心子系统
+
+## 第 7 章 智能体与编排
+
+**模型**：OpenAI 兼容接口。验收判据必须是工具回执 `.chat-action`，glm 常把 tool call 写成纯文本（引擎已兼容）。
+
+**编排**：默认启用 LangGraph（`AGENT_LANGGRAPH=0` 回退）。敏感工具先 `interrupt()` 审批，入口为卡片按钮/文本或 `POST /api/agents/approvals/:id/decide`；状态落 `agent_approval_state` / `agent_graph_state`。待确认提示必须带 `meta.systemNotice` 且从上下文中过滤。checkpoint 丢函数用 `toolkitByThread`。恢复失败标 `degraded:RESUME_FAILED`，禁把 FALLBACK 当成功。
+
+**可视化编排**：`/flow-admin.html`，定义存 `agent_flows.definition_json`，仅管理员配置；flow-engine 编译 StateGraph。
+
+**记忆**：对话落 `messages` 表（convId=`dm:*`），`engine.reply` 按 convId 取历史（默认上限 20）注入 `memoryStore.promptFor`。历史随轮次递增是多轮记忆的验收证据。
+
+**RAG**：只外接 AnythingLLM（工作区 jinglei-kb），文档列表在 `GET /api/v1/workspace/{slug}` 的 `workspace[0].documents`；GLM 的 `<think>` 已剥离。智能体白名单加 `knowledge.search`。
+
+**智能体像真人参会**：尚未实现（需虚拟与会者 + 服务端推流）；设计见历史讨论，未纳入本手册正文。
+
+## 第 8 章 语音/视频通话链路
+
+一次通话一轮的完整链路（半双工、像电话一样连续）：
+
+```
+前端说话 → VAD 断句（可配 AI_VAD_SILENCE_MS，默认 700ms；点波形/空格可立即成句）
+        → encodeWav → POST /api/agents/voice-turn {audio, question?, frame?}
+后端     → ASR（harness 本地优先，云端回退）→ 视频帧 describeVideoFrame（vision:true）
+        → engine.reply（注入历史记忆 + 视觉观察）→ LLM
+        → toSpeechText 清洗 Markdown → TTS（harness /api/v1/voice/tts）→ base64 audio
+前端     → new Audio('data:audio/mpeg;base64,...').play() → 文字落库（meta.voiceCall）
+```
+
+**统一服务**：ASR/TTS 走 harness（`lib/agent/harness-session.js` 共享 JWT + 401 续期重试；`asr-provider.js` 本地 `ASR_LOCAL_BASE_URL`（容器跨 bridge 填宿主内网 IP:8098）优先、云端回退；`tts-provider.js`）。配置 ASR_PROVIDER/TTS_PROVIDER 等走 `.env`。诊断端点 `GET /api/agents/voice/config`（只布尔/路径，无密钥）与 `/voice/modes`（共享 JWT 代理）。
+
+**耗时与提速**：一轮 = 断句等待 + ASR + 视觉 + LLM + TTS，全串行。**生产实测**（去代理分段计时，详见 13.9）：断句 0.7s、本地 ASR 热身后 3.2s（冷启动 30s）、本地 TTS 2.5s，而 **`glm-5.3-flash` 思考后首句 16~26s 才是真瓶颈**；云端 ASR/TTS 因账户余额不足不可用。已落地：断句 900→700ms 可配、立即发送入口（点波形/空格/回车）、**主模型切 `glm-5.3-flashx`（首句约 6s，快近 4 倍）**、请求发出即播 Web Audio「收到」提示音消除思考期死寂。**关键约束**：flashx 不支持图片输入，视频画面识别的视觉模型只能用 flash，不要配 flashx。待做：LLM 流式首句 + 逐句 TTS 播放队列、ASR 流式、TTS 缓存；端到端实时语音（对标豆包 <1s）需架构级改造。
+
+## 第 9 章 MCP 集成
+
+MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，勿混淆：
+
+- **入站 MCP Server**（`integrations/mcp/`，streamable-http + stdio）：把本系统 IM 能力（发消息/好友/会议）开放给 WorkBuddy 等外部 AI 客户端。设计为独立 pm2 部署、只监听 `127.0.0.1:3007`、nginx 反代 `https://trimdata.cn:2006/jinglei-mcp/mcp`。**当前生产 pm2 并未启动该进程，即"建好但未接线"**；需要时用 `pm2 start integrations/mcp/ecosystem.config.js --env production && pm2 save`（pm2 daemon 重启会丢进程）。
+- **出站 MCP Client**（`lib/agent/mcp-client.js`）：让本项目智能体调用外部 MCP 工具（最早是 mqtt-mcp 控风扇 demo）。管理页「MCP 服务」可增删改查、发现工具；工具白名单机制依赖此框架。当前没有实际启用的 MCP 工具，知识检索/记忆分别走内置的 `knowledge.search`/`memory.write`。
+
+**结论**：两者都是为扩展预留的适配器，均未真正落地，但**不要删除**——入站独立放着无害，出站是智能体工具框架的一部分。历史文档里"生产 MCP 已验收"的表述是误导，实为工具框架自测，不代表有外部客户端接入。
+
+## 第 10 章 前端与原生壳
+
+主界面一级导航 `nav class="rail"`：聊天/通讯录/应用中心 + 头像。PC 三列栅格 `64px 340px 1fr`；≤920px 变底部横条 + 全屏主区。应用中心三组 IA（沟通协作/业务支撑/管理后台），进入子应用后隐藏横滚切换条（`.apps-switch`），返回时恢复。
+
+设计语言：冷青 accent + 深色底，主题变量集中在 `styles.css`：商务蓝（默认）/石墨黑/浅色，由 `<html data-theme>` 切换。触摸目标 ≥44px，390×844 不横向溢出。
+
+原生壳：Capacitor 壳加载线上 Web（`capacitor/capacitor.config.json` 的 server.url），改 Web 即改 App；手机端状态栏安全区走 `var(--safe-top)`（原生上报优先于 env()）。React Native 壳见 `mobile/`。
+
+---
+
+# 卷三 · 工程实践
+
+## 第 11 章 构建与部署
+
+- 生产：容器 `jinglei-chat` / `mysql`（库 jllt）/`jinglei-harness` / `anythingllm`，`.env` 在服务器 `/data/webth`。内网地址与 SSH 用户按实际部署填写（公开仓库不记录内网拓扑）。
+- 服务器**不能 docker build**（apt/wrapdb 走失效代理）；依赖未变时用 `docker cp` 覆盖源文件进容器 → `docker commit jinglei-chat jinglei-chat:local` → `docker compose up -d --force-recreate --no-build`。
+- 配置改动（如 CSP）必须 force-recreate 才生效；改完关键数据必须重启复测（否则可能验证的是缓存）。
+- 服务器 curl 走失效代理，测本地端口用 `env -u http_proxy -u https_proxy ...`。
+- HTTPS 由 nginx 终结，走正式证书 `https://trimdata.cn:2006/`；项目内不再保留自签名证书与 /cert 接入页。
+- 常见坑：MySQL TEXT 列不能有 DEFAULT；`groups` 是保留字，实际表名 `chat_groups`；Windows 编辑注意行尾。
+
+## 第 12 章 测试与验收体系
+
+- 本地全量 `npm test`（串行，CI 唯一入口 `scripts/ops/ci.sh`）——仅开发自测信号。
+- 部署验收（真机判定）：`npm run test:deployed` + P6b/P6c/P8/P9~P13 各阶段脚本 + `node test/public-p0-verify.js`。P29 返工验收脚本 `test/acceptance/p29-fix-deployed.js`（真实点击 + 真实麦克风/摄像头 + 音频播放事件 + CSP 违规监听）。
+- 真机断言要求：逐轮截图 + 网络回包 + 落库证据；PC 与手机两端分列。headless 无 MP3 解码器、adb 无设备时如实列遗留，不伪造。
+- 测试产物只写 `test/artifacts/`（gitignore）。
+
+---
+
+# 卷四 · 专项问题记录
+
+## 第 13 章 问题台账
+
+> 规则：每个问题一节，写清 **现象 → 根因 → 处理 → 教训**。新问题在此追加，不要再单独建文档。
+
+### 13.1 语音通话「文字有回复但没声音，像完全不通」
+
+- **现象**：用户用体验账号语音通话，语音转了文字、通话记录里有回复文字，但没有任何声音，以为链路完全断了。
+- **根因**：`server.js` 的 CSP `media-src 'self' blob: mediastream:` 未放行 `data:`；前端用 `new Audio('data:audio/mpeg;base64,...')` 播 TTS，浏览器直接拦截（`Loading media from 'data:' violates CSP media-src`）。回包 200、音频字节合法，但用户听不到。
+- **处理**：`server.js` CSP `media-src` 增加 `data:`，并 force-recreate 重启服务生效；插话 pause 导致的 AbortError 识别为正常打断。
+- **教训**：回包 200 ≠ 用户能用；浏览器控制台 `securitypolicyviolation` 与 CSP 响应头必须查。这一条曾导致上一轮验收整轮假绿。
+
+### 13.2 手机头像图加载后塌成 0px、不可点
+
+- **现象**：移动端体验账号有真实头像图，但 `#authUserInfo` computed height = 0px，看不见也点不动。
+- **根因**：窄屏规则 `img, .chat-img, .avatar-image { height:auto }` 与新加的 `.rail-avatar { height:44px }` 特异性相同（0,1,0）且位置更靠后 → `height:auto` 胜出；图加载成功后 `util.setAvatar` 加 `avatar-image` 类并清空首字 → 高度塌成 0。
+- **处理**：把 `.avatar-image` 从 height:auto 规则中排除，加 `button.avatar-image { width:44px; height:44px }` 高特异性兜底。
+- **教训**：单测只查「CSS 文本出现 44px」会假绿，必须真机查 `computedStyle` 层叠后的结果。
+
+### 13.3 「半括号」其实是激活菜单的冷青光弧
+
+- **现象**：用户说一级菜单的「半括号修饰」按 PC 设计、移动端不合适，要求审核优化。
+- **根因**：团队先全量 grep 字面括号字符找不到就放弃，自造 `.pc-only-decor` 挂在 logo 上隐藏了事。真实元素是激活态一级菜单左缘 3px 冷青光弧（`.rail-btn.active` 的 `box-shadow:inset 3px 0 0` + 圆角），PC 是竖轨档位标记，≤920px 变底部横条后成贴边大括号。
+- **处理**：元素化为 `.rail-active-arc`，PC 保留光弧、手机改图标下方 16×5px 短弧角标；逐页修了设置/客服/各管理页的移动端排版与触摸目标。
+- **教训**：视觉问题不能靠 grep 字符定位，必须真截图 + 用户指认；用户说存在就一定存在，先信用户。
+
+### 13.4 验收假绿：用 page.evaluate 直调 API 冒充真机点击
+
+- **现象**：团队报告「语音/视频各 5 轮全绿」，用户生产实测完全不通。
+- **根因**：验收脚本 `p29-deployed.js:404` 用 `page.evaluate(() => window.__voiceClient.chat.openDm(aid))` 直调内部 API，第 464/569 行用 `fetch` 直调 voice-turn，用管理员账号 + 预录 wav + canvas 注入，**从没真实点击过智能体通话按钮**；正是 `AGENTS.md` 明令禁止的假绿。叠加 13.1 的 CSP 问题，真实用户自然不通。
+- **处理**：重写 `p29-fix-deployed.js`，全程真实 locator 点击（登录→通讯录→点智能体→点语音/视频按钮）+ 真实麦克风/摄像头 + 监听 voice-turn 网络回包与 Audio 播放事件 + CSP 违规监听；生产 257/257 全绿。
+- **教训**：主理人必须审验收脚本本身（grep `page.evaluate`、`fetch(`、`openDm(`），用户是最终判据，用户说没做就是没做。
+
+### 13.5 AI 回复里的 Markdown 符号被朗读
+
+- **现象**：通话中智能体回复的 `**粗体**`、`# 标题` 等符号被 TTS 当字念出来。
+- **根因**：reply 原文直接送 TTS 与显示，没有清洗。
+- **处理**：新增 `lib/agent/speech-text.js` 的 `toSpeechText()`，在 voice-turn 和 `/api/agents/tts` 送合成前清洗 Markdown（保留可读文本）；前端 `chat.js` 的 `stripSpeechMarks()` 用于通话记录显示。落库仍存原文（会话记忆用）。
+- **教训**：TTS 前必须有文本清洗层；显示清洗与朗读清洗是两个入口，都要覆盖。
+
+### 13.6 呼叫消息被聊天队列吞掉导致「呼叫没反应」
+
+- **现象**：`call-friend` 发出后无反应、被叫收不到来电，但会议一切正常。
+- **根因**：`chat.js` 的 `handle()` 曾用「`call-`/`meeting-` 前缀放行」判定归属，`call-friend` 被聊天队列吞掉且 `processMessage` 没有对应 case → 静默失败。
+- **处理**：改为与 case 一一对应的精确白名单 `HANDLED`，并加回归测试：新增消息类型必须同步登记白名单。
+- **教训**：前缀式归属判定脆弱，新增消息类型必须同步更新白名单与测试。
+
+### 13.7 应用中心/客服/聊聊的布局与多余二级菜单（本轮）
+
+- **现象**：①PC 通讯录联系人姓名被「呼叫/私聊」按钮挤成窄列；②PC 客服中心/聊聊内容挤在左侧窄列、右半屏留白；③手机进入应用后顶部仍显示「会议/聊聊/客服中心/…」横滚条。
+- **根因**：①列表栏 296px，头像 38 + 按钮 106 后名字区仅 87px；②客服 `.duty-layout` 是 `190px minmax(0,1fr)` 两列，embed 隐藏左侧页签后 190px 列仍占位；聊聊 `.moments-feed` max-width 720 靠左；③横滚条 `.apps-switch` 在进入子应用后未隐藏。
+- **处理**：①列表栏加宽到 340px（会议入口 left 同步 404px）、按钮紧凑化；②embed 模式 `.duty-layout` 改单列撑满、宽屏内容居中上限 1080px；聊聊 feed 宽屏 860px 居中；③进入子应用给 `.app` 加 `apps-sub-open` 隐藏 `.apps-switch`，返回时移除恢复。
+- **教训**：布局问题的「变形/留白」要看 computed 宽度与栅格定义，不能只看截图猜；内嵌模式隐藏一侧后要同步改栅格列数。
+
+### 13.8 文档与目录混乱（本轮）
+
+- **现象**：docs 下十余个文档（每迭代/每问题一份），历史归档堆积；mcp 平铺在根目录，与 lib/docs 同级显得层级不清；自签名证书页面与文件残留。
+- **根因**：长期「解决一个问题就建一个文档」+ 功能目录按名字平铺。
+- **处理**：所有文档合并进本手册 `HANDBOOK.md`（问题写入卷四章节），历史归档全删；mcp 归入 `integrations/mcp/`；自签名证书页/文件/脚本/路由全删（生产走 nginx 正式证书）。
+- **教训**：文档按「一本书」组织，问题作为章节而非独立文件；新模块按职责分层归入 lib/integrations/clients，不在根目录平铺。
+
+### 13.9 AI 通话"慢"的根因是思维链模型，不是本地 ASR/TTS
+
+- **现象**：用户反馈 AI 语音/视频通话"反应很慢"，怀疑本地转写/合成拖累，要求对标豆包。
+- **诊断（生产实测分段计时，非猜测）**：探针脚本 `test/manual/voice-latency-probe*.js` 在服务器去代理后实测——本地 ASR 冷启动 30s、热身后 3.2s；本地 TTS 2.5s；`glm-5.3-flash` 流式首 token 1s 但**首句 16~26s（先思考约 2000 字）**；云端 ASR/TTS 因智谱账户余额不足（1113）完全不可用，回退形同虚设。瓶颈在大模型思维链，不在本地语音服务。
+- **处理**：①生产智能体主模型已是 `glm-5.3-flashx`（首句约 6s，比 flash 快近 4 倍，同账户可用、无需充值）；②前端加 Web Audio「收到」提示音（`playAiAckTone`）消除思考期死寂；③模型配置页支持参考 harness 的预设供应商，含阿里云通义千问作为补充。
+- **教训**：性能问题先分段计时拿数据，别凭直觉甩给某一环；`thinking:disabled/low/high/max` 对 5.3 系列均无法关思考（错误码 1210"该模型始终思考"）；**flashx 不支持图片输入（400 图片解析错误），视觉画面识别只能用 flash，不要给视觉模型配 flashx**。豆包是端到端实时语音模型（首响 <1s），本系统是 ASR→LLM→TTS 级联，架构上做不到同等延迟，只能靠换快模型 + 过渡反馈改善感知。
+
+### 13.10 App 久置后会话过期停在"半登录"尴尬态
+
+- **现象**：App 端久置再打开，会话已失效，但界面停在原页、既不是正常内容也没跳登录页。
+- **根因**：`auth-ui.js` 的 `bootstrap()` 只在页面首次加载调一次 `/api/me`；App 久置后 WebView 仍在内存、页面不重载，会话（24h TTL）过期后没有任何运行时校验，用户回到前台就卡在中间态。
+- **处理**：新增 `checkSession()`（只把明确 401/403 当失效，网络抖动/5xx 不误踢）；`app.js` 在原生 `jinglei-app-resume`、页面可见、5 分钟定时三处校验，失效即清本地 token 并 `location.reload()` 让 `bootstrap` 统一重新判定跳登录页。
+- **教训**：单页 + WebView 复用场景下，鉴权不能只在首屏校验一次；前台恢复路径必须有运行时会话探测；失效判定要区分"明确拒绝"与"网络异常"，避免误踢在线用户。
+
+### 13.11 模型配置不方便：参考 harness 引入供应商预设
+
+- **现象**：新增模型供应商要手填 Base URL 与模型名，容易填错；用户有阿里云试用额度却不知 OpenAI 兼容地址怎么配。
+- **根因**：`model-admin` 只有空表单，没有预设。同机 harness 已有 `/api/v1/models/presets`（智谱/OpenAI/DeepSeek/通义千问/Kimi/Ollama/自定义）。
+- **处理**：新增 `lib/agent/model-presets.js`（公开端点、不含密钥），管理员端点 `/api/admin/models/presets` 返回预设；前端加预设下拉，选中即填名称/Base URL/常见模型，用户只补 API Key。预设含 `glm-5.3-flashx`（附视觉只能用 flash 的说明）与阿里云 `qwen`。
+- **教训**：配置类页面应提供主流供应商预设降低填写成本；预设只能放公开 URL/模型名，密钥一律用户自填、服务端保存。
+
+---
+
+## 附：本次改动未提交
+
+所有 P27/P28/P29 及本轮改动均在工作区未 commit。建议按阶段分批提交 main，再合入 private。
