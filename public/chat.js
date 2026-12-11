@@ -591,7 +591,6 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   function openGroupModal(mode) {
     const modal = el('groupModal');
     if (!modal) return;
-    modal.classList.remove('hidden');
     const creating = mode === 'create';
     el('groupCreateForm')?.classList.toggle('hidden', !creating);
     el('groupDetailView')?.classList.toggle('hidden', creating);
@@ -601,6 +600,33 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       renderGroupPicker(el('groupMemberPicker'), [], 'data-member', el('groupMemberSearch'));
     } else if (state.groupDetail) renderGroupDetail(state.groupDetail);
     else send({ type: 'group-detail', groupId: state.currentGroupId });
+
+    // P28：移动端进子页面（复用同一份表单 DOM 与提交函数），PC 保留原弹窗。
+    const card = modal.querySelector('.modal-card');
+    if (card && window.FormHost && window.WebthNavigation?.isMobile?.()) {
+      window.FormHost.openExisting({
+        key: 'group', title: creating ? '发起群聊' : '群详情', node: card,
+      });
+      return;
+    }
+    modal.classList.remove('hidden');
+  }
+
+  // Phase 0：群成员 AI 徽标只依赖 participation 在场状态，不碰通话/VAD。
+  // 本阶段没有 participation HTTP/WS 端点，群内 accountType=3 的成员即为活跃参与记录；
+  // 后续阶段收到 agent-participation-state 时可直接更新这张轻量状态表。
+  const groupParticipations = new Map(); // 'grp:<gid>:<uid>' -> 'PRESENT' | 'LISTENING'
+  function syncGroupParticipations(g) {
+    const prefix = `grp:${Number(g?.id)}:`;
+    if (!Number(g?.id)) return;
+    for (const key of [...groupParticipations.keys()]) if (key.startsWith(prefix)) groupParticipations.delete(key);
+    for (const m of g.members || []) {
+      if (Number(m.accountType) !== 3) continue;
+      groupParticipations.set(`${prefix}${Number(m.userId)}`, m.participationState || 'PRESENT');
+    }
+  }
+  function participationStateFor(gid, uid) {
+    return groupParticipations.get(`grp:${Number(gid)}:${Number(uid)}`) || null;
   }
 
   /** 群成员列表（微信式：按行展示，支持本地搜索） */
@@ -618,9 +644,14 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         : `<span class="gd-member-avatar">${esc(String(m.name || '成')[0])}</span>`;
       const canRemove = canManage && Number(m.userId) !== state.myUserId
         && m.role !== 'owner' && !(me?.role === 'admin' && m.role === 'admin');
+      const pState = participationStateFor(g.id, m.userId);
+      // 复用现有 CSS 变量与线性描边风格，不引入冷青签名色，也不改 styles.css。
+      const aiBadge = pState
+        ? `<em class="gd-ai-tag" style="font-style:normal;font-size:10px;line-height:1.4;color:var(--muted);border:1px solid var(--line-strong);border-radius:5px;padding:1px 5px;margin-left:6px;" title="AI 参会 · ${esc(pState)}">AI</em>`
+        : '';
       return `<div class="gd-member-row">
         ${avatar}
-        <span class="gd-member-name">${esc(m.name || String(m.userId))}${m.role === 'owner' ? '<em class="gd-owner-tag">群主</em>' : ''}</span>
+        <span class="gd-member-name">${esc(m.name || String(m.userId))}${m.role === 'owner' ? '<em class="gd-owner-tag">群主</em>' : ''}${aiBadge}</span>
         <span class="gd-member-uid">${m.accountType === 3 ? '智能体' : '成员'}</span>
         ${canRemove ? `<button class="gd-member-remove" type="button" data-kick="${Number(m.userId)}" title="移出群聊">移除</button>` : ''}
       </div>`;
@@ -656,6 +687,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     set('gdCreated', g.createdAt ? new Date(g.createdAt).toLocaleString('zh-CN') : '—');
     set('gdOwner', g.members?.find((m) => Number(m.userId) === Number(g.ownerId))?.name || String(g.ownerId));
     set('gdCount', `${g.memberCount || 0} 人`);
+    syncGroupParticipations(g);
     renderGroupMemberList(g);
     el('gdEditPanel')?.classList.add('hidden');
     if (el('gdInviteSearch')) el('gdInviteSearch').value = '';
@@ -674,6 +706,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     state.pendingGroupCreate = true;
     send({ type: 'group-create', name, description, memberIds: ids });
     el('groupModal')?.classList.add('hidden');
+    window.FormHost?.close?.('group');
     if (el('groupDescInput')) el('groupDescInput').value = '';
   }
 
@@ -683,6 +716,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     const gid = state.currentGroupId;
     send({ type: 'group-dissolve', groupId: gid });
     el('groupModal')?.classList.add('hidden');
+    window.FormHost?.close?.('group');
     closeGroup();
     closeDm();
   }
@@ -1352,9 +1386,30 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       || null;
   }
 
+  /** 判断 PCM 片段是否真有声音：采样数 > 0，且存在高于静音阈值的样本 */
+  function hasAudibleSamples(chunks, threshold = 0.01) {
+    let samples = 0;
+    let peak = 0;
+    for (const chunk of chunks || []) {
+      if (!chunk?.length) continue;
+      samples += chunk.length;
+      for (let i = 0; i < chunk.length; i += 1) {
+        const abs = Math.abs(chunk[i]);
+        if (abs > peak) peak = abs;
+      }
+    }
+    return samples > 0 && peak > threshold;
+  }
+
+  /** 只有 44 字节头的 WAV 没有任何采样，不能当音频发出去（后端会回 EMPTY_AUDIO） */
+  function hasWavSamples(wav) {
+    return Boolean(wav && wav.size > 44);
+  }
+
   /** 把录音的 PCM 片段编码成 16bit 单声道 WAV（智谱 GLM-ASR 接受 WAV） */
   function encodeWav(chunks, sampleRate) {
     const length = chunks.reduce((n, c) => n + c.length, 0);
+    if (!length) return null;
     const buffer = new ArrayBuffer(44 + length * 2);
     const view = new DataView(buffer);
     const write = (offset, text) => {
@@ -1493,6 +1548,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   // ---------- AI 语音电话：说话 → ASR → 智能体回复 → TTS，半双工但像电话一样连续 ----------
+  // P29 提速：静音断句等待从 900ms 降到 700ms（约省 0.2s/轮）；可用 window.AI_VAD_SILENCE_MS 覆盖。
+  // 另有「立即发送」入口（点波形/按空格）跳过等待，主观延迟更低。
+  const AI_VAD_SILENCE_MS = Number(window.AI_VAD_SILENCE_MS) > 0 ? Number(window.AI_VAD_SILENCE_MS) : 700;
   const aiCall = {
     active: false, peerId: 0, name: '', video: false, stream: null, ctx: null, source: null,
     processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null,
@@ -1520,13 +1578,32 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     return canvas.toDataURL('image/jpeg', 0.62);
   }
 
-  function aiCallLog(who, text) {
+  // P29：通话记录里去掉 Markdown 记号（**、`、# 等），与后端 TTS 清洗保持一致；
+  // 仅去除格式符号、保留文字，输出仍走 textContent，不拼 HTML。
+  function stripSpeechMarks(text) {
+    return String(text == null ? '' : text)
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/\*\*\*([^*]+)\*\*\*/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s{0,3}>\s?/gm, '')
+      .replace(/^\s*[-*+]\s+/gm, '');
+  }
+
+  function aiCallLog(who, text, meta = {}) {
     const box = el('aiCallLog');
     if (!box || !text) return;
     const p = document.createElement('p');
     const b = document.createElement('b');
     b.textContent = `${who}：`;
-    p.append(b, document.createTextNode(String(text).slice(0, 240)));
+    // 用户可控文本一律走 textContent，绝不拼 HTML 字符串；证据字段只写成 data-*。
+    p.append(b, document.createTextNode(stripSpeechMarks(text).slice(0, 240)));
+    if (meta.turn != null) p.dataset.turn = String(meta.turn);
+    if (meta.vision != null) p.dataset.vision = String(Boolean(meta.vision));
+    if (meta.historyCount != null) p.dataset.historyCount = String(meta.historyCount);
     box.appendChild(p);
     box.scrollTop = box.scrollHeight;
   }
@@ -1537,11 +1614,42 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('aiCallWave')?.classList.toggle('active', /正在听|说话/.test(text));
   }
 
+  /**
+   * P29 提速：用户说完、LLM 开始思考前，先用 Web Audio 合成一声轻微的「收到」提示音，
+   * 消除 6~20 秒思考期的死寂感。不依赖音频文件/CSP，音量克制，失败静默。
+   */
+  function playAiAckTone() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const t0 = ctx.currentTime;
+      [[880, 0, 0.09], [1174, 0.1, 0.11]].forEach(([freq, offset, dur]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t0 + offset);
+        gain.gain.exponentialRampToValueAtTime(0.05, t0 + offset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + dur);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t0 + offset);
+        osc.stop(t0 + offset + dur + 0.02);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 500);
+    } catch { /* 提示音失败不影响通话 */ }
+  }
+
   async function aiVoiceTurn(wav, question = '') {
-    if (!aiCall.active || aiCall.busy || (!wav?.size && !question)) return;
+    if (!aiCall.active || aiCall.busy) return;
+    // 空音频（只有 WAV 头 / 没有采样）不发请求：后端会回 400 EMPTY_AUDIO。
+    // 直接忽略这一帧并继续聆听，不打扰用户。
+    if (!hasWavSamples(wav) && !question) return;
     aiCall.busy = true;
     let terminalStatus = false;
     aiCallStatus(question ? '正在看画面…' : '正在思考…');
+    // 立即给一声「收到」，消除思考期死寂；typeof 守卫兼容单测里只抽取本函数体的场景。
+    if (typeof playAiAckTone === 'function') playAiAckTone();
     try {
       const payload = { audio: wav ? await blobToBase64(wav) : '', mimeType: 'audio/wav' };
       if (question) payload.question = question;
@@ -1558,7 +1666,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       else if (question) aiCallLog('我', question);
       if (data.reply) {
         aiCall.answered = true; // 有一轮有效对话即视为接通，通话记录显示时长
-        aiCallLog(aiCall.name, data.reply);
+        // P29：把后端证据字段挂到通话记录节点，便于双端截图/脚本逐轮核对。
+        aiCallLog(aiCall.name, data.reply, {
+          turn: data.turn, vision: data.vision, historyCount: data.historyCount,
+        });
       }
       if (data.pendingApproval) {
         aiCallStatus('这一步需要你确认，已发到聊天窗口');
@@ -1573,12 +1684,27 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         await audio.play();
         aiCallStatus('正在播放回复…');
       } else {
-        aiCallStatus('语音合成暂不可用，文字已显示在通话记录中');
+        // P29 A4-3：显示后端给出的具体错误码，不再用统一文案掩盖静默降级。
+        aiCallStatus(`语音合成暂不可用（${data.ttsCode || 'TTS_UNAVAILABLE'}），文字已显示在通话记录中`);
         terminalStatus = true;
       }
     } catch (err) {
       terminalStatus = true;
-      aiCallStatus(err?.message === '429' ? '当前人数较多，请稍后再试' : `通话异常：${err?.message || '网络错误'}`);
+      const raw = String(err?.message || '').trim();
+      // 用户插话会 pause() 正在播放的回复，play() 会以 AbortError 拒绝；这是正常打断，不是错误。
+      if (err?.name === 'AbortError' || /interrupted by a call to pause/i.test(raw)) return;
+      // 后端错误码（EMPTY_AUDIO / RATE_LIMITED 等）是技术文案，不能原样展示给用户。
+      const friendly = {
+        EMPTY_AUDIO: '没听清，请再说一遍',
+        RATE_LIMITED: '当前人数较多，请稍后再试',
+        '429': '当前人数较多，请稍后再试',
+        UNAUTHORIZED: '登录已失效，请重新登录',
+        AGENT_NOT_FOUND: '智能体当前不可用',
+        BAD_REQUEST: '请求有误，请重试',
+      };
+      const message = friendly[raw]
+        || (/^[A-Z][A-Z0-9_]*$/.test(raw) ? '语音通话暂时不可用，请稍后再试' : (raw || '网络错误'));
+      aiCallStatus(message);
     } finally {
       aiCall.busy = false;
       // 不要把“需要确认 / 合成不可用 / 网络异常”等终态覆盖成“请说话”，否则用户看不到原因。
@@ -1592,6 +1718,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     if (!chunks.length || !aiCall.ctx) return;
     const samples = chunks.reduce((n, c) => n + c.length, 0);
     if (samples < aiCall.ctx.sampleRate * 0.25) return; // 太短当噪音丢弃
+    // 全是静音/空采样就丢弃这一帧，继续聆听下一句，绝不给后端发空音频。
+    if (!hasAudibleSamples(chunks)) return;
     void aiVoiceTurn(encodeWav(chunks, aiCall.ctx.sampleRate));
   }
 
@@ -1630,7 +1758,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         } else {
           aiCall.speaking = false;
           el('aiCallWave')?.classList.remove('active');
-          if (aiCall.chunks.length && now - aiCall.lastVoiceAt > 900) flushAiVoice();
+          if (aiCall.chunks.length && now - aiCall.lastVoiceAt > AI_VAD_SILENCE_MS) flushAiVoice();
         }
       };
       source.connect(processor);
@@ -1929,6 +2057,25 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       aiCallStatus('正在看画面…');
       void aiVoiceTurn(null, '请描述你现在看到的画面，并说明可能在哪里、能做什么。');
     });
+    // P29 提速：点波形立即把已采到的语音送出去，不必等静音断句计时。
+    const wave = el('aiCallWave');
+    if (wave) {
+      wave.title = '说完点这里立即发送';
+      wave.style.cursor = 'pointer';
+      wave.addEventListener('click', () => {
+        if (aiCall.active && aiCall.chunks.length) flushAiVoice();
+      });
+    }
+    // 通话中按空格/回车也可强制成句（输入框上下文不拦截）。
+    document.addEventListener('keydown', (e) => {
+      if (!aiCall.active || e.repeat) return;
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+      if ((e.code === 'Space' || e.code === 'Enter') && aiCall.chunks.length) {
+        e.preventDefault();
+        flushAiVoice();
+      }
+    });
 
     // 语音气泡是动态渲染的：事件委托只绑定一次，避免每次 renderDm 重复绑定导致播放被立刻暂停
     el('chatLog')?.addEventListener('click', (e) => {
@@ -2032,7 +2179,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('groupInfoBtn')?.addEventListener('click', () => openGroupModal('detail'));
     el('groupCallVoice')?.addEventListener('click', () => onGroupCall?.start?.(state.currentGroupId, false));
     el('groupCallVideo')?.addEventListener('click', () => onGroupCall?.start?.(state.currentGroupId, true));
-    el('groupModalClose')?.addEventListener('click', () => el('groupModal')?.classList.add('hidden'));
+    el('groupModalClose')?.addEventListener('click', () => {
+      el('groupModal')?.classList.add('hidden');
+      window.FormHost?.close?.('group');
+    });
     el('groupCreateSubmit')?.addEventListener('click', createGroupFromModal);
     el('gdDissolveBtn')?.addEventListener('click', dissolveCurrentGroup);
     // P19：群资料编辑
@@ -2107,7 +2257,26 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     });
 
     // 通讯录
-    el('contactsBtn')?.addEventListener('click', () => onViewChanged?.('addfriend-open'));
+    el('contactsBtn')?.addEventListener('click', () => {
+      // P28：移动端好友申请进子页面；PC 保持原有 contactsPanel 页内切换。
+      if (window.FormHost && window.WebthNavigation?.isMobile?.()) {
+        const client = window.__voiceClient;
+        if (client) {
+          client._addFriendOpen = true;
+          client._switchNav?.('contacts');
+          client._syncMobileMain?.();
+        }
+        window.FormHost.openExisting({
+          key: 'addfriend', title: '添加好友', node: el('contactsPanel'),
+          onClose: () => {
+            const c = window.__voiceClient;
+            if (c) { c._addFriendOpen = false; c._syncMobileMain?.(); }
+          },
+        });
+        return;
+      }
+      onViewChanged?.('addfriend-open');
+    });
     el('contactsClose')?.addEventListener('click', () => {
       if (!window.WebthNavigation?.back?.()) onViewChanged?.('addfriend-close');
     });

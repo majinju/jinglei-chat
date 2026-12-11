@@ -71,6 +71,8 @@
 
   /** 弹窗/图片查看器优先关闭，避免返回时下层页面先跳走 */
   function closeOverlay() {
+    // P28：PC 表单弹窗由 FormHost 接管；移动子页返回 false，交给 back 栈 pop。
+    if (window.FormHost?.closeTop?.()) return true;
     const lightbox = document.querySelector('.img-lightbox:not(.hidden)');
     if (lightbox) { lightbox.remove(); return true; }
     for (const id of ['logoutConfirm', 'profileEditModal']) {
@@ -90,7 +92,8 @@
       (c && CENTER_NAVS.includes(c.activeNav)) ||
       c?._appsSubOpen ||
       document.querySelector('.img-lightbox:not(.hidden)') ||
-      visible($('profileEditModal')) || visible($('logoutConfirm'))
+      visible($('profileEditModal')) || visible($('logoutConfirm')) ||
+      window.FormHost?.isOpen?.()
     );
   }
 
@@ -99,6 +102,9 @@
     if (closeOverlay()) return true;
     // 通话/来电期间不响应返回，防止手势或实体键误挂断
     if (visible($('panelCall')) || visible($('incoming'))) return true;
+
+    // P28：移动表单子页由导航栈 pop 出来，关闭时带 fromNav 防止二次消费层级。
+    if (entry?.formKey && window.FormHost?.close?.(entry.formKey, { fromNav: true })) return true;
 
     const settings = window.SettingsPanel;
     if (settings?.isOpen?.()) {
@@ -135,6 +141,8 @@
       else if (view && !view.classList.contains('apps-home')) view.classList.add('apps-home');
       if (c?.dom?.appsViewTitle) c.dom.appsViewTitle.textContent = '应用中心';
       document.querySelectorAll('.apps-nav-item, .apps-switch-item').forEach((b) => b.classList.remove('active'));
+      // 回到二级菜单：恢复手机端应用切换条（进入子应用时已隐藏）
+      document.getElementById('appShell')?.classList.remove('apps-sub-open');
       c?.chat?.refresh?.();
       return true;
     }
@@ -144,6 +152,13 @@
   /**
    * 返回上一级：立即落 UI，再消费对应的 history 条目（移动端）。
    * 浏览器自带的返回按钮直接走 popstate，两条路径共用 applyBack。
+   */
+  /**
+   * 返回上一级。两端共用同一栈/applyBack；平台分流只看调用来源：
+   * - Capacitor Java 调 back({native:true})：根级返回 false → Java 2.5s 双击窗口 + 原生 Toast；
+   * - Web 端调 back()：根级同样返回 false，但 JS 不拦 history、不弹任何退出提示，
+   *   由浏览器自身的 history 后退语义结束。
+   * options.native 仅为来源标记，不再触发任何 JS 侧退出逻辑。
    */
   function back(options = {}) {
     if (!stack.length) return applyBack(null);
@@ -262,6 +277,7 @@
     leave,
     clear,
     back,
+    isMobile,
     onNavChanged,
     get stack() { return stack.slice(); },
     get lastPrimary() { return lastPrimary; },

@@ -102,8 +102,12 @@
     .aa-table tbody tr:hover > td { background: var(--surface-2); }
     .aa-knowledge-frame { height: min(68dvh, 720px); box-shadow: inset 0 0 0 1px var(--line); }
     @media (max-width: 720px) {
-      .aa-tabs { overflow-x: auto; gap: 4px; }
-      .aa-tab { flex: none; padding: 8px 12px; font-size: 12px; }
+      /* P29 返工：分区标签在窄屏可横向滑动并逐项吸附，触摸目标 ≥44px */
+      .aa-tabs { overflow-x: auto; gap: 4px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+      .aa-tabs::-webkit-scrollbar { display: none; }
+      .aa-tab { flex: none; min-height: 44px; padding: 8px 12px; font-size: 12px; scroll-snap-align: start; }
+      .aa-btn, .aa-ops .aa-btn { min-height: 44px; }
+      .aa-row > label:not(.aa-check-label) { flex: 1 1 100%; }
       .aa-card { padding: 14px; }
       .aa-badge { display: none; }
     }

@@ -132,7 +132,7 @@ body {
 .app {
   position: relative;
   display: grid;
-  grid-template-columns: 64px 296px 1fr;
+  grid-template-columns: 64px 340px 1fr;
   height: 100dvh;
   min-height: 0;
 }
@@ -197,8 +197,15 @@ body {
 .rail-btn.active {
   color: var(--accent);
   background: var(--accent-wash);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
+/* P29 返工：PC「半括号」是激活项左缘沿 12px 圆角走的一道光弧，做成真实元素便于按端换形 */
+.rail-active-arc {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  background: var(--accent); opacity: 0; pointer-events: none;
+  transition: opacity var(--dur-fast) ease;
+}
+.rail-btn.active .rail-active-arc { opacity: 1; }
 .rail-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 网关入口专属：返回消防大屏（仅 from=gateway 显示，触屏大按钮） */
 .rail-back-screen { color: var(--accent); border: 1px solid var(--accent); background: var(--accent-dim); }
@@ -225,8 +232,12 @@ body {
   display: grid; place-items: center; font-weight: 700; font-size: 14px;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 44px;
   cursor: pointer;
+  /* P29：相对定位 + z-index 防止窄屏被 rail 按钮压住；PC 尺寸规则保持不变 */
+  position: relative; z-index: 2; flex: 0 0 auto;
   transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
+/* P29：PC 专属纯装饰统一收口，移动端由 920px 断点隐藏；PC 不新增覆盖规则 */
+.pc-only-decor { display: inline-flex; align-items: center; }
 .rail-avatar:hover { background: var(--accent); color: #fff; }
 .rail-avatar.active { box-shadow: 0 0 0 3px var(--accent); background: var(--accent); color: #fff; }
 .rail-avatar:active { transform: scale(.94); }
@@ -340,8 +351,8 @@ body {
 .contact-list { flex: 1; min-height: 0; padding: 4px 8px 12px; }
 .contact-section { font-size: 11px; color: var(--faint); font-weight: 700; padding: 12px 12px 6px; letter-spacing: .5px; }
 .contact-row {
-  display: flex; align-items: center; gap: 12px;
-  padding: 9px 12px; border-radius: var(--radius-md); cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; border-radius: var(--radius-md); cursor: pointer;
   transition: background var(--dur-fast);
 }
 .contact-row:hover { background: var(--surface-2); }
@@ -358,7 +369,9 @@ body {
 .contact-name small { color: var(--faint); font-weight: 400; }
 .contact-sub { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--faint); }
 .contact-online-tag { flex-shrink: 0; font-style: normal; font-size: 10px; color: var(--online); border: 1px solid var(--online); border-radius: 4px; padding: 0 4px; }
-.contact-actions { display: flex; gap: 6px; flex-shrink: 0; margin-left: auto; }
+.contact-actions { display: flex; gap: 5px; flex-shrink: 0; margin-left: auto; }
+/* PC 通讯录：呼叫/私聊按钮紧凑化，避免把姓名+号码挤成窄列（移动端另有更小覆盖） */
+.contact-actions .btn-sm { padding: 6px 9px; font-size: 12px; }
 
 /* 添加好友页 */
 .contacts-search { display: flex; gap: 8px; padding: 8px 16px 12px; flex-shrink: 0; }
@@ -1247,7 +1260,7 @@ body {
 .auth-server-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .auth-server-tip { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-dim); }
 
-/* ============ 指引页（cert.html 复用） ============ */
+/* ============ 指引页通用样式 ============ */
 .code {
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
   padding: 12px 14px; margin: 10px 0; font-family: var(--font-mono);
@@ -1385,8 +1398,22 @@ body {
     background: var(--rail-bg);
   }
   .rail-logo, .rail-foot .rail-logout { display: none; }
-  .rail-foot { margin: 0; flex-direction: row; gap: 4px; }
+  /* P29 返工：PC 专属左缘弧线收起；这里不是「隐藏了事」，下方给底部导航换成弧线角标 */
+  .pc-only-decor { display: none !important; }
+  .rail-foot { margin: 0; flex-direction: row; gap: 4px; flex: 0 0 auto; z-index: 3; }
+  /* P29 A2-1/A2-2：头像触摸目标 ≥44px，且不被四个 flex:1 的 rail 按钮挤压/覆盖 */
+  .rail-avatar {
+    width: 44px; height: 44px; min-width: 44px; max-width: 44px;
+    flex: 0 0 44px; font-size: 16px; z-index: 4;
+  }
   .rail-btn { width: 52px; height: 46px; }
+  /* P29 返工：底部导航的选中态改为图标下方的「∪」弧线，沿用同一弧形语言但适配横向排列 */
+  .rail-btn.active::after {
+    content: ""; position: absolute; left: 50%; bottom: 4px;
+    width: 16px; height: 5px; transform: translateX(-50%);
+    border: 1.5px solid var(--accent); border-top: 0; border-radius: 0 0 10px 10px;
+    pointer-events: none;
+  }
   .listpanel {
     order: 1; grid-row: 1; grid-column: 1; border-right: 0; min-height: 0;
   }
@@ -1519,7 +1546,17 @@ body {
   background: var(--accent-wash); border-color: var(--accent-line);
   color: var(--accent); box-shadow: inset 3px 0 0 var(--accent);
 }
+@media (max-width: 920px) {
+  /* 手机设置分区已是整卡描边 + 图标着色，去掉 PC 左缘标尺避免双重强调 */
+  .settings-menu-item.active { box-shadow: none; }
+}
 .settings-main { padding: 28px clamp(20px, 5vw, 56px); min-height: 0; overflow-y: auto; }
+/* P29 A3-1：客服中心 embed 模式隐藏顶部页签；独立页保留完整配置能力 */
+.duty-shell.embedded #dutyTabs, .duty-shell.embedded .path-map, .duty-shell.embedded .tabs-note { display: none !important; }
+/* 内嵌模式左侧页签列隐藏后，duty-layout 不能继续给隐藏的 tabs 留 190px，
+   否则内容被挤进右侧窄列、右半屏留白。改为单列撑满。 */
+.duty-shell.embedded .duty-layout { grid-template-columns: minmax(0, 1fr); }
+.duty-shell.embedded .duty-body { min-width: 0; width: 100%; }
 .settings-pane { max-width: 760px; }
 .settings-pane-title { margin: 0 0 22px; font-size: 22px; font-weight: 700; }
 /* 高端化：设置分组从裸分隔线升级为独立面板卡（surface + 圆角 + 细边 + 轻阴影） */
@@ -1705,7 +1742,12 @@ body {
   border: 0; border-radius: 50%; background: var(--danger); color: #fff;
   font-size: 12px; cursor: pointer; line-height: 1;
 }
-.moments-feed { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
+.moments-feed { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 720px; }
+/* 宽屏主区域：聊聊 feed 居中、上限放宽，避免内容挤在左侧窄列、右半屏留白 */
+@media (min-width: 921px) {
+  .moments-feed { max-width: 860px; margin-left: auto; margin-right: auto; }
+  .moments-composer { max-width: 860px; margin-left: auto; margin-right: auto; }
+}
 .mp-post {
   display: flex; gap: 12px; padding: 14px;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
@@ -1773,12 +1815,9 @@ body {
   .settings-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-side { padding: 10px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings-side-head { padding-bottom: 8px; margin-bottom: 2px; }
-  .settings-nav { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 2px; scrollbar-width: none; }
-  .settings-nav::-webkit-scrollbar { display: none; }
-  .settings-nav-item { flex: 0 0 auto; width: auto; min-height: 44px; padding: 8px 12px; font-size: 13px; }
-  .settings-nav-item.active { box-shadow: inset 0 -3px 0 var(--accent); }
-  /* 只隐藏横向 tab 的图标；移动端二级菜单是纵向列表，SVG 图标要保留 */
-  .settings-nav .settings-nav-ico { display: none; }
+  /* 移动端分区页不显示横向顶部菜单；左上角返回即回到 #settingsMenu，无需额外按钮。
+     PC 左列 .settings-nav 是分区导航而非「顶部多余菜单」，原样保留。 */
+  .settings-nav { display: none; }
   .settings-main { padding: 18px 16px; }
   .settings-page.in-menu .settings-side,
   .settings-page.in-menu .settings-main { display: none; }
@@ -1892,16 +1931,73 @@ body {
 }
 
 /* ===== 应用：一级菜单承载值守中心 / 用户管理 ===== */
-/* 应用中心 IA：三组平铺，组标题说明打开方式 */
+/* 应用中心 IA：三组平铺，点击标题行独立折叠；颜色全部走主题变量 */
 .apps-groups { display: flex; flex-direction: column; gap: 16px; padding: 12px 8px 20px; min-height: 0; overflow-y: auto; }
 .apps-group {
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius-md); box-shadow: var(--shadow-tint); overflow: hidden;
 }
 .apps-group.hidden { display: none !important; }
-.apps-group-head { padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
-.apps-group-head h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--text); }
-.apps-group-head p { margin: 0; font-size: 11px; line-height: 1.6; color: var(--muted); }
+/* 标题行两态盒模型完全一致；底边常驻透明，避免展开/折叠时 1px 位移 */
+.apps-group-head {
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.apps-group[data-expanded="true"] .apps-group-head { border-bottom-color: var(--line); }
+.apps-group-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+.apps-group-toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 56px; padding: 12px 14px; border: 0;
+  background: transparent; color: var(--text); cursor: pointer; text-align: left;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.apps-group-toggle:disabled { cursor: default; }
+.apps-group-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.apps-group-title,
+.apps-group-sub { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.apps-group-title { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--text); }
+.apps-group-sub { font-size: 11px; line-height: 1.6; color: var(--muted); transition: color var(--dur-fast) var(--ease-out); }
+.apps-group-chevron {
+  flex: none; width: 18px; height: 18px; color: var(--muted);
+  transform: rotate(0deg); transform-origin: center center; pointer-events: none;
+  transition: transform var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.apps-group[data-expanded="true"] .apps-group-chevron { transform: rotate(90deg); color: var(--text); }
+@media (hover: hover) {
+  .apps-group-toggle:hover:not(:disabled) { background: var(--surface-2); }
+  .apps-group-toggle:hover:not(:disabled) .apps-group-sub,
+  .apps-group-toggle:hover:not(:disabled) .apps-group-chevron { color: var(--text); }
+}
+/* 父级 overflow:hidden 会裁掉外描边，焦点环必须内描边 */
+.apps-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.apps-group-toggle:active:not(:disabled) { background: var(--surface-3); }
+.apps-group-toggle:active:not(:disabled) .apps-group-chevron { transform: scale(.92); transition-duration: 120ms; }
+.apps-group[data-expanded="true"] .apps-group-toggle:active:not(:disabled) .apps-group-chevron { transform: rotate(90deg) scale(.92); }
+/* 内容区：grid 行高动画；最终隐藏态用 visibility 的 transition-delay，不依赖 transitionend */
+.apps-group-panel {
+  display: grid; grid-template-rows: 0fr;
+  opacity: 0; visibility: hidden; transform: translateY(-4px);
+  transition:
+    grid-template-rows 240ms var(--ease-out),
+    opacity 160ms var(--ease-out) 40ms,
+    transform 240ms var(--ease-out),
+    visibility 0s linear 240ms;
+}
+.apps-group[data-expanded="true"] .apps-group-panel {
+  grid-template-rows: 1fr;
+  opacity: 1; visibility: visible; transform: translateY(0);
+  transition:
+    grid-template-rows 240ms var(--ease-out),
+    opacity 160ms var(--ease-out) 40ms,
+    transform 240ms var(--ease-out),
+    visibility 0s;
+}
+.apps-group-panel-inner { min-height: 0; overflow: hidden; }
+/* 首帧同步期间关掉本组件过渡，避免存储态展开动画闪烁；app.js 就绪后移除 */
+.apps-groups.no-transition .apps-group-head,
+.apps-groups.no-transition .apps-group-chevron,
+.apps-groups.no-transition .apps-group-panel { transition: none; }
 .apps-nav { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
 .apps-nav-item {
   position: relative; display: flex; align-items: center; gap: 10px; width: 100%;
@@ -1943,6 +2039,9 @@ body {
   border-color: var(--accent-line); box-shadow: inset 0 -3px 0 var(--accent);
 }
 @media (max-width: 920px) {
+  /* 手机：标题行加大点击热区；hover 交给 hover 媒体查询，这里只加强按压反馈 */
+  .apps-group-toggle { min-height: 56px; padding: 14px 16px; }
+  .apps-group-toggle:active:not(:disabled) .apps-group-sub { color: var(--text); }
   .apps-switch {
     display: flex; align-items: center; gap: 12px; flex: none;
     padding: 8px 12px; border-bottom: 1px solid var(--line);
@@ -1950,12 +2049,15 @@ body {
     -webkit-overflow-scrolling: touch; scrollbar-width: none;
   }
   .apps-switch::-webkit-scrollbar { display: none; }
+  /* 已进入某个应用（客服/第三方对接/管理页…）：这排切换条是多余的二级菜单，隐藏。
+     返回应用中心首页时移除 .apps-sub-open，切换条随之恢复，仍能一键换应用。 */
+  .app.apps-sub-open .apps-switch { display: none; }
 }
 .apps-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
 /* P41：应用中心的会议入口在主区域居中展示；入会后移除本类即被会议舞台替换 */
 .app.apps-meet #viewMeet {
-  /* 左侧 64px rail + 296px 二级菜单保留，会议入口只占主区域 */
-  position: fixed; z-index: 45; left: 360px; right: 0; top: 0; bottom: 0;
+  /* 左侧 64px rail + 340px 二级菜单保留，会议入口只占主区域 */
+  position: fixed; z-index: 45; left: 404px; right: 0; top: 0; bottom: 0;
   padding: 24px; overflow-y: auto; background: var(--bg);
 }
 .app.apps-meet #viewMeet > * { max-width: 640px; margin-left: auto; margin-right: auto; }
@@ -2043,4 +2145,47 @@ body {
   .settings-nav-item, .settings-menu-item, .apps-switch-item { min-height: 44px; }
   .apps-nav-item { min-height: 48px; }
   .switch { min-width: 52px; min-height: 44px; }
+}
+
+/* ---------- P28：移动表单子页（PC 仍复用 .modal-layer/.modal-card） ---------- */
+.form-subpage {
+  position: fixed; inset: 0; z-index: 260; display: flex; flex-direction: column;
+  background: var(--bg, var(--surface, #fff)); overscroll-behavior: contain;
+}
+.form-subpage-head {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  min-height: 52px; padding: max(6px, var(--safe-top, env(safe-area-inset-top, 0px))) 12px 6px;
+  border-bottom: 1px solid var(--line); background: var(--surface, #fff);
+}
+.form-subpage-head h3 { margin: 0; font-size: 16px; font-weight: 700; flex: 1; min-width: 0; }
+.form-subpage-back { flex: 0 0 44px; width: 44px; height: 44px; font-size: 26px; line-height: 1; }
+.form-subpage-body {
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 14px 14px calc(24px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+.form-subpage-body .modal-card { border: 0; box-shadow: none; background: transparent; padding: 0; }
+.form-subpage.form-busy, .modal-layer.form-busy { pointer-events: none; opacity: .7; }
+
+/* ---------- P28：390×844 窄屏细则（不改 920px 的 isMobile 判据） ---------- */
+@media (max-width: 430px) {
+  .app, .listpanel, .mainarea { overflow-x: hidden; }
+  .list-head { flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .list-head h2 { flex: 0 0 auto; font-size: 16px; }
+  .list-head .list-search, .list-head input.list-search {
+    flex: 1 1 100%; max-width: none; min-width: 0; order: 3;
+  }
+  .list-head .icon-btn { flex: 0 0 auto; width: 44px; min-height: 44px; }
+  .rail { flex-wrap: nowrap; }
+  .rail-btn { flex: 1 1 0; min-width: 44px; width: auto; height: 48px; }
+  .rail-foot { flex: 0 0 auto; }
+  /* P29：390×844 再加固头像触摸目标，避免被 rail 按钮挤压 */
+  .rail-avatar { width: 44px; height: 44px; min-width: 44px; flex: 0 0 44px; z-index: 4; }
+  .contact-row > * { min-width: 0; }
+  /* P29 Round1 修复：avatar-image 是背景图容器（button/span），不是 <img>。
+     原先把它和 img/.chat-img 一起设 height:auto，与同位 .rail-avatar 层叠时后者胜出，
+     图加载成功后首字被清空 → 头像按钮塌成 0px、不可点。此处排除并用更高特异性兜底。 */
+  img, .chat-img { max-width: 100%; height: auto; object-fit: contain; }
+  button.avatar-image { width: 44px; height: 44px; min-width: 44px; }
+  input, textarea, select { font-size: 16px; }
+  .form-subpage-head h3 { font-size: 16px; }
 }

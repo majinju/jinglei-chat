@@ -114,6 +114,7 @@
         this.dom.appsView?.classList.add('apps-home');
         if (this.dom.appsViewTitle) this.dom.appsViewTitle.textContent = '应用中心';
         document.querySelectorAll('.apps-nav-item, .apps-switch-item').forEach((b) => b.classList.remove('active'));
+        this.dom.appShell?.classList.remove('apps-sub-open');
       }
     } else {
       this.dom.chatWindow.classList.add('hidden');
@@ -281,6 +282,9 @@
     this.activeApp = name;
     const isMeet = name === 'meet';
     const isMoments = name === 'moments';
+    // 进入任一应用后，手机端应用切换条（会议/聊聊/客服中心…）不再需要：
+    // 页面已有自己的返回按钮回二级菜单，留着这排二级菜单纯属多余。
+    this.dom.appShell?.classList.add('apps-sub-open');
     document.querySelectorAll('.apps-nav-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.app === name);
     });
@@ -325,9 +329,26 @@
     const url = name === 'users' ? '/user-admin.html?embed=1'
       : (name === 'agents' ? '/agent-admin.html?embed=1'
       : (name === 'knowledge' ? '/knowledge-admin.html?embed=1'
-        : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1')));
+        // P29 A3-1：embed 模式显式带 tab=mine，进入客服中心直接是「我的值班」；
+        // 管理员需要配置时在独立页 duty.html 用顶部页签或 ?tab= 深链进入。
+        : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1&tab=mine')));
     if (!frame.src.endsWith(url)) frame.src = url;
     this._syncMobileMain();
+    // P28：移动端知识库/智能体编排入口进 form-host 子页面。
+    // iframe 原样搬入子页（不复制表单/提交逻辑），返回时原位还原，系统返回键走同一 back 栈。
+    if (window.FormHost && window.WebthNavigation?.isMobile?.() && (name === 'knowledge' || name === 'agents')) {
+      const key = name === 'knowledge' ? 'knowledge-admin' : 'agent-admin';
+      const title = name === 'knowledge' ? '知识库' : '智能体编排';
+      const parent = this.dom.appsView;
+      const next = frame.nextSibling;
+      window.FormHost.open({
+        key, title,
+        mount(bodyEl) {
+          bodyEl.appendChild(frame);
+          return () => { if (parent) parent.insertBefore(frame, next); };
+        },
+      });
+    }
   };
 
 })();

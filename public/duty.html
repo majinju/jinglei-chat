@@ -241,7 +241,12 @@
       .duty-shell { padding-left: 14px; padding-right: 14px; }
       .duty-top { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
       .duty-tabs { flex-direction: row; flex-wrap: wrap; position: static; }
-      .duty-tabs button { flex: 1; min-width: 132px; }
+      .duty-tabs button { flex: 1; min-width: 132px; min-height: 44px; }
+      /* P29 返工：页签改为横向网格后，PC 左缘标尺转成顶部弧线，避免卡片左侧突兀竖条 */
+      .duty-tabs button.active::before {
+        left: 12px; right: 12px; top: -1px; bottom: auto;
+        width: auto; height: 3px; border-radius: 3px;
+      }
       .tabs-note { display: none; }
       .path-map { order: 3; flex-basis: 100%; min-width: 0; }
       .path-map .node { padding: 4px 6px; }
@@ -279,9 +284,29 @@
       document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('.duty-top a[href="/"], #dutyLogout').forEach((el) => el.remove());
         document.querySelector('.duty-shell')?.classList.add('embedded');
+        // 嵌入应用中心时隐藏顶部二级页签 + 层级面包屑，屏幕上不再有第二行导航；
+        // 独立访问 duty.html 不 hide，管理员的完整配置能力保留。
+        document.getElementById('dutyTabs')?.setAttribute('hidden', '');
+        document.getElementById('pathMap')?.setAttribute('hidden', '');
+        document.querySelectorAll('.tabs-note').forEach((el) => el.setAttribute('hidden', ''));
       });
     }</script>
-    <style>.duty-shell.embedded { padding: 0 16px 40px; } .duty-shell.embedded .duty-top { margin: 0 -16px 18px; padding: 12px 16px; }</style>
+    <style>
+      .duty-shell.embedded { padding: 0 16px 40px; }
+      .duty-shell.embedded .duty-top { margin: 0 -16px 18px; padding: 12px 16px; }
+      .duty-shell.embedded #dutyTabs,
+      .duty-shell.embedded #dutyTabs[hidden],
+      .duty-shell.embedded .path-map,
+      .duty-shell.embedded .tabs-note { display: none !important; }
+      /* 内嵌模式没有左侧页签列，栅格不能给隐藏的 tabs 留 190px 空位：
+         否则 .duty-body 被挤进右侧窄列、屏幕右半留白。改为单列撑满。 */
+      .duty-shell.embedded .duty-layout { grid-template-columns: minmax(0, 1fr); }
+      .duty-shell.embedded .duty-body { min-width: 0; width: 100%; }
+      /* 宽屏给内容卡片设舒适上限并居中，避免超宽屏上一行文字拉得过长 */
+      @media (min-width: 921px) {
+        .duty-shell.embedded .duty-body { max-width: 1080px; margin: 0 auto; }
+      }
+    </style>
 
     <div class="duty-layout">
       <nav class="duty-tabs" id="dutyTabs" aria-label="配置页签">

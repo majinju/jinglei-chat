@@ -263,11 +263,23 @@
     const code = $('profileCode');
     if (code) code.value = '';
     $('profileDevCode')?.classList.add('hidden');
-    $('profileEditModal')?.classList.remove('hidden');
+    const labelText = field === 'phone' ? '修改手机号' : '修改邮箱';
+    const modal = $('profileEditModal');
+    const card = modal?.querySelector('.modal-card');
+    // P28：移动端个人资料修改进 form-host 子页；PC 保留 #profileEditModal。
+    if (card && window.FormHost && window.WebthNavigation?.isMobile?.()) {
+      window.FormHost.openExisting({
+        key: 'profile-edit', title: labelText, node: card,
+        onClose: () => { editingField = null; restoreFocus(); },
+      });
+    } else {
+      modal?.classList.remove('hidden');
+    }
     setTimeout(() => $('profileCode')?.focus?.({ preventScroll: true }), 30);
   }
   function closeProfileEdit() {
     $('profileEditModal')?.classList.add('hidden');
+    window.FormHost?.close?.('profile-edit');
     editingField = null;
     restoreFocus();
   }
@@ -787,6 +799,8 @@
     bind();
     try { const cfg = await (await fetch('/api/config')).json(); appVersion = cfg.version || ''; } catch { /* ignore */ }
     render();
+    // P29 A2-2：告诉头像入口「面板已就绪」，此前排队的点击在这里补开，不吞用户操作。
+    window.dispatchEvent(new CustomEvent('jinglei-chat:settings-ready'));
   }
 
   window.SettingsPanel = {

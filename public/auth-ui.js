@@ -238,6 +238,20 @@
     window.location.reload();
   }
 
+  /**
+   * P29：会话有效性运行时校验。App 久置后 WebView 仍在内存里、Cookie/会话已过期，
+   * 但 bootstrap() 只在首屏跑一次，用户回到前台会停在「半登录」的尴尬态。
+   * 返回 false 表示会话确实失效（明确的 401/403）；网络抖动/5xx 不当作失效，避免误踢。
+   */
+  async function checkSession() {
+    if (!config.authEnabled) return true;
+    try {
+      const res = await fetch('/api/me', { credentials: 'same-origin' });
+      if (res.status === 401 || res.status === 403) return false;
+      return res.ok;
+    } catch { return true; } // 网络异常不误判为会话失效
+  }
+
   async function bootstrap() {
     // 值守中心网关：一次性票据换会话（必须在 /api/me 之前完成）
     if (window.webthDutyGateway?.consumeTicket) {
@@ -268,5 +282,5 @@
     return { allowed: false, user: null, config };
   }
 
-  window.jingleiChatAuth = { bootstrap, logout, showAuthPage, hideAuthPage, getConfig: () => config };
+  window.jingleiChatAuth = { bootstrap, logout, checkSession, showAuthPage, hideAuthPage, getConfig: () => config };
 })();

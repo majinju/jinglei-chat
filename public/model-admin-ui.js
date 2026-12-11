@@ -8,6 +8,7 @@
   }[c]));
   let editingId = null;
   let providers = [];
+  let presets = [];
 
   function msg(text, bad = false) {
     const box = $('#maMsg');
@@ -39,6 +40,8 @@
   }
   function fill(p) {
     editingId = p.id;
+    if ($('#maPreset')) $('#maPreset').value = '';
+    if ($('#maPresetNote')) $('#maPresetNote').textContent = '';
     $('#maName').value = p.name || '';
     $('#maBaseUrl').value = p.baseUrl || '';
     $('#maApiKey').value = '';
@@ -55,7 +58,42 @@
     $('#maApiKey').placeholder = '留空且已保存时保持原密钥';
     $('#maEnabled').checked = true;
     $('#maDefault').checked = false;
+    if ($('#maPreset')) $('#maPreset').value = '';
+    if ($('#maPresetNote')) $('#maPresetNote').textContent = '';
     renderFetched([]);
+  }
+
+  /** 预设下拉：选中即填名称/Base URL/常见模型，密钥留给用户填。 */
+  function applyPreset(key) {
+    const p = presets.find((x) => x.key === key);
+    const note = $('#maPresetNote');
+    if (!p) { if (note) note.textContent = ''; return; }
+    editingId = null;
+    $('#maName').value = p.label;
+    $('#maBaseUrl').value = p.baseUrl || '';
+    $('#maApiKey').value = '';
+    $('#maApiKey').placeholder = p.needKey ? '请输入该供应商的 API Key' : '该供应商无需 API Key';
+    $('#maModels').value = (p.models || []).join('\n');
+    $('#maEnabled').checked = true;
+    $('#maDefault').checked = false;
+    if (note) note.textContent = p.note || '';
+    renderFetched([]);
+    msg(`已选择「${p.label}」预设，请补充 API Key 后保存`);
+  }
+
+  async function loadPresets() {
+    const sel = $('#maPreset');
+    if (!sel) return;
+    try {
+      const data = await api('/api/admin/models/presets');
+      presets = Array.isArray(data.presets) ? data.presets : [];
+      presets.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p.key;
+        opt.textContent = p.label;
+        sel.appendChild(opt);
+      });
+    } catch { /* 预设加载失败不影响手动填写 */ }
   }
 
   function renderFetched(models) {
@@ -153,6 +191,7 @@
     } catch (err) { msg(err.message, true); }
   }
 
+  $('#maPreset')?.addEventListener('change', (e) => applyPreset(e.target.value));
   $('#maSave')?.addEventListener('click', () => { save(); });
   $('#maReset')?.addEventListener('click', () => { reset(); msg(''); });
   $('#maRefresh')?.addEventListener('click', () => { refresh(providers.findIndex((p) => p.id === editingId)); });
@@ -160,5 +199,6 @@
   $('#maDetailClose')?.addEventListener('click', () => $('#maDetailModal')?.classList.add('hidden'));
 
   window.Theme?.apply?.('light', { persist: false });
+  loadPresets().catch(() => {});
   load().catch((err) => msg(err.message, true));
 })();

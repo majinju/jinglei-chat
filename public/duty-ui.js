@@ -43,6 +43,9 @@
 
   const state = {
     admin: false,
+    // P29 A3-1：embed=1 时隐藏顶部页签；tab= 支持深链到指定配置分区（独立页同样可用）。
+    embed: false,
+    tab: 'mine',
     unit: '',         // 「坐席与人员」里选中的服务单位
     seat: '',         // 当前选中的坐席
     pages: { units: 1, callable: 1, agents: 1, devices: 1 },
@@ -469,6 +472,20 @@
     }
   }
 
+  /** P29：读取 ?embed=1 / ?tab=mine|units|seats|devices，默认「我的值班」。 */
+  function bootFromQuery() {
+    const params = new URLSearchParams(location.search);
+    state.embed = params.get('embed') === '1';
+    const wanted = String(params.get('tab') || 'mine');
+    state.tab = ['mine', 'units', 'seats', 'devices'].includes(wanted) ? wanted : 'mine';
+    if (state.embed) {
+      document.getElementById('dutyTabs')?.setAttribute('hidden', '');
+      document.getElementById('pathMap')?.setAttribute('hidden', '');
+      document.querySelectorAll('.tabs-note').forEach((el) => el.setAttribute('hidden', ''));
+    }
+    switchTab(state.tab);
+  }
+
   function bind() {
     $('#dutyLogout')?.addEventListener('click', () => window.jingleiChatAuth?.logout?.());
     document.querySelectorAll('#dutyTabs button[data-tab]').forEach((btn) => {
@@ -578,6 +595,8 @@
       await loadMine();
       // 管理员：预取单位第一页，页签里立刻有内容、选择器也有候选
       if (state.admin) await loadUnits(1);
+      // P29：深链分区在首屏数据就绪后切换，embed 模式默认停在「我的值班」。
+      bootFromQuery();
     } catch (err) { msg(err.message, true); }
   }
 

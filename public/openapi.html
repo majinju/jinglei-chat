@@ -57,7 +57,14 @@
     .dir-bar input { flex: 1; min-width: 180px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); font-size: 13px; }
     .ok { color: var(--success); }
     .err { color: var(--danger); }
-    @media (max-width: 720px) { .doc-shell { padding: 16px 12px 40px; } .layer.l2, .layer.l3 { margin-left: 8px; } }
+    @media (max-width: 720px) {
+      .doc-shell { padding: 16px 12px 40px; }
+      .layer.l2, .layer.l3 { margin-left: 8px; }
+      /* P29 返工：目录胶囊与操作按钮在手机上满足触摸目标，表格由卡片内部横向滚动 */
+      .toc a, .doc-btn { min-height: 44px; display: inline-flex; align-items: center; }
+      .doc-card { overflow-x: auto; }
+      .doc-card table { min-width: 480px; }
+    }
   </style>
 </head>
 <body>

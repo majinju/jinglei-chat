@@ -148,6 +148,18 @@
     if (name === 'mine') this._loadMyMeetings();
   };
 
+  /** P28：移动端把「预定/我的会议」 pane 搬进 form-host 子页，提交逻辑仍走原函数。 */
+  prototype._openMobileMeetPane = function (key, title, pane) {
+    if (!pane || !window.FormHost || !window.WebthNavigation?.isMobile?.()) return false;
+    this._showMeetTab('start');
+    pane.classList.remove('hidden');
+    window.FormHost.openExisting({
+      key, title, node: pane,
+      onClose: () => this._showMeetTab('start'),
+    });
+    return true;
+  };
+
 
   /** 预定会议（需求 16）：主题/时间范围/密码 */
   prototype._submitSchedule = async function () {
@@ -171,7 +183,12 @@
       this.showToast(`已预定会议 ${data.meeting.roomId}`);
       this.dom.schedTopic.value = '';
       this.dom.schedPassword.value = '';
-      this._showMeetTab('mine');
+      if (window.FormHost?.isOpen?.() && window.WebthNavigation?.isMobile?.()) {
+        window.FormHost.close('meeting-sched');
+        this._openMobileMeetPane('meeting-mine', '我的会议', document.getElementById('meetTabMine'));
+      } else {
+        this._showMeetTab('mine');
+      }
     } catch (err) {
       this.showToast(err.message || '预定会议失败');
     }
@@ -1160,7 +1177,12 @@
   /** 首页专属：多人会议、白板、文件传输与共享控件 */
   prototype._bindMeetTools = function () {
     this.dom.meetTabs?.querySelectorAll('.meet-tab').forEach((b) => {
-      b.addEventListener('click', () => this._showMeetTab(b.dataset.mtab));
+      b.addEventListener('click', () => {
+        const tab = b.dataset.mtab;
+        if (tab === 'sched' && this._openMobileMeetPane('meeting-sched', '预定会议', document.getElementById('meetTabSched'))) return;
+        if (tab === 'mine' && this._openMobileMeetPane('meeting-mine', '我的会议', document.getElementById('meetTabMine'))) return;
+        this._showMeetTab(tab);
+      });
     });
     this.dom.meetJoinBtn?.addEventListener('click', () => this._joinMeeting());
     this.dom.meetRoomInput?.addEventListener('keydown', (e) => {

@@ -56,8 +56,25 @@
     el.title = `${label}`;
     el.classList.toggle('avatar-image', Boolean(url));
     if (url) {
+      // P29：头像文件损坏/404（历史上有过 208 字节伪图片）时回退首字，绝不留空白按钮。
+      // 背景图失败不会触发元素 onerror，所以用 Image 预检；首字先写进 DOM，加载成功再清空。
+      const initial = String(label).trim().charAt(0).toUpperCase() || '用';
+      el.textContent = initial;
       el.style.backgroundImage = `url("${url}")`;
-      el.textContent = '';
+      if (typeof Image !== 'undefined') {
+        const probe = new Image();
+        probe.onload = () => {
+          if (el.classList.contains('avatar-image') && el.style.backgroundImage.includes(url)) el.textContent = '';
+        };
+        probe.onerror = () => {
+          if (el.classList.contains('avatar-image') && el.style.backgroundImage.includes(url)) {
+            el.classList.remove('avatar-image');
+            el.style.backgroundImage = '';
+            el.textContent = initial;
+          }
+        };
+        probe.src = url;
+      }
     } else {
       el.style.backgroundImage = '';
       el.textContent = String(label).trim().charAt(0).toUpperCase() || '用';

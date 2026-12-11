@@ -39,6 +39,19 @@ aside.props textarea{min-height:72px;resize:vertical;font-family:ui-monospace,Co
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .row button{flex:1}
 #msg{font-size:12px;color:var(--brand);min-height:18px;margin-top:10px}
+/* P29 返工：手机竖屏把「节点清单 | 画布 | 参数」三栏改为上下三段，画布不再被挤成零宽 */
+@media (max-width:720px){
+  body{height:auto;min-height:100vh}
+  header button,header select,header input,aside button,.row button{min-height:44px}
+  header input#flowName{width:100%}
+  header a{min-height:44px;display:inline-flex;align-items:center}
+  main{flex-direction:column}
+  #palette{width:100%;display:flex;gap:6px;align-items:center;padding:8px 10px;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto}
+  #palette h2{flex:0 0 auto;margin:0;white-space:nowrap}
+  .pal-item{flex:0 0 auto;margin:0;min-height:44px;display:flex;align-items:center;padding:9px 12px}
+  #canvas-wrap{flex:none;height:min(46dvh,360px);min-height:280px;border-bottom:1px solid var(--line)}
+  aside.props{width:100%;border-left:0;padding:12px}
+}
 </style>
 </head>
 <body>
