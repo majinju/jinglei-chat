@@ -39,6 +39,7 @@
     return body;
   }
   function fill(p) {
+    if (!p) { msg('供应商数据不存在，请刷新后重试', true); return; }
     editingId = p.id;
     if ($('#maPreset')) $('#maPreset').value = '';
     if ($('#maPresetNote')) $('#maPresetNote').textContent = '';
@@ -51,6 +52,10 @@
     $('#maDefault').checked = !!p.isDefault;
     renderFetched(p.fetchedModels || []);
     msg(`正在编辑：${p.name}`);
+    // 表单在列表上方：点「编辑」后主动滚回表单并聚焦，避免视觉上以为没带出数据
+    const card = $('#maName')?.closest('.ma-card');
+    if (card?.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (window.innerWidth > 920) $('#maName')?.focus?.({ preventScroll: true });
   }
   function reset() {
     editingId = null;

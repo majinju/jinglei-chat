@@ -243,13 +243,21 @@
    * 但 bootstrap() 只在首屏跑一次，用户回到前台会停在「半登录」的尴尬态。
    * 返回 false 表示会话确实失效（明确的 401/403）；网络抖动/5xx 不当作失效，避免误踢。
    */
-  async function checkSession() {
+  async function checkSession(options = {}) {
     if (!config.authEnabled) return true;
-    try {
-      const res = await fetch('/api/me', { credentials: 'same-origin' });
-      if (res.status === 401 || res.status === 403) return false;
-      return res.ok;
-    } catch { return true; } // 网络异常不误判为会话失效
+    // App 从后台冻结恢复时，首个请求常因网络尚未就绪而失败。明确 401/403
+    // 才是会话失效；网络异常默认放行（避免误踢），但原生 resume 场景可要求
+    // 短暂延迟后重试一次，避免把「过期会话」当成「网络抖动」放过。
+    const attempts = options.retryOnNetworkError ? 2 : 1;
+    for (let i = 0; i < attempts; i += 1) {
+      try {
+        const res = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
+        if (res.status === 401 || res.status === 403) return false;
+        if (res.ok) return true;
+      } catch { /* 网络异常，下面决定是否重试 */ }
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 800));
+    }
+    return true; // 网络异常不误判为会话失效
   }
 
   async function bootstrap() {

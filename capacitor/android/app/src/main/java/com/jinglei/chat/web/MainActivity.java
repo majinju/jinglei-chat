@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.WebView;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 
@@ -24,6 +25,16 @@ public class MainActivity extends BridgeActivity {
         // Capacitor 在 super.onCreate() 里完成 Bridge 初始化，插件必须在此之前注册。
         registerPlugin(JingleiNativePlugin.class);
         super.onCreate(savedInstanceState);
+        // P46：Android 13+（targetSdk 36）系统返回键走 OnBackPressedDispatcher，
+        // 不再回调 Activity.onBackPressed()。Capacitor BridgeActivity 会消费默认
+        // 返回事件，导致双击退出逻辑失效。注册 Callback 抢先处理，两条路径共用
+        // handleRootBack()，避免重复逻辑。
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleRootBack();
+            }
+        });
         // P22：App 完全退出后点通知冷启动，走 onCreate 而非 onNewIntent。
         // WebView 此时尚未加载完，用 postDelayed 延迟派发，确保 JS 监听已注册。
         Intent startIntent = getIntent();
@@ -89,8 +100,14 @@ public class MainActivity extends BridgeActivity {
      */
     @Override
     public void onBackPressed() {
+        // 老系统仍会回调到这里；新系统走 OnBackPressedCallback。统一交给 handleRootBack。
+        handleRootBack();
+    }
+
+    /** 返回键统一入口：先问 Web 层 back 栈，根级则 2.5s 双击退出。 */
+    private void handleRootBack() {
         if (bridge == null || bridge.getWebView() == null) {
-            super.onBackPressed();
+            exitOnBack();
             return;
         }
         WebView webView = bridge.getWebView();
@@ -114,7 +131,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void exitOnBack() {
-        super.onBackPressed();
+        // 新系统返回键由 dispatcher 管理，super.onBackPressed() 不一定结束 Activity。
+        // finishAffinity 彻底退出本任务栈（单 Activity App 等价于退出应用）。
+        finishAffinity();
     }
 
     @Override

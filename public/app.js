@@ -242,10 +242,12 @@
   // 原生 resume / 页面重新可见 / 定时兜底三处校验，失效就停通话+跳登录页。
   if (user && auth?.checkSession) {
     let checking = false;
-    const guardSession = () => {
-      if (checking || !navigator.onLine) return;
+    const guardSession = (opts = {}) => {
+      if (checking) return;
+      // 不再因 navigator.onLine 误报（App 冻结恢复常见）直接跳过；交给 checkSession 判断。
       checking = true;
-      auth.checkSession().then((valid) => {
+      // 原生 resume 是会话过期的核心触发点，网络异常时重试一次，避免漏检。
+      auth.checkSession({ retryOnNetworkError: !!opts.fromNative }).then((valid) => {
         if (valid === false) {
           // 重载让 bootstrap 统一判定并停掉 WS/通话/定时器，避免留半登录残留态；
           // 本地 token 一并清掉，原生后台信使不会再拿旧凭据重试。
@@ -254,7 +256,8 @@
         }
       }).catch(() => {}).finally(() => { checking = false; });
     };
-    window.addEventListener('jinglei-app-resume', guardSession);
+    // 原生权威 resume 事件：带重试参数
+    window.addEventListener('jinglei-app-resume', () => guardSession({ fromNative: true }));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') guardSession();
     });
