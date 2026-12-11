@@ -34,6 +34,9 @@ const PHASE = process.env.P29_PHASE || 'all';
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const FALLBACKS = ['抱歉，我暂时无法回复，请稍后再试。', '刚才没听清，请再说一遍。'];
 const isFallback = (t) => FALLBACKS.some((f) => String(t || '').includes(f));
+// 前端会把回复里的 markdown（**/_ 等）渲染成纯文本；比较通话记录时必须两边同样归一化，
+// 否则拿后端原文去匹配渲染后的 UI 文本会必然失败（历史假 FAIL 根因）。
+const stripMarkup = (v) => String(v || '').replace(/[*_`>#~]/g, '').replace(/\s+/g, '');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const evidence = { deployUrl: BASE, account: ACCOUNT, agentId: AGENT_ID, at: new Date().toISOString(), voice: {}, video: {}, visual: {} };
@@ -258,7 +261,6 @@ async function attemptRound({ side, kind, n, mic, videoCam, askButton = false, e
     rec.uiLog = obs.log;
     rec.uiStatus = obs.status;
     await s.page.screenshot({ path: path.join(ART, `${fileTag}.png`) });
-    fs.writeFileSync(path.join(ART, `${fileTag}.json`), JSON.stringify(rec, null, 2));
     if (body.audio) fs.writeFileSync(path.join(ART, `${fileTag}.mp3`), Buffer.from(body.audio, 'base64'));
 
     const playing = obs.audio.find((e) => e.t === 'playing');
@@ -279,9 +281,8 @@ async function attemptRound({ side, kind, n, mic, videoCam, askButton = false, e
         detail: `securitypolicyviolation=${cspBad.length} console=${consoleCsp.length}` },
       { name: `${tag} 文字同步落到通话记录 UI`,
         ok: (() => {
-          const norm = (v) => String(v || '').replace(/\s+/g, '');
-          const log = norm(obs.log);
-          return log.includes(norm(rec.text).slice(0, 8)) && log.includes(norm(rec.reply).slice(0, 8));
+          const log = stripMarkup(obs.log);
+          return log.includes(stripMarkup(rec.text).slice(0, 8)) && log.includes(stripMarkup(rec.reply).slice(0, 8));
         })(),
         detail: obs.log.slice(0, 120) },
       { name: `${tag} 会话 convId=体验账号↔智能体`, ok: rec.convId === CONV_ID, detail: `${rec.convId} vs ${CONV_ID}` },
@@ -289,6 +290,8 @@ async function attemptRound({ side, kind, n, mic, videoCam, askButton = false, e
     if (kind === 'video') rec.assertions.push({ name: `${tag} vision=true（画面随请求送达）`, ok: rec.vision === true, detail: `vision=${rec.vision}` });
     if (expect) rec.assertions.push({ name: `${tag} 围绕画面回复（${expect.label}）`, ok: expect.re.test(rec.reply), detail: rec.reply.slice(0, 130) });
     rec.ok = rec.assertions.every((a) => a.ok);
+    // 断言构造完成后再落盘，确保失败项与 ok 判定都写进证据文件（此前写在断言之前导致失败原因丢失）
+    fs.writeFileSync(path.join(ART, `${fileTag}.json`), JSON.stringify(rec, null, 2));
   } catch (e) {
     rec.error = String(e?.stack || e);
     rec.ok = false;

@@ -126,7 +126,7 @@ voice-turn 回包：旧 6 字段（text/reply/audio/contentType/...）+ 证据�
 前端     → new Audio('data:audio/mpeg;base64,...').play() → 文字落库（meta.voiceCall）
 ```
 
-**统一服务**：ASR/TTS 走 harness（`lib/agent/harness-session.js` 共享 JWT + 401 续期重试；`asr-provider.js` 本地 `ASR_LOCAL_BASE_URL`（容器跨 bridge 填宿主内网 IP:8098）优先、云端回退；`tts-provider.js`）。配置 ASR_PROVIDER/TTS_PROVIDER 等走 `.env`。诊断端点 `GET /api/agents/voice/config`（只布尔/路径，无密钥）与 `/voice/modes`（共享 JWT 代理）。
+**统一服务**：ASR 走 harness（`lib/agent/harness-session.js` 共享 JWT + 401 续期重试；`asr-provider.js` 本地 `ASR_LOCAL_BASE_URL`（容器跨 bridge 填宿主内网 IP:8098）优先、云端回退）。TTS 由 `tts-provider.js` 统一，`TTS_PROVIDER` 三选一：`local`（默认，harness `/api/v1/voice/tts`）/ `cloud`（云端智谱，余额不足时不可用）/ `qwen`（**P31 生产在用**，阿里云百炼 Qwen-Audio-TTS 专属端点，`lib/agent/qwen-tts.js`，失败自动回退本地 harness，实测 1.95s）。配置走 `.env`（含 `TTS_QWEN_*`）。诊断端点 `GET /api/agents/voice/config`（只布尔/路径，无密钥）与 `/voice/modes`（共享 JWT 代理）。
 
 **耗时与提速**：一轮 = 断句等待 + ASR + 视觉 + LLM + TTS，全串行。**生产实测**（去代理分段计时，详见 13.9）：断句 0.7s、本地 ASR 热身后 3.2s（冷启动 30s）、本地 TTS 2.5s，而 **`glm-5.3-flash` 思考后首句 16~26s 才是真瓶颈**；云端 ASR/TTS 因账户余额不足不可用。已落地：断句 900→700ms 可配、立即发送入口（点波形/空格/回车）、**主模型切 `glm-5.3-flashx`（首句约 6s，快近 4 倍）**、请求发出即播 Web Audio「收到」提示音消除思考期死寂。**关键约束**：flashx 不支持图片输入，视频画面识别的视觉模型只能用 flash，不要配 flashx。待做：LLM 流式首句 + 逐句 TTS 播放队列、ASR 流式、TTS 缓存；端到端实时语音（对标豆包 <1s）需架构级改造。
 
@@ -252,8 +252,37 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 - **处理**：新增 `lib/agent/model-presets.js`（公开端点、不含密钥），管理员端点 `/api/admin/models/presets` 返回预设；前端加预设下拉，选中即填名称/Base URL/常见模型，用户只补 API Key。预设含 `glm-5.3-flashx`（附视觉只能用 flash 的说明）与阿里云 `qwen`。
 - **教训**：配置类页面应提供主流供应商预设降低填写成本；预设只能放公开 URL/模型名，密钥一律用户自填、服务端保存。
 
+### 13.12 生产 MCP 建好却没启动
+
+- **现象**：MCP 入站 Server（`integrations/mcp/`）代码与 nginx 反代 `/jinglei-mcp/` 都在，但生产 pm2 空、MCP 进程从未启动，外部 AI 连不上。
+- **根因**：pm2 daemon 曾重启丢失进程且没有 `pm2 save`，后续一直没补启动；代码/反代就绪 ≠ 服务在跑。
+- **处理**：生产执行 `cd /data/webth && pm2 start integrations/mcp/ecosystem.config.js --env production && pm2 save`；验证 3007 监听 + 公网 `POST /jinglei-mcp/mcp` 的 initialize/tools-list 握手成功。
+- **教训**：「代码已写/反代已配」不等于「生产可用」，必须有进程存活 + 端到端握手证据；pm2 daemon 重启会丢进程，务必 `pm2 save`。
+
+### 13.13 模型供应商编辑时数据带不出来
+
+- **现象**：模型配置页点「编辑」，表单看似没变化。
+- **根因**：`fill()` 实际正确回填了字段，但表单在供应商列表**上方**，点编辑后页面停在列表位置，视觉上以为没带出；`fill()` 缺少滚动定位。
+- **处理**：`fill()` 末尾对表单卡片 `scrollIntoView({behavior:'smooth'})`，PC 端聚焦名称框；并加 `p` 为空的防御。
+- **教训**：「看着没生效」先分清是逻辑没跑还是视图没到；表单与触发按钮相距较远时，操作后主动滚动到表单是必要的体验闭环。
+
+### 13.14 App 会话过期未跳登录 + 返回键双击退出失效
+
+- **现象**：①App 久置会话过期回前台仍停在半登录；②一级菜单按返回键无反应，期望两次退出。
+- **根因**：①`checkSession()` 网络异常被 catch 成「有效」，且 guardSession 曾以 `navigator.onLine` 误报提前 return，App 冻结恢复期漏检；②`MainActivity` 的返回逻辑写在 `onBackPressed()`，但 **Android 13+/targetSdk 36 系统返回键走 `OnBackPressedDispatcher`**，Capacitor BridgeActivity 消费了默认返回事件，override 根本没被调用；③真机 APK 还是 11/26 旧包，不含最新修复。
+- **处理**：①`checkSession({retryOnNetworkError})` 在原生 resume 场景网络失败重试一次，移除 `navigator.onLine` 短路；②MainActivity 注册 `OnBackPressedCallback` 抢先处理返回键，双击 2.5s 内 `finishAffinity()` 退出，保留 `onBackPressed()` 兜底；③重新构建 APK（`gradlew assembleDebug`，内存吃紧时 `-Xmx384m --max-workers=1`）并安装真机。
+- **验证（真机 CDP + adb）**：服务端删 session 制造真实过期 → 触发 resume → 真机跳登录页 PASS；一级菜单双击返回 → App 退出 PASS；客服中心返回 → 直达应用中心无空白帧。
+- **教训**：Android 13+ 返回键必须走 `OnBackPressedDispatcher`，override `onBackPressed()` 不可靠；Web 逻辑（会话/客服）部署即生效，但原生壳逻辑必须重打包 APK——验真机前先核对设备安装包的时间戳/版本；WebView 认证走 HttpOnly Cookie，清 `document.cookie`/改 localStorage token 都模拟不了会话过期，要在服务端删 session 记录。
+
+### 13.15 阿里云模型可用性实测与 Qwen-Audio-TTS 接入
+
+- **现象**：用户配置阿里云供应商（含 4 个模型），反馈「兼容模式不支持语音模型，要适配」。
+- **实测**：`qwen3.8-omni-flash` 走 OpenAI 兼容 chat 可用（首句约 1.2~5.9s，思考比 flashx 少）；`qwen-audio-3.1-tts-plus`/`livetranslate`/`mt-uni` 在兼容 chat 端点报 404/500。查官方文档确认：**Qwen-Audio-TTS 走百炼专属端点** `POST https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer`（非 OpenAI 兼容），响应给临时 `audio.url` 需再下载。
+- **处理**：新增 `lib/agent/qwen-tts.js`；`tts-provider.js` 支持 `TTS_PROVIDER=qwen`（阿里云优先、失败回退本地 harness）；config 加 `TTS_QWEN_*`；单测 5 项。生产实测 qwen TTS 端到端 **1.95s 出 138KB 有效 WAV**，真机 WebView 播放完整 3.44s 出声 PASS。
+- **教训**：厂商的语音/多模态模型常不走通用 OpenAI 兼容 chat 端点，要查专属 API 再适配；第三方 TTS 返回 audio.url  temporary 链接要立即下载，别缓存 URL；新 TTS 后端必须保留本地回退，避免单点故障。
+
 ---
 
-## 附：本次改动未提交
+## 附：提交状态
 
-所有 P27/P28/P29 及本轮改动均在工作区未 commit。建议按阶段分批提交 main，再合入 private。
+P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。本轮（P31）提交见最新 commit。
