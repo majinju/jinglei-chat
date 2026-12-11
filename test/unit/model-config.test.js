@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
 const { createModelStore } = require('../../lib/model-config');
+const { MODEL_PRESETS } = require('../../lib/agent/model-presets');
 
 function fresh() {
   const db = new Database(':memory:');
@@ -42,4 +43,19 @@ test('按模型名解析对应供应商凭据', async () => {
   assert.deepEqual(await s.byModel('unknown', { baseUrl: 'env-url', apiKey: 'env-key' }), {
     baseUrl: 'env-url', apiKey: 'env-key', model: 'unknown',
   });
+});
+
+test('供应商预设：含阿里云且不含任何密钥，OpenAI 兼容 URL 可直接填充', () => {
+  assert.ok(MODEL_PRESETS.length >= 5, '应有多个可选预设');
+  const byKey = Object.fromEntries(MODEL_PRESETS.map((p) => [p.key, p]));
+  assert.ok(byKey.qwen, '应内置通义千问（阿里云）预设');
+  assert.match(byKey.qwen.baseUrl, /dashscope\.aliyuncs\.com/);
+  assert.ok(byKey.qwen.models.length > 0);
+  assert.ok(byKey.zhipu.models.includes('glm-5.3-flashx'), '智谱预设应含更快的主模型 flashx');
+  // 安全红线：预设是公开端点，绝不能塞入任何 key/token 字段
+  for (const p of MODEL_PRESETS) {
+    const text = JSON.stringify(p);
+    assert.ok(!/api[_-]?key\s*[:=]\s*['"][^'"]+['"]/i.test(text), `${p.key} 预设不得含密钥值`);
+    assert.ok(!/bearer\s+\w+/i.test(text), `${p.key} 预设不得含令牌`);
+  }
 });

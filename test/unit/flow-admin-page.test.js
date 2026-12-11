@@ -48,7 +48,10 @@ test('语音电话后端：ASR → 智能体 → TTS 且落库为通话消息', 
   assert.match(api, /pathname === '\/api\/agents\/voice-turn'/);
   assert.match(api, /service\.transcribe\(audio/);
   assert.match(api, /engine\.reply\(\{/);
-  assert.match(api, /service\.synthesize\(reply/);
+  // P28：voice-turn 改走统一 synthesizeSpeech（provider 优先，未注入时仍回退 service.synthesize）。
+  // P29：送 TTS 前先经 toSpeechText 清洗 Markdown 符号，避免 ** 等被朗读。
+  assert.match(api, /synthesizeSpeech\(toSpeechText\(reply\)\.slice\(0, 200\)\)/);
+  assert.match(api, /tts\?\.synthesize/);
   assert.match(api, /voiceCall: true/);
   assert.match(api, /pendingApproval/);
 });

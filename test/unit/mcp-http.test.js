@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createHttpMcpServer } = require('../../mcp/http-server');
+const { createHttpMcpServer } = require('../../integrations/mcp/http-server');
 
 function freshEnv() {
   const file = path.join(os.tmpdir(), `jinglei-mcp-test-${process.pid}-${Math.random().toString(36).slice(2)}.json`);

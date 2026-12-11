@@ -95,6 +95,13 @@ async function swipe(page, x1, y1, x2, y2) {
 }
 
 const navName = (page) => page.evaluate(() => window.__voiceClient?.activeNav);
+const foldState = (page) => page.evaluate(() => window.__appsGroupFold?.state?.() || null);
+async function setFold(page, id, expanded) {
+  await page.evaluate(({ id, expanded }) => {
+    const toggle = document.querySelector(`.apps-group[data-group="${id}"] .apps-group-toggle`);
+    if (toggle && !toggle.disabled && (toggle.getAttribute('aria-expanded') === 'true') !== expanded) toggle.click();
+  }, { id, expanded });
+}
 async function swipeTo(page, x1, y1, x2, y2, expectedNav) {
   await swipeUntil(page, x1, y1, x2, y2, (nav) => window.__voiceClient?.activeNav === nav, expectedNav);
 }
@@ -222,7 +229,8 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
     await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 4000 });
     assert.equal(await page.locator('#viewApps').isVisible(), true);
 
-    // 内嵌应用（客服）同样从二级菜单进入并返回
+    // 内嵌应用（客服）同样从二级菜单进入并返回；业务组默认折叠，先展开标题行
+    await setFold(page, 'business', true);
     await page.locator('#appDuty').click();
     await page.waitForFunction(() => window.__voiceClient?.activeApp === 'duty');
     await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
@@ -405,6 +413,303 @@ test('手机：点击语音/视频通话记录可发起对应呼叫', { skip: !c
       ['calling', 'connecting'].includes(window.__voiceClient?.state) ||
       /对方不在线|呼叫|通话/.test(document.querySelector('.toast')?.textContent || ''),
     null, { timeout: 6000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test('PC：应用中心分组默认态/四处点击/独立多开/键盘不双触发/零布局跳动/持久化', { skip: !chromePath }, async () => {
+  const user = await newUser('P46分组桌面');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const group = (id) => page.locator(`.apps-group[data-group="${id}"]`);
+  const toggle = (id) => group(id).locator('.apps-group-toggle');
+  try {
+    await login(page, user);
+    await page.waitForFunction(() => !document.getElementById('appsNav').classList.contains('no-transition'));
+    await page.locator('#navApps').click();
+
+    // 默认态：只有第一组展开，管理员组隐藏且强制折叠
+    assert.equal(await page.locator('.apps-group[data-expanded="true"]').count(), 1);
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'true');
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle('admin').getAttribute('aria-expanded'), 'false');
+    assert.equal(await group('admin').isVisible(), false);
+    for (const [id, cap] of [['collab', 'Collab'], ['business', 'Business'], ['admin', 'Admin']]) {
+      assert.equal(await toggle(id).getAttribute('aria-controls'), `appsGroup${cap}Panel`);
+      assert.equal(await page.locator(`#appsGroup${cap}Panel`).getAttribute('aria-labelledby'), `appsGroup${cap}Toggle`);
+      assert.equal(await page.locator(`.apps-group[data-group="${id}"] > header > h3 > button#appsGroup${cap}Toggle`).count(), 1);
+    }
+    assert.equal(await group('collab').getAttribute('aria-labelledby'), 'appsGroupCollabTitle');
+    assert.equal(await group('collab').locator('h3').getAttribute('aria-expanded'), null);
+
+    // 标题行四个区域（留白 / 标题 / 副标题 / chevron 侧）都切换且只切换一次
+    const box = await toggle('business').boundingBox();
+    const spots = [
+      ['留白', () => toggle('business').click({ position: { x: 10, y: 8 } })],
+      ['标题', () => toggle('business').locator('.apps-group-title').click()],
+      ['副标题', () => toggle('business').locator('.apps-group-sub').click()],
+      ['chevron 侧', () => toggle('business').click({ position: { x: box.width - 12, y: box.height / 2 } })],
+    ];
+    let expected = 'false';
+    for (const [name, click] of spots) {
+      expected = expected === 'true' ? 'false' : 'true';
+      await click();
+      assert.equal(await toggle('business').getAttribute('aria-expanded'), expected, `${name} 应切换`);
+      assert.equal(await group('business').getAttribute('data-expanded'), expected);
+      assert.equal(await page.locator('#appsGroupBusinessPanel').getAttribute('aria-hidden'), expected === 'true' ? null : 'true');
+    }
+
+    // 零布局跳动：标题行两态 y / 高度 / padding 完全一致
+    const head0 = await group('business').locator('.apps-group-head').boundingBox();
+    const pad0 = await toggle('business').evaluate((el) => getComputedStyle(el).padding);
+    await setFold(page, 'business', true);
+    const head1 = await group('business').locator('.apps-group-head').boundingBox();
+    const pad1 = await toggle('business').evaluate((el) => getComputedStyle(el).padding);
+    assert.equal(head1.y, head0.y);
+    assert.equal(head1.height, head0.height);
+    assert.equal(pad1, pad0);
+
+    // 独立多开：业务展开时收起第一组，两组互不影响
+    await setFold(page, 'collab', false);
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true', '独立多开不应互斥');
+
+    // 键盘 Enter/Space 各触发一次（原生 button，无 keydown 重复绑定）
+    await toggle('collab').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'true', 'Enter 只切换一次');
+    await page.keyboard.press('Space');
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'false', 'Space 再切换一次');
+
+    // 持久化：URL / history 不变，刷新后仍保持用户选择
+    const url = page.url();
+    const histLen = await page.evaluate(() => history.length);
+    const before = await foldState(page);
+    assert.deepEqual(before, { collab: false, business: true, admin: false });
+    await page.reload();
+    await page.waitForFunction(() => window.__voiceClient?.state === 'idle' && Boolean(window.__appsGroupFold));
+    await page.locator('#navApps').click();
+    assert.deepEqual(await foldState(page), before);
+    assert.equal(page.url(), url);
+    assert.equal(await page.evaluate(() => history.length), histLen);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('webth.apps.groupsExpanded')));
+    assert.deepEqual(stored, { collab: false, business: true }, '不可见的 admin 组不应写入存储');
+
+    // 损坏 JSON 兜底：不崩溃、回退默认、且不把坏值写回
+    for (const bad of ['not-json', '{"collab":"yes","business":42,"admin":null,"unknown":true}', '[]']) {
+      await page.evaluate((v) => localStorage.setItem('webth.apps.groupsExpanded', v), bad);
+      await page.reload();
+      await page.waitForFunction(() => window.__voiceClient?.state === 'idle' && Boolean(window.__appsGroupFold));
+      await page.locator('#navApps').click();
+      assert.deepEqual(await foldState(page), { collab: true, business: false, admin: false });
+      assert.equal(await page.evaluate(() => localStorage.getItem('webth.apps.groupsExpanded')), bad);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('手机：tap 折叠/手势隔离/返回保持折叠/switch 解耦', { skip: !chromePath }, async () => {
+  const user = await newUser('P46分组手机');
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  const toggle = (id) => page.locator(`.apps-group[data-group="${id}"] .apps-group-toggle`);
+  try {
+    await login(page, user);
+    await page.locator('#navApps').click();
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'true');
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'false');
+
+    // chevron 在右侧，左边缘 20-24px 系统返回带不放交互元素；touch-action 不是 none
+    const chev = await page.locator('.apps-group[data-group="collab"] .apps-group-chevron').boundingBox();
+    assert.ok(chev.x >= 24, `chevron 不应落在左边缘返回带（x=${chev.x}）`);
+    assert.equal(await toggle('collab').evaluate((el) => getComputedStyle(el).touchAction), 'manipulation');
+    assert.equal(await page.locator('#appsNav').evaluate((el) => getComputedStyle(el).overflowY), 'auto');
+
+    // 整行 tap 切换，独立多开
+    await toggle('business').tap();
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true');
+    await toggle('collab').tap();
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true');
+
+    // 标题行横滑属于一级导航手势（应用中心右滑进设置），不应误触发折叠；
+    // 切到设置后再左滑回应用中心，折叠态保持不变（手势与展开态解耦）。
+    await swipe(page, 300, 380, 120, 380);
+    await page.waitForFunction(() => Boolean(document.getElementById('settingsPage') && !document.getElementById('settingsPage').classList.contains('hidden')), null, { timeout: 4000 });
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true', '横滑切导航不应改变折叠态');
+    await swipe(page, 120, 380, 300, 380);
+    await page.waitForFunction(() => window.__voiceClient?.activeNav === 'apps' && document.getElementById('viewApps') && !document.getElementById('viewApps').classList.contains('hidden'), null, { timeout: 4000 });
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true', '返回应用中心后折叠态不变');
+
+    // 折叠态收起所有组，仍可从 switch 打开应用；折叠态不被导航改写
+    await toggle('business').tap();
+    assert.deepEqual(await foldState(page), { collab: false, business: false, admin: false });
+    await page.evaluate(() => document.getElementById('appsSwitchMeet').click());
+    await page.waitForFunction(() => window.__voiceClient?.activeApp === 'meet');
+    assert.deepEqual(await foldState(page), { collab: false, business: false, admin: false });
+    await swipe(page, 8, 400, 220, 400);
+    await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 4000 });
+    assert.equal(await page.locator('#viewApps').isVisible(), true);
+    assert.equal(await toggle('collab').getAttribute('aria-expanded'), 'false', '返回应用中心不应自动展开');
+  } finally {
+    await context.close();
+  }
+});
+
+test('PC：权限解耦/隐藏组强制 inert/零可见项禁用/reduced-motion 降级', { skip: !chromePath }, async () => {
+  const user = await newUser('P46分组权限');
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const group = (id) => page.locator(`.apps-group[data-group="${id}"]`);
+  const toggle = (id) => group(id).locator('.apps-group-toggle');
+  try {
+    // 先以管理员身份进入，并预置 admin:true / business:true
+    await page.goto(baseUrl);
+    await page.evaluate(() => localStorage.setItem('webth.apps.groupsExpanded', JSON.stringify({ collab: true, business: true, admin: true })));
+    await page.route('**/api/duty/config', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ admin: true }) }));
+    await login(page, user);
+    await page.locator('#navApps').click();
+    assert.equal(await group('admin').isVisible(), true);
+    assert.equal(await toggle('admin').getAttribute('aria-expanded'), 'true', '管理员可见后套用存储态');
+    assert.equal(await page.locator('#appOpenapi').isVisible(), true);
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true');
+
+    // reduced-motion：全局降级生效，折叠后 visibility 立即隐藏，不依赖 transitionend
+    await toggle('business').click();
+    // inert 立即生效；visibility 由 CSS transition-delay 驱动，在下一帧才 hidden，
+    // 故等语义态而非 click 后同步读取（体验规范：不依赖动画事件或固定等待）。
+    assert.equal(await page.locator('#appsGroupBusinessPanel').evaluate((el) => el.hasAttribute('inert')), true, '折叠后立即 inert');
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('appsGroupBusinessPanel')).visibility === 'hidden', null, { timeout: 2000 });
+    const motion = await page.locator('#appsGroupBusinessPanel').evaluate((el) => ({
+      duration: getComputedStyle(el).transitionDuration,
+      delay: getComputedStyle(el).transitionDelay,
+      visibility: getComputedStyle(el).visibility,
+    }));
+    assert.ok(motion.duration.split(',').every((d) => parseFloat(d) < 0.02), 'reduced-motion 下过渡接近 0');
+    assert.ok(motion.delay.split(',').every((d) => parseFloat(d) === 0), 'reduced-motion 下延迟归零');
+    assert.equal(motion.visibility, 'hidden');
+
+    // 降权：即使存储 admin:true，隐藏组也必须折叠 + inert；business 展开态不被权限过滤覆盖
+    await page.unroute('**/api/duty/config');
+    await page.route('**/api/duty/config', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ admin: false }) }));
+    await setFold(page, 'business', true);
+    await page.reload();
+    await page.waitForFunction(() => window.__voiceClient?.state === 'idle' && Boolean(window.__appsGroupFold));
+    await page.locator('#navApps').click();
+    assert.equal(await group('admin').isVisible(), false);
+    assert.equal(await toggle('admin').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('#appsGroupAdminPanel').getAttribute('inert'), '');
+    assert.equal(await page.locator('#appsGroupAdminPanel').getAttribute('aria-hidden'), 'true');
+    assert.equal(await page.locator('#appOpenapi').isVisible(), false);
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'true', 'appOpenapi 单项门禁不改变业务组展开态');
+
+    // 组内 0 个可见项时强制折叠并禁用 toggle
+    await page.evaluate(() => {
+      document.querySelectorAll('.apps-group[data-group="business"] .apps-nav-item').forEach((el) => el.classList.add('hidden'));
+      window.__appsGroupFold.sync();
+    });
+    assert.equal(await toggle('business').getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle('business').isDisabled(), true);
+  } finally {
+    await context.close();
+  }
+});
+
+// ---------- P28 A1：Web 端只验证 history 语义与 JS 契约；App 双击退出由 QA 真机验收 ----------
+test('P28 A1-1~A1-4（JS 契约）：根级统一返回 false，Web 不弹提示、不劫持 history', { skip: !chromePath }, async () => {
+  const user = await newUser('P28返回契约');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const exitToast = () => page.evaluate(() =>
+    [...document.querySelectorAll('.toast')].some((n) => n.textContent.includes('再按一次退出')));
+  try {
+    await login(page, user);
+    // 根级：两种来源都返回 false；native 交 Java 双击窗口，Web 保持浏览器 history 语义
+    const root = await page.evaluate(() => ({
+      native: window.WebthNavigation.back({ native: true }),
+      web: window.WebthNavigation.back(),
+      historyLength: history.length,
+    }));
+    assert.equal(root.native, false, '根级 native 返回应把终点行为交给 Java');
+    assert.equal(root.web, false, '根级 Web 返回应是 false，由浏览器 history 语义结束');
+    assert.equal(await exitToast(), false, 'Web/native 路径都不允许 JS 弹退出提示');
+    assert.equal(await page.evaluate(() => history.length), root.historyLength, 'Web 根级 back 不应额外消费 history');
+
+    // 有覆盖层：返回被 JS 消费，且仍不弹提示
+    await page.evaluate(() => document.getElementById('logoutConfirm')?.classList.remove('hidden'));
+    const overlay = await page.evaluate(() => window.WebthNavigation.back({ native: true }));
+    assert.equal(overlay, true);
+    assert.equal(await exitToast(), false);
+    assert.equal(await page.locator('#logoutConfirm').isVisible(), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('P28 A1-5：Web 浏览器后退沿用 history 语义，根级 popstate 不弹退出提示', { skip: !chromePath }, async () => {
+  const me = await newUser('P28后退甲');
+  const friend = await newUser('P28后退乙');
+  await sendFriendRequest(db, me.id, friend.id);
+  await acceptFriendRequest(db, friend.id, me.id);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  try {
+    await login(page, me);
+    await page.locator('#navContacts').click();
+    await page.locator('.contact-row').first().click();
+    await page.waitForFunction(() => !document.getElementById('contactProfile').classList.contains('hidden'));
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.getElementById('contactProfile').classList.contains('hidden'), null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() =>
+      [...document.querySelectorAll('.toast')].some((n) => n.textContent.includes('再按一次退出'))), false,
+    'Web 端根级后退不得出现「再按一次退出」提示');
+  } finally {
+    await context.close();
+  }
+});
+
+test('P28 A1-4：移动表单子页返回只退一层，不与导航栈重复消费', { skip: !chromePath }, async () => {
+  const user = await newUser('P28表单返回');
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  try {
+    await login(page, user);
+    const opened = await page.evaluate(() => {
+      window.FormHost.open({
+        key: 'p28-form', title: '测试表单',
+        mount(bodyEl) { bodyEl.textContent = 'P28 表单内容'; },
+      });
+      return {
+        isOpen: window.FormHost.isOpen(),
+        stack: window.WebthNavigation.stack.map((e) => e.key),
+        hasSubpage: Boolean(document.querySelector('.form-subpage[data-form-key="p28-form"]')),
+      };
+    });
+    assert.equal(opened.isOpen, true);
+    assert.deepEqual(opened.stack, ['form:p28-form']);
+    assert.equal(opened.hasSubpage, true);
+
+    const back = await page.evaluate(() => ({
+      handled: window.WebthNavigation.back({ native: true }),
+      isOpen: window.FormHost.isOpen(),
+      stack: window.WebthNavigation.stack.length,
+      stillThere: Boolean(document.querySelector('.form-subpage[data-form-key="p28-form"]')),
+    }));
+    assert.equal(back.handled, true, '子页返回应被 JS 消费');
+    assert.equal(back.isOpen, false);
+    assert.equal(back.stack, 0);
+    assert.equal(back.stillThere, false);
+    assert.equal(await page.evaluate(() =>
+      [...document.querySelectorAll('.toast')].some((n) => n.textContent.includes('再按一次退出'))), false,
+    '退一级不应弹退出提示');
   } finally {
     await context.close();
   }

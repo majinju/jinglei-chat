@@ -4,7 +4,7 @@
 const { chromium } = require('playwright-core');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHttpMcpServer } = require('../../mcp/http-server');
+const { createHttpMcpServer } = require('../../integrations/mcp/http-server');
 
 const EDGE = process.env.CHROME_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const BASE = process.env.JINGLEI_BASE_URL || 'https://trimdata.cn:2006';

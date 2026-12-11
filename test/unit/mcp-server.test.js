@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createMcpServer, TOOLS, wsUrlOf } = require('../../mcp/server');
+const { createMcpServer, TOOLS, wsUrlOf } = require('../../integrations/mcp/server');
 
 const REPLIES = {
   'dm-list': { type: 'dm-list-result', conversations: [{ peerId: 3, unread: 2 }] },

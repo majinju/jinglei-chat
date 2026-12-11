@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadConfig } = require('../../lib/config');
+const { loadConfig, voiceConfigSnapshot } = require('../../lib/config');
 const path = require('node:path');
 
 // 本地调试 .env 不应影响默认值断言；显式指向不存在的文件以隔离自动探测。
@@ -105,6 +105,68 @@ test('config: 种子账号默认值（姓名管理员，密码空由脚本生成
   assert.equal(c.auth.system.email, 'system@example.com');
   assert.equal(c.auth.system.password, '');
   assert.equal(c.app.name, '静雷聊天');
+});
+
+test('config: P28 TTS 字段默认值与覆盖（与 ASR 同源、路径外置）', async () => {
+  const c = loadConfig({}, NO_ENV);
+  assert.equal(c.agent.ttsProvider, 'local');
+  assert.equal(c.agent.ttsFallbackCloud, true);
+  assert.equal(c.agent.ttsLocalBaseUrl, '');
+  assert.equal(c.agent.ttsLocalPath, '/api/v1/voice/tts');
+  assert.equal(c.agent.ttsLocalTimeoutMs, 30000);
+  assert.equal(c.agent.ttsModel, 'glm-tts');
+  assert.equal(c.agent.ttsVoice, 'female');
+
+  const overridden = loadConfig({
+    TTS_PROVIDER: 'cloud', TTS_FALLBACK_CLOUD: '0',
+    TTS_LOCAL_BASE_URL: 'http://192.168.1.25:8098',
+    TTS_LOCAL_PATH: '/api/v1/voice/speech', TTS_LOCAL_TIMEOUT_MS: '45000',
+    LLM_TTS_MODEL: 'custom-tts', LLM_TTS_VOICE: 'male',
+  }, NO_ENV);
+  assert.equal(overridden.agent.ttsProvider, 'cloud');
+  assert.equal(overridden.agent.ttsFallbackCloud, false);
+  assert.equal(overridden.agent.ttsLocalBaseUrl, 'http://192.168.1.25:8098');
+  assert.equal(overridden.agent.ttsLocalPath, '/api/v1/voice/speech');
+  assert.equal(overridden.agent.ttsLocalTimeoutMs, 45000);
+  assert.equal(overridden.agent.ttsModel, 'custom-tts');
+  assert.equal(overridden.agent.ttsVoice, 'male');
+});
+
+test('config: P29 语音诊断快照只含布尔/路径/模型名，不含任何密钥或 JWT', async () => {
+  const SECRET_PASSWORD = 'harness-super-secret-pwd';
+  const SECRET_KEY = 'llm-api-key-do-not-leak';
+  const c = loadConfig({
+    ASR_LOCAL_PASSWORD: SECRET_PASSWORD,
+    LLM_API_KEY: SECRET_KEY,
+    RAG_API_KEY: 'rag-key-do-not-leak',
+    SESSION_SECRET: 'session-secret-do-not-leak',
+    TTS_LOCAL_BASE_URL: 'http://192.168.1.25:8098',
+  }, NO_ENV);
+  const snap = voiceConfigSnapshot(c.agent);
+  assert.deepEqual(Object.keys(snap).sort(), ['asr', 'harness', 'maxHistory', 'tts', 'vision']);
+  assert.deepEqual(snap.asr, { mode: 'local', configured: true, baseUrlSet: true });
+  assert.deepEqual(snap.tts, {
+    mode: 'local', configured: true, baseUrlSet: true,
+    path: '/api/v1/voice/tts', fallbackCloud: true,
+  });
+  assert.deepEqual(snap.harness, { sharedSession: true, sameBaseUrl: false });
+  assert.equal(snap.vision.model, 'glm-5.3-flash');
+  assert.equal(snap.maxHistory, 20);
+  const serialized = JSON.stringify(snap);
+  for (const secret of [SECRET_PASSWORD, SECRET_KEY, 'rag-key-do-not-leak', 'session-secret-do-not-leak', 'Bearer ']) {
+    assert.equal(serialized.includes(secret), false, `诊断快照泄露了敏感值：${secret}`);
+  }
+  // 快照里只允许布尔、数字与固定白名单字符串，不出现 account/password/apiKey 字段。
+  assert.doesNotMatch(serialized, /password|apiKey|account|token|secret/i);
+});
+
+test('config: harness 密码为空时 configured=false（TTS_LOCAL_NOT_CONFIGURED 根因可诊断）', async () => {
+  const c = loadConfig({ ASR_LOCAL_PASSWORD: '' }, NO_ENV);
+  const snap = voiceConfigSnapshot(c.agent);
+  assert.equal(snap.asr.configured, false);
+  assert.equal(snap.tts.configured, false);
+  assert.equal(snap.harness.sharedSession, true);
+  assert.equal(snap.harness.sameBaseUrl, true);
 });
 
 test('config: .env 文件加载，真实环境变量优先', async () => {
