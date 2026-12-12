@@ -1548,9 +1548,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   }
 
   // ---------- AI 语音电话：说话 → ASR → 智能体回复 → TTS，半双工但像电话一样连续 ----------
-  // P29 提速：静音断句等待从 900ms 降到 700ms（约省 0.2s/轮）；可用 window.AI_VAD_SILENCE_MS 覆盖。
-  // 另有「立即发送」入口（点波形/按空格）跳过等待，主观延迟更低。
-  const AI_VAD_SILENCE_MS = Number(window.AI_VAD_SILENCE_MS) > 0 ? Number(window.AI_VAD_SILENCE_MS) : 700;
+  // P32：静音断句等待从 700ms 调回 1100ms——用户反馈「话没说完就被切断、模型答非所问」。
+  // 700ms 对中文自然停顿（思考、换气）太短，容易把一句话切成两半；qwen ASR 已把识别段耗时降到 0.6s，
+  // 稍微延长断句对整体延迟影响很小，却显著提升「听完整」。急用的入口仍在：点波形/按空格立即成句。
+  const AI_VAD_SILENCE_MS = Number(window.AI_VAD_SILENCE_MS) > 0 ? Number(window.AI_VAD_SILENCE_MS) : 1100;
   const aiCall = {
     active: false, peerId: 0, name: '', video: false, stream: null, ctx: null, source: null,
     processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null,

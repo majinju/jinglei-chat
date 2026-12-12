@@ -129,9 +129,9 @@ test('P29：断点与窄屏细则保持 920/430，未引入新依赖', () => {
   }
 });
 
-test('P29 提速 + 布局：VAD 断句可配默认700ms、立即发送入口、客服embed单列、聊聊宽屏居中、子应用隐藏切换条', () => {
-  // 断句等待 900→700 且可覆盖
-  assert.match(chatJs, /AI_VAD_SILENCE_MS = Number\(window\.AI_VAD_SILENCE_MS\) > 0 \? Number\(window\.AI_VAD_SILENCE_MS\) : 700/);
+test('P29/P32 提速+听完整：VAD 断句可配（默认1100ms）、立即发送入口、客服embed单列、聊聊宽屏居中、子应用隐藏切换条', () => {
+  // P32：700→1100ms（中文自然停顿不被切断），仍可 window 覆盖；立即发送入口保留
+  assert.match(chatJs, /AI_VAD_SILENCE_MS = Number\(window\.AI_VAD_SILENCE_MS\) > 0 \? Number\(window\.AI_VAD_SILENCE_MS\) : 1100/);
   assert.match(chatJs, /now - aiCall\.lastVoiceAt > AI_VAD_SILENCE_MS/, '仍用可配断句阈值');
   assert.doesNotMatch(chatJs, /lastVoiceAt > 900/, '不得残留写死的 900ms');
   // 立即发送：点波形 + 空格/回车

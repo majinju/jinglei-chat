@@ -14,7 +14,11 @@
     const box = $('#maMsg');
     if (!box) return;
     box.textContent = text || '';
-    box.className = `ma-msg ${text ? (bad ? 'err' : 'ok') : ''}`;
+    // CSS 靠 .show 控制 display:block；缺它则提示永远不显示（用户以为保存没反应）。
+    box.className = `ma-msg${text ? ` show ${bad ? 'err' : 'ok'}` : ''}`;
+    // 保存/删除等反馈 fleeting，给成功提示加自动淡出，错误保留更久。
+    if (box._timer) clearTimeout(box._timer);
+    if (text && !bad) box._timer = setTimeout(() => { box.textContent = ''; box.className = 'ma-msg'; }, 4000);
   }
   async function api(path, options = {}) {
     const res = await fetch(path, {

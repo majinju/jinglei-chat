@@ -42,10 +42,16 @@
     .ma-row input, .ma-row textarea { transition: border-color .15s, box-shadow .15s; }
     .ma-row input:focus, .ma-row textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
     .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,.1); }
+    .ma-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .ma-table, .aa-table { table-layout: fixed; }
+    /* 供应商表列多，固定宽度平分会把「操作」列裁掉，导致删除/编辑按钮看不到。
+       设最小宽度 + 横向滚动，保证操作列一定完整可见。 */
+    .ma-table { min-width: 900px; }
     .ma-table th, .ma-table td, .aa-table th, .aa-table td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* 操作列不裁切、不换行挤压：4 个按钮必须完整显示 */
+    .ma-table th:last-child, .ma-table td:last-child { overflow: visible; white-space: normal; min-width: 260px; width: 260px; }
     .ma-table .ma-tag { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
-    .ma-table .btn { padding: 5px 8px; font-size: 12px; margin: 0 3px 0 0; }
+    .ma-table .btn { padding: 5px 8px; font-size: 12px; margin: 0 3px 3px 0; white-space: nowrap; }
     .ma-detail-box { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 13px; }
     .ma-detail-box dt { color: var(--muted); }
     .ma-detail-box dd { margin: 0; word-break: break-all; }
@@ -102,7 +108,7 @@
     </div>
     <div class="ma-card">
       <h3>已配置供应商</h3>
-      <div class="ma-wrap"><table class="ma-table">
+      <div class="ma-table-scroll"><table class="ma-table">
         <thead><tr><th>名称</th><th>Base URL</th><th>项目使用模型</th><th>官方可选</th><th>默认/状态</th><th>操作</th></tr></thead>
         <tbody id="maBody"><tr><td colspan="5">加载中…</td></tr></tbody>
       </table></div>
