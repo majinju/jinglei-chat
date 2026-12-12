@@ -126,7 +126,7 @@ voice-turn 回包：旧 6 字段（text/reply/audio/contentType/...）+ 证据�
 前端     → new Audio('data:audio/mpeg;base64,...').play() → 文字落库（meta.voiceCall）
 ```
 
-**统一服务**：ASR 走 harness（`lib/agent/harness-session.js` 共享 JWT + 401 续期重试；`asr-provider.js` 本地 `ASR_LOCAL_BASE_URL`（容器跨 bridge 填宿主内网 IP:8098）优先、云端回退）。TTS 由 `tts-provider.js` 统一，`TTS_PROVIDER` 三选一：`local`（默认，harness `/api/v1/voice/tts`）/ `cloud`（云端智谱，余额不足时不可用）/ `qwen`（**P31 生产在用**，阿里云百炼 Qwen-Audio-TTS 专属端点，`lib/agent/qwen-tts.js`，失败自动回退本地 harness，实测 1.95s）。配置走 `.env`（含 `TTS_QWEN_*`）。诊断端点 `GET /api/agents/voice/config`（只布尔/路径，无密钥）与 `/voice/modes`（共享 JWT 代理）。
+**统一服务**：`asr-provider.js` / `tts-provider.js` 统一，共享 harness JWT（`harness-session.js` 401 续期）。ASR `ASR_PROVIDER` 三选一：`local`（harness faster-whisper，容器跨 bridge 填宿主内网 IP:8098）/ `cloud`（智谱）/ `qwen`（**P32 生产在用**，阿里云 `qwen3-asr-flash`，OpenAI 兼容 chat + `input_audio` data URI，`lib/agent/qwen-asr.js`，实测首轮 5.5s/后续 ~0.95s、识别准确，失败回退本地）。TTS `TTS_PROVIDER` 三选一：`local` / `cloud`（智谱余额不足不可用）/ `qwen`（**P31 生产在用**，阿里云百炼专属端点，`lib/agent/qwen-tts.js`，失败回退本地，实测 1.95s）。配置走 `.env`（`ASR_QWEN_*` / `TTS_QWEN_*`）。诊断端点 `GET /api/agents/voice/config`（只布尔/路径，无密钥）与 `/voice/modes`（共享 JWT 代理）。
 
 **耗时与提速**：一轮 = 断句等待 + ASR + 视觉 + LLM + TTS，全串行。**生产实测**（去代理分段计时，详见 13.9）：断句 0.7s、本地 ASR 热身后 3.2s（冷启动 30s）、本地 TTS 2.5s，而 **`glm-5.3-flash` 思考后首句 16~26s 才是真瓶颈**；云端 ASR/TTS 因账户余额不足不可用。已落地：断句 900→700ms 可配、立即发送入口（点波形/空格/回车）、**主模型切 `glm-5.3-flashx`（首句约 6s，快近 4 倍）**、请求发出即播 Web Audio「收到」提示音消除思考期死寂。**关键约束**：flashx 不支持图片输入，视频画面识别的视觉模型只能用 flash，不要配 flashx。待做：LLM 流式首句 + 逐句 TTS 播放队列、ASR 流式、TTS 缓存；端到端实时语音（对标豆包 <1s）需架构级改造。
 
@@ -281,8 +281,50 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 - **处理**：新增 `lib/agent/qwen-tts.js`；`tts-provider.js` 支持 `TTS_PROVIDER=qwen`（阿里云优先、失败回退本地 harness）；config 加 `TTS_QWEN_*`；单测 5 项。生产实测 qwen TTS 端到端 **1.95s 出 138KB 有效 WAV**，真机 WebView 播放完整 3.44s 出声 PASS。
 - **教训**：厂商的语音/多模态模型常不走通用 OpenAI 兼容 chat 端点，要查专属 API 再适配；第三方 TTS 返回 audio.url  temporary 链接要立即下载，别缓存 URL；新 TTS 后端必须保留本地回退，避免单点故障。
 
+### 13.16 阿里云 Qwen-ASR 接入（识别差 / 话听不完整）
+
+- **现象**：P31 接入 qwen TTS 后，用户反馈「语音识别效果较差，话也听不完整模型就无法回答」。
+- **诊断**：本地 harness faster-whisper 热身后约 3.2s 且中文长句识别一般；前端 VAD 静音断句 700ms 对中文自然停顿（换气/思考）太短，一句话易被切成两半。
+- **实测**：`qwen3-asr-flash` 的正确调用**不是** `/audio/transcriptions`（404），而是 `POST {base}/chat/completions` + `messages[].content=[{type:'input_audio',input_audio:{data:'data:audio/wav;base64,..'}}]`，取 `choices[0].message.content`；用官方示例音频实测 HTTP200/650ms，识别准确。之前 400/404 是调用格式错。
+- **处理**：新增 `lib/agent/qwen-asr.js`；`asr-provider.js` 支持 `ASR_PROVIDER=qwen`（qwen 优先、失败回退本地 harness）；config 加 `ASR_QWEN_*`；前端 VAD 断句 700→**1100ms**（保留点波形/空格立即成句）；单测 5 项。生产实测 5 条记忆关联语音，识别全部完整准确（"我叫李明…请记住"、"我刚才告诉你的颜色是什么"），首轮 5.5s 后稳定 ~0.95s。
+- **教训**：厂商 ASR 的 OpenAI 兼容模式可能藏在 chat completions 的 `input_audio` 消息类型里，别只试 transcriptions；中文断句阈值不能照搬英文（700ms 太激进），识别质量与断句完整性要一起看；新 ASR 后端同样保留本地回退。
+
+### 13.17 模型配置页保存无提示 / 操作列被裁
+
+- **现象**：用户反馈「模型保存都没提示么」「列表后面没显示完、无法操作」。
+- **根因**：①`msg()` 只设置 `ma-msg ok/err` 类，而 CSS 用 `.ma-msg.show` 控制 `display:block`——提示永远不显示；②表格 `table-layout:fixed` 6 列平分，操作列仅 1/6 宽，4 个按钮（详情/编辑/拉取/删除）被 `overflow:hidden` 裁掉。删除功能其实一直有，只是看不到按钮。
+- **处理**：`msg()` classes 补 `show`，成功提示 4s 自动淡出；表格加 `min-width:900px` + 横向滚动容器 `.ma-table-scroll`，操作列 `min-width:260px` 且 `overflow:visible`。
+- **教训**：CSS 用状态类控制显隐时，JS 必须同步加/删该类，否则「逻辑对了但看不见」；固定表格布局的多按钮操作列要单独给宽度，别让 `overflow:hidden` 吞掉交互入口。
+
+### 13.18 "换模型不生效"错觉与真实生效链路
+
+- **现象**：用户给智能体换成 `qwen3.8-omni-flash` 后反馈「换了模型没生效」。
+- **核查**：`voice-turn` 每次实时 `store.getAgentByUserId()`；LangGraph 每次 `newThread()`（带随机字节）并 `resolveModel(state.agent.model)`；`byModel()` 每次查 `model_providers` 表。实测 `byModel('qwen3.8-omni-flash')` 正确返回阿里云 base/key，生产 agent.model 已是 qwen3.8-omni-flash——**换模型其实已生效**。
+- **真因**：13.17 的保存提示 bug 让用户看不到「保存成功」反馈，加上 omni 模型回答风格与之前不同，误以为没生效。
+- **教训**：「配置不生效」类反馈先分层核查（保存→落库→解析→调用），别急着改引擎；保存反馈缺失本身就是配置类功能的高频误判源。
+
+### 13.19 AI 视频通话窗口布局
+
+- **现象**：用户要求「AI 视频通话窗口跟普通视频聊天一致，对话内容在屏幕下半部分滚动展示」。
+- **处理**：视频态 `.ai-call-card-video` 改为全屏布局——画面占上半屏（`object-fit:contain`），对话日志 `.ai-call-log` 占下半屏可滚动（半透明底），「问它看到什么」/挂断按钮悬浮底部，与普通视频的全屏+悬浮控件一致；语音通话仍是居中小卡片。`aiCallLog()` 已有自动滚底。
+- **教训**：同一通话组件的语音态/视频态要分开设计布局，视频态优先复用全屏视觉语言。
+
+### 13.20 客服中心「系统返回多次后空白页」复核
+
+- **现象**：用户反馈「不是点左上角返回键，用系统返回，第一次正常，后面不正常，多试几次就出现空白页」。
+- **复核路径**：①浏览器手机视口模拟 `WebthNavigation.back({native:true})` 4 轮；②Android 真机 WebView（CDP + `adb shell input keyevent 4`，走 OnBackPressedDispatcher → JS 栈）连续 5 轮；③150ms 快速再进入 + 系统返回 5 轮；④返回后 0/80/200/400/700ms 连续截帧查瞬态空白。
+- **结果**：当前生产代码 **14 轮系统返回 + 15 张时序截帧全部正常**——返回后 `appsView` 隐藏、`mobileMain=false`、iframe 置 `about:blank`，截图显示应用中心分组列表，无空白帧；history 条目偶有增长但不影响 UI。本轮未改导航代码。
+- **教训**：复现「系统返回」必须用物理 `KEYCODE_BACK`（浏览器里用 `back({native:true})` 近似），不能只点页面左上角按钮；判据要分「最终状态」与「瞬态截帧」两层，用户说「经过空白页」时后者尤其重要；确无法复现时如实记录证据与产物路径，保留脚本供后续回归，不臆造修复。
+
+### 13.21 P32 生产验收汇总（2026-12-12）
+
+- **语音 / 视频通话**：`test/acceptance/p32-browser-check.js` 四端（PC/手机 × 语音/视频）**52/52 通过**，每端 2 轮真实点击 + 真实出声（Audio playing/timeupdate）+ 无 CSP 拦截，全部 1 次尝试即成功（无需兜底重试）。ASR 文本完整（"我最喜欢的颜色是绿色，这个也请记一下。"）；回复能调档记忆（"#15 用户李明最喜欢的颜色是绿色""你叫李明，正在做 P29 项目"）；视频两端均正确描述红底白字 "P29" 画面并指出与上轮一致——**记忆与画面理解均验证通过**。产物 `test/artifacts/p32-browser-check/`。
+- **模型配置页**：`test/acceptance/p32-model-admin-check.js` PC + 手机 **10/10**：保存/删除提示可见、4 个操作按钮完整、真实新建临时供应商→保存成功→删除成功。产物 `test/artifacts/p32-model-admin/`。
+- **客服返回**：见 13.20，真机 14 轮物理返回 + 15 张时序截帧无空白。产物 `test/artifacts/p32-duty-back/`。
+- **单测**：ASR/TTS 相关 28/28；全量 `npm test` 见提交记录。
+
 ---
 
 ## 附：提交状态
 
-P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。本轮（P31）提交见最新 commit。
+P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。
