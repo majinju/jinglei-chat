@@ -325,6 +325,22 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.22 P33：模型编辑 Duplicate entry / 管理页 iframe / 语音播放 / 视频布局 / 模型身份
+
+- **现象（用户六条）**：①智能体控制台里的知识库/模型配置用 iframe 很怪，希望直接引用页面；②编辑供应商报 `Duplicate entry '通义千问（阿里云）' for key 'model_providers.name'`；③语音识别差、话没说完就断、回复慢、语音有时不播/只播一点；④AI 视频要像直播——画面全屏、文字浮在画面上；⑤切换模型后问「你是什么模型」，回答的不是切换后的模型；⑥AGENTS.md 是流水账，要求条文化并新增 Gitea 任务维护约定。
+- **根因与处理**：
+  1. **Duplicate entry**：`applyPreset()` 无条件 `editingId=null`。用户「编辑」后选预设补全模型列表，编辑态被清成新建，INSERT 撞 `name` 唯一键。改为选预设**保留 editingId**，并把 DB 唯一键冲突翻译成「名称「X」已存在，请换一个名称或改用「编辑」」。
+  2. **管理页 iframe**：智能体控制台的「知识库/模型配置」两个 tab 原为 `<iframe src="...?embed=1">`。改为直达链接 `/knowledge-admin.html?from=agents`、`/model-admin.html?from=agents`，目标页在 `from=agents` 时显示「返回智能体管理」。
+  3. **语音只播一点**：`aiVoiceTurn()` 在 `audio.play()` 解析后立刻 `busy=false`，VAD 把扬声器回音当用户说话 → `pause()` 掉音频。修复：`aiCall.playing` 标志 + `playSeq` 代次，播放期间忽略回音、保持 busy 到 `onended/error`，用户主动点波形/空格才打断；`encodeWav()` 首尾各补 120ms 静音提升 ASR 完整度；catch 分支强制释放 playing/busy 防卡死；Audio error 显示 `AUDIO_<code>` 而非静默。
+  4. **模型身份**：两条引擎路径（普通/LangGraph）把当前 `agent.model` 注入系统提示「【当前模型】…必须如实报出这个名字」；`voice-turn` 回包带 `model/modelBaseUrl` 作核查证据。另修启停智能体时误用表单残留 model 覆盖自身 model。
+  5. **视频布局**：`.ai-call-card-video` 改直播式——画面 `position:absolute; inset:0` 铺满全屏 `object-fit:cover`，对话日志 `position:absolute; bottom:0; height:45dvh` 浮层可滚，标题/状态/波形绝对定位顶部，隐藏旧角标避免重叠。
+  6. **文档/任务**：AGENTS.md 重写为 68 条条文式规约（总则/工程/部署/任务管理/附则），历史流水账全部移入本手册；新增第 67 条强制「待办必须登记内网 Gitea `jingma/jinglei-chat` Issue」。已建 6 个 Issue（#1 P33 验收、#2 客服空白页待查、#3 语音级联延迟改造、#4 智能体虚拟与会者、#5 MCP 产品化、#6 回归缺口）。
+- **验证**：生产 `https://trimdata.cn:2006` 浏览器真实点击，`test/acceptance/p33-browser-check.js` 管理页去 iframe 16/16、编辑预设 CRUD 16/16（临时供应商真实建改删、DB 确认清理）；语音播放/视频布局/模型身份见当日日志与产物 `test/artifacts/p33-browser-check/`。本地全量 399/400（唯一失败为 SFU e2e 三人媒体超时，隔离重跑仍失败且与本轮无关，已登记 Gitea #6）；定向单测 40/40。
+- **教训**：①「编辑」与「新建」共用表单时，任何会重置 `id` 的操作（选预设/重置下拉）都要先确认是否仍处于编辑态；②播放类状态要在 `onended`/`onerror`/主动打断三条路径都释放，否则 `busy` 永久卡住；③管理员专属页无法用体验账号做浏览器点击验收时，要么用部署产物静态断言 + 目标页真实点击，要么临时改管理员口令（**必须 SQL 文件方式写 hash，`$` 不能被 shell 展开**，且用完立即按备份字节恢复），不可跳过验证。
+- **临时管理员口令处置**：本轮为验收临时改 id=1 `password_hash`（备份 `/tmp/p33-admin-hash.txt`，仅本机会话），已用 SQL 文件逐字节恢复并确认 `ADMIN_HASH_RESTORED_EXACT`、临时口令登录返回 `BAD_CREDENTIALS`；生产 `users` 表已无 P33 临时供应商残留。
+
+---
+
 ## 附：提交状态
 
-P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。
+P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。

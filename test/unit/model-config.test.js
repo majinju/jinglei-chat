@@ -45,6 +45,18 @@ test('按模型名解析对应供应商凭据', async () => {
   });
 });
 
+test('P32：重名保存返回可读错误，不再暴露 Duplicate entry', async () => {
+  const s = fresh();
+  const a = await s.create({ name: '通义千问（阿里云）', baseUrl: 'https://a.example', apiKey: 'k1', models: ['m'] });
+  await assert.rejects(() => s.create({ name: '通义千问（阿里云）', baseUrl: 'https://b.example' }),
+    /名称「通义千问（阿里云）」已存在/);
+  const b = await s.create({ name: '其他', baseUrl: 'https://b.example' });
+  await assert.rejects(() => s.update(b.id, { name: '通义千问（阿里云）' }), /已存在/);
+  // 编辑自身同名必须成功（唯一键不冲突）
+  const same = await s.update(a.id, { name: '通义千问（阿里云）', baseUrl: 'https://a2.example' });
+  assert.equal(same.baseUrl, 'https://a2.example');
+});
+
 test('供应商预设：含阿里云且不含任何密钥，OpenAI 兼容 URL 可直接填充', () => {
   assert.ok(MODEL_PRESETS.length >= 5, '应有多个可选预设');
   const byKey = Object.fromEntries(MODEL_PRESETS.map((p) => [p.key, p]));
