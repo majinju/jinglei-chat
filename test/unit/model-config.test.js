@@ -27,6 +27,8 @@ test('模型供应商 CRUD 与密钥掩码', async () => {
   await s.update(p.id, { apiKey: 'abcd****1234', models: ['glm-5.3-flash', 'glm-4.6'] });
   const raw = await s.raw(p.id);
   assert.equal(raw.api_key, 'abcdefgh1234', '掩码回写不得覆盖真实密钥');
+  await s.update(p.id, { apiKey: '', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' });
+  assert.equal((await s.raw(p.id)).api_key, 'abcdefgh1234', '空密钥不得抹掉线上凭据');
   assert.deepEqual((await s.available()).sort(), ['glm-4.6', 'glm-5.3-flash']);
   await s.update(p.id, { fetchedModels: ['glm-4.6', 'glm-5.3-flash', 'glm-5.4'] });
   assert.deepEqual((await s.available()).sort(), ['glm-4.6', 'glm-5.3-flash'], '官方拉取不得自动扩大使用范围');
@@ -42,6 +44,18 @@ test('按模型名解析对应供应商凭据', async () => {
   assert.deepEqual(await s.byModel('deepseek-chat'), { baseUrl: 'https://ds.example', apiKey: 'k2', model: 'deepseek-chat' });
   assert.deepEqual(await s.byModel('unknown', { baseUrl: 'env-url', apiKey: 'env-key' }), {
     baseUrl: 'env-url', apiKey: 'env-key', model: 'unknown',
+  });
+});
+
+test('无密钥的远程供应商不得被选中，回退到环境变量凭据', async () => {
+  const s = fresh();
+  await s.create({ name: '空密钥', baseUrl: 'https://glm.example/v4', models: ['broken'] });
+  assert.deepEqual(await s.byModel('broken', { baseUrl: 'env-url', apiKey: 'env-key' }), {
+    baseUrl: 'env-url', apiKey: 'env-key', model: 'broken',
+  });
+  await s.create({ name: '本地服务', baseUrl: 'http://127.0.0.1:8098/v1', models: ['local'] });
+  assert.deepEqual(await s.byModel('local'), {
+    baseUrl: 'http://127.0.0.1:8098/v1', apiKey: '', model: 'local',
   });
 });
 
