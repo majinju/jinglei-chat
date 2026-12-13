@@ -14,7 +14,9 @@ function fresh() {
     enabled INTEGER DEFAULT 1, is_default INTEGER DEFAULT 0,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`);
-  return createModelStore(db);
+  const store = createModelStore(db);
+  store._db = db; // 供测试直接构造历史脏数据行，绕过 create 的新校验
+  return store;
 }
 
 test('模型供应商 CRUD 与密钥掩码', async () => {
@@ -33,7 +35,12 @@ test('模型供应商 CRUD 与密钥掩码', async () => {
   await s.update(p.id, { fetchedModels: ['glm-4.6', 'glm-5.3-flash', 'glm-5.4'] });
   assert.deepEqual((await s.available()).sort(), ['glm-4.6', 'glm-5.3-flash'], '官方拉取不得自动扩大使用范围');
   assert.equal((await s.get(p.id)).fetchedModels.length, 3);
+  // 无密钥远程供应商：即使编辑别的字段也给可读错误，不静默落空壳
+  const q = await s.create({ name: '无密钥远程', baseUrl: 'https://glm.example/v4', apiKey: 'k9', models: ['x'] });
+  s._db.prepare("UPDATE model_providers SET api_key='' WHERE id=?").run(q.id); // 模拟历史空密钥
+  await assert.rejects(() => s.update(q.id, { name: '改名但仍无密钥' }), /必须填写 API Key 才能保存/);
   await s.remove(p.id);
+  await s.remove(q.id);
   assert.equal((await s.list()).length, 0);
 });
 
@@ -47,13 +54,21 @@ test('按模型名解析对应供应商凭据', async () => {
   });
 });
 
-test('无密钥的远程供应商不得被选中，回退到环境变量凭据', async () => {
+test('无密钥的远程供应商不得保存；历史脏数据回退环境变量凭据', async () => {
   const s = fresh();
-  await s.create({ name: '空密钥', baseUrl: 'https://glm.example/v4', models: ['broken'] });
+  // 新保存的远程供应商缺密钥必须拒绝，不能静默落一个必兜底的空壳
+  await assert.rejects(
+    () => s.create({ name: '空密钥', baseUrl: 'https://glm.example/v4', models: ['broken'] }),
+    /必须填写 API Key 才能保存/,
+  );
+  // 历史遗留的空密钥行（如被误清空的线上数据）仍要在运行时安全回退
+  await s.create({ name: '本地服务', baseUrl: 'http://127.0.0.1:8098/v1', models: ['local'] });
+  const db = s._db;
+  db.prepare(`INSERT INTO model_providers(name,base_url,api_key,models_json,enabled,is_default,created_at,updated_at)
+    VALUES('历史空密钥','https://glm.example/v4','','["broken"]',1,0,'','')`).run();
   assert.deepEqual(await s.byModel('broken', { baseUrl: 'env-url', apiKey: 'env-key' }), {
     baseUrl: 'env-url', apiKey: 'env-key', model: 'broken',
   });
-  await s.create({ name: '本地服务', baseUrl: 'http://127.0.0.1:8098/v1', models: ['local'] });
   assert.deepEqual(await s.byModel('local'), {
     baseUrl: 'http://127.0.0.1:8098/v1', apiKey: '', model: 'local',
   });
@@ -62,9 +77,9 @@ test('无密钥的远程供应商不得被选中，回退到环境变量凭据',
 test('P32：重名保存返回可读错误，不再暴露 Duplicate entry', async () => {
   const s = fresh();
   const a = await s.create({ name: '通义千问（阿里云）', baseUrl: 'https://a.example', apiKey: 'k1', models: ['m'] });
-  await assert.rejects(() => s.create({ name: '通义千问（阿里云）', baseUrl: 'https://b.example' }),
+  await assert.rejects(() => s.create({ name: '通义千问（阿里云）', baseUrl: 'https://b.example', apiKey: 'k2' }),
     /名称「通义千问（阿里云）」已存在/);
-  const b = await s.create({ name: '其他', baseUrl: 'https://b.example' });
+  const b = await s.create({ name: '其他', baseUrl: 'https://b.example', apiKey: 'k2' });
   await assert.rejects(() => s.update(b.id, { name: '通义千问（阿里云）' }), /已存在/);
   // 编辑自身同名必须成功（唯一键不冲突）
   const same = await s.update(a.id, { name: '通义千问（阿里云）', baseUrl: 'https://a2.example' });

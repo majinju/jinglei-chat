@@ -184,6 +184,14 @@
   async function save() {
     const body = payload();
     if (!body.name || !body.baseUrl) { msg('名称与 Base URL 必填', true); return; }
+    // 无密钥的远程供应商必须拦下并提示，不允许静默落库（落库后智能体调用必兜底）。
+    const loopback = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//i.test(body.baseUrl);
+    const typedKey = $('#maApiKey').value.trim();
+    const hasStoredKey = Boolean(currentProvider?.apiKeySet);
+    if (!loopback && !typedKey && (!editingId || !hasStoredKey)) {
+      msg('远程供应商必须填写 API Key 才能保存（本机 127.0.0.1 服务可留空）', true);
+      return;
+    }
     if (editingId) body.id = editingId;
     try {
       await api('/api/admin/models', { method: 'POST', body: JSON.stringify(body) });
