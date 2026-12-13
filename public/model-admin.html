@@ -73,6 +73,7 @@
   <div class="ma-wrap">
     <div class="ma-head">
       <div><h2>模型配置管理</h2><p>配置模型供应商与项目实际使用的模型范围；智能体等处只能从已配置模型中选择</p></div>
+      <a class="btn" href="/agent-admin.html" data-from-agents hidden>返回智能体管理</a>
       <span class="ma-badge">ADMIN</span>
     </div>
     <div id="maMsg" class="ma-msg"></div>
@@ -124,6 +125,11 @@
   <script>
     if (new URLSearchParams(location.search).get('embed') === '1') {
       document.getElementById('maBack')?.remove();
+    }
+    // P33：从智能体控制台直达时，显示返回控制台的链接（不再 iframe 嵌套）
+    if (new URLSearchParams(location.search).get('from') === 'agents') {
+      const back = document.querySelector('[data-from-agents]');
+      if (back) back.hidden = false;
     }
   </script>
   <script src="/theme.js"></script>

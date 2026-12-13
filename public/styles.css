@@ -2096,27 +2096,30 @@ body {
   border-radius: 20px; padding: 28px 24px 24px; text-align: center;
   box-shadow: 0 24px 70px rgba(0, 0, 0, .3); display: flex; flex-direction: column; align-items: center;
 }
-/* P32：AI 视频通话改为与普通视频一致的全屏布局——画面在上、对话在下半滚动。
+/* P32b：AI 视频通话 = 直播式——画面铺满整屏，对话文字浮在画面上方（可滚动）。
    语音通话仍是居中小卡片，只有视频态（.ai-call-card-video）走全屏。 */
 .ai-call-card.ai-call-card-video {
-  width: 100vw; max-width: 100vw; height: 100dvh; max-height: none;
+  position: relative; width: 100vw; max-width: 100vw; height: 100dvh; max-height: none;
   padding: 0; border-radius: 0; justify-content: flex-start; gap: 0; overflow: hidden;
-  background: radial-gradient(80% 50% at 50% 0%, #16223a, #070b12 70%); color: #f5f7fa;
+  background: #000; color: #f5f7fa;
 }
 .ai-call-card-video .ai-call-avatar { display: none; }
-.ai-call-card-video h2 { margin: 8px 0 0; color: #f5f7fa; font-size: 16px; }
-.ai-call-card-video .ai-call-status { color: rgba(245,247,250,.72); margin: 2px 0 0; min-height: 0; }
-.ai-call-card-video .ai-call-wave { margin: 6px 0; height: 22px; }
+.ai-call-card-video h2 { position: absolute; left: 16px; top: calc(14px + var(--safe-top, env(safe-area-inset-top))); z-index: 6; margin: 0; color: #fff; font-size: 15px; text-shadow: 0 1px 4px #000; }
+.ai-call-card-video .ai-call-status { position: absolute; left: 16px; top: calc(38px + var(--safe-top, env(safe-area-inset-top))); z-index: 6; color: rgba(255,255,255,.82); margin: 0; min-height: 0; font-size: 12px; text-shadow: 0 1px 4px #000; }
+.ai-call-card-video .ai-call-wave { position: absolute; right: 16px; top: calc(18px + var(--safe-top, env(safe-area-inset-top))); z-index: 6; margin: 0; height: 22px; }
 .ai-call-video-wrap {
   position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 300px; overflow: hidden;
   border-radius: 14px; background: #111827; flex-shrink: 0;
 }
-/* 视频态：画面占上半屏（普通视频是 cover 铺满，AI 用 contain 保证人脸完整） */
+/* 视频态：画面铺满全屏（直播主画面），文字层绝对定位浮在其上 */
 .ai-call-card-video .ai-call-video-wrap {
-  aspect-ratio: auto; max-height: none; height: 54dvh; border-radius: 0; background: #000;
+  position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto;
+  max-height: none; border-radius: 0; background: #000;
 }
 .ai-call-video-wrap video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-.ai-call-card-video .ai-call-video-wrap video { object-fit: contain; }
+.ai-call-card-video .ai-call-video-wrap video { object-fit: cover; }
+/* 直播式布局里标题/状态已浮在画面顶部，隐藏旧的上方角标避免重叠 */
+.ai-call-card-video .ai-call-video-badge { display: none; }
 .ai-call-video-badge {
   position: absolute; left: 10px; top: 10px; color: #fff; background: rgba(0, 0, 0, .45);
   border-radius: 12px; padding: 3px 9px; font-size: 11px;
@@ -2137,13 +2140,15 @@ body {
 .ai-call-wave.active span:nth-child(3) { animation: aiwave .6s ease-in-out infinite alternate-reverse; }
 .ai-call-wave.active span:nth-child(4) { animation: aiwave .9s ease-in-out infinite alternate; }
 @keyframes aiwave { from { height: 7px; } to { height: 28px; } }
-/* 视频态：对话占据下半屏、可滚动、半透明底，不遮挡画面 */
+/* 视频态：对话像直播弹幕浮在画面上，占据下半屏、可滚动、渐变遮罩保证可读 */
 .ai-call-card-video .ai-call-log {
-  flex: 1 1 auto; width: 100%; min-height: 0; max-height: none;
-  margin: 6px 0 0; padding: 10px 16px 92px; box-sizing: border-box;
-  border-radius: 0; background: rgba(7, 11, 18, .34);
-  color: rgba(245,247,250,.88); font-size: 13px; line-height: 1.55;
-  overscroll-behavior: contain;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  height: 45dvh; min-height: 0; max-height: none; overflow-y: auto;
+  margin: 0; padding: 28px 16px 92px; box-sizing: border-box;
+  border-radius: 0; background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.34) 55%, transparent);
+  color: rgba(255,255,255,.94); font-size: 13px; line-height: 1.55;
+  text-shadow: 0 1px 3px rgba(0,0,0,.8); overscroll-behavior: contain;
+  pointer-events: auto;
 }
 .ai-call-card-video .ai-call-log b { color: #fff; }
 .ai-call-card-video .ai-call-ask {

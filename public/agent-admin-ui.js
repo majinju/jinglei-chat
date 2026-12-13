@@ -240,14 +240,7 @@
       memLoaded = true;
       void loadMemOptions().then(() => loadMemories()).catch((err) => msg(err.message, true));
     }
-    if (tab === 'knowledge') {
-      const frame = $('#aaKnowledgeFrame');
-      if (frame && !frame.src) frame.src = '/knowledge-admin.html?embed=1';
-    }
-    if (tab === 'models') {
-      const frame = $('#aaModelsFrame');
-      if (frame && !frame.src) frame.src = '/model-admin.html?embed=1';
-    }
+    // P33：知识库/模型配置改为直达独立页面（见顶部同名链接），不再在控制台里嵌 iframe。
     msg('');
   }
 
@@ -405,7 +398,8 @@
       description: a.description || '',
       avatarUrl: a.avatarUrl || '',
       systemPrompt: a.systemPrompt || '',
-      model: readChoosable('#aaAgentModel', '#aaAgentModelCustom') || a.model || DEFAULT_MODEL,
+      // P32：启停操作必须保留该智能体自身的模型，不得被表单里残留的选择覆盖。
+      model: a.model || DEFAULT_MODEL,
       temperature: a.temperature ?? 0,
       maxTokens: a.maxTokens ?? 0,
       tools: toolNames(a.tools),

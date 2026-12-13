@@ -130,8 +130,8 @@
       <button class="aa-tab active" type="button" data-tab="agents">智能体</button>
       <button class="aa-tab" type="button" data-tab="skills">技能</button>
       <button class="aa-tab" type="button" data-tab="mcp">MCP 服务</button>
-      <button class="aa-tab" type="button" data-tab="knowledge">知识库</button>
-      <button class="aa-tab" type="button" data-tab="models">模型配置</button>
+      <a class="aa-tab" href="/knowledge-admin.html?from=agents" style="text-decoration:none;display:flex;align-items:center">知识库</a>
+      <a class="aa-tab" href="/model-admin.html?from=agents" style="text-decoration:none;display:flex;align-items:center">模型配置</a>
       <button class="aa-tab" type="button" data-tab="memories">记忆管理</button>
       <a class="aa-tab" href="/flow-admin.html" style="text-decoration:none;display:flex;align-items:center">流程编排</a>
     </div>
@@ -263,21 +263,6 @@
       </div>
     </section>
 
-    <section class="aa-panel hidden" data-panel="knowledge">
-      <div class="aa-card">
-        <h2 class="aa-h2">知识库（智能体内置能力）</h2>
-        <p class="hint">在知识库里加入文档后，勾选智能体「工具白名单」中的 <code>knowledge.search</code> 即可在对话中检索。</p>
-        <iframe id="aaKnowledgeFrame" class="aa-knowledge-frame" title="知识库管理"></iframe>
-      </div>
-    </section>
-
-    <section class="aa-panel hidden" data-panel="models">
-      <div class="aa-card">
-        <h2 class="aa-h2">模型配置（智能体可选模型范围）</h2>
-        <p class="hint">在此配置供应商与「项目允许使用的模型」；配置后智能体与问答等使用处只能从这些模型里选择。</p>
-        <iframe id="aaModelsFrame" class="aa-knowledge-frame" title="模型配置管理"></iframe>
-      </div>
-    </section>
 
     <!-- 记忆管理（按用户 + 智能体隔离） -->
     <section class="aa-panel hidden" data-panel="memories">

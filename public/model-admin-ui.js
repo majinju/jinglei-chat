@@ -77,7 +77,8 @@
     const p = presets.find((x) => x.key === key);
     const note = $('#maPresetNote');
     if (!p) { if (note) note.textContent = ''; return; }
-    editingId = null;
+    // P32：保留 editingId——用户常在「编辑」后选预设补全模型列表，
+    // 旧逻辑置 null 会把更新变成新建，撞 name 唯一键报 Duplicate entry。
     $('#maName').value = p.label;
     $('#maBaseUrl').value = p.baseUrl || '';
     $('#maApiKey').value = '';

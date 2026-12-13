@@ -1410,17 +1410,21 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   function encodeWav(chunks, sampleRate) {
     const length = chunks.reduce((n, c) => n + c.length, 0);
     if (!length) return null;
-    const buffer = new ArrayBuffer(44 + length * 2);
+    // P32：VAD 只在超阈值时保存 chunk，首字/尾字容易被削掉；qwen/whisper 对静音边界敏感。
+    // 首尾各补 120ms 静音，让识别更完整（用户反馈「话听不完整」）。
+    const pad = Math.round(sampleRate * 0.12);
+    const total = length + pad * 2;
+    const buffer = new ArrayBuffer(44 + total * 2);
     const view = new DataView(buffer);
     const write = (offset, text) => {
       for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
     };
-    write(0, 'RIFF'); view.setUint32(4, 36 + length * 2, true); write(8, 'WAVE');
+    write(0, 'RIFF'); view.setUint32(4, 36 + total * 2, true); write(8, 'WAVE');
     write(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
     view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true);
     view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true); write(36, 'data'); view.setUint32(40, length * 2, true);
-    let offset = 44;
+    view.setUint16(34, 16, true); write(36, 'data'); view.setUint32(40, total * 2, true);
+    let offset = 44 + pad * 2; // 前导静音为 0，DataView 初始化即静音
     for (const chunk of chunks) {
       for (let i = 0; i < chunk.length; i += 1) {
         const sample = Math.max(-1, Math.min(1, chunk[i]));
@@ -1555,6 +1559,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
   const aiCall = {
     active: false, peerId: 0, name: '', video: false, stream: null, ctx: null, source: null,
     processor: null, chunks: [], speaking: false, lastVoiceAt: 0, busy: false, audio: null,
+    playing: false, playSeq: 0, // P32：播放期间不吃麦克风、不提前释放 busy，避免「播一点就断」
     startedAt: 0, answered: false, // 通话记录：发起时间与是否产生有效对话
   };
 
@@ -1680,10 +1685,40 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (data.audio) {
         if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
         const audio = new Audio(`data:${data.contentType || 'audio/mpeg'};base64,${data.audio}`);
+        const seq = ++aiCall.playSeq;
         aiCall.audio = audio;
-        audio.onended = () => { if (!aiCall.active) return; aiCall.audio = null; aiCallStatus('请说话…'); };
+        aiCall.playing = true;
+        const release = () => {
+          if (seq !== aiCall.playSeq) return; // 新一轮/挂断已接管，别误清状态
+          aiCall.playing = false;
+          if (aiCall.audio === audio) aiCall.audio = null;
+          if (aiCall.active) aiCallStatus('请说话…');
+          if (!aiCall.busy && aiCall.active) aiCallStatus('请说话…');
+        };
+        audio.onended = release;
+        audio.onerror = () => {
+          release();
+          const errCode = audio.error?.code || 'UNKNOWN';
+          console.warn('[voice] TTS 音频解码/播放失败', errCode, String(data.contentType || ''));
+          aiCallStatus(`语音播放失败（AUDIO_${errCode}），文字已显示在通话记录中`);
+          terminalStatus = true;
+        };
         await audio.play();
         aiCallStatus('正在播放回复…');
+        // P32：关键修复——play() 只表示「开始播」，旧代码立刻 busy=false，
+        // 导致 VAD 把扬声器回音当用户说话，pause() 掉音频，表现为「只播一点」。
+        // 保持 busy 直到 onended/error 释放；用户仍可点波形/空格强制打断（见 flushAiVoice）。
+        await new Promise((resolve) => {
+          const done = () => { clearTimeout(timer); clearInterval(poll); resolve(); };
+          // 主动打断（点波形/空格/挂断）会 pause 且改 playSeq，不能傻等 ended 到兜底超时。
+          const poll = setInterval(() => {
+            if (seq !== aiCall.playSeq || aiCall.audio !== audio) done();
+          }, 120);
+          // 兜底：极长音频也不永久卡住 busy（TTS 上限 200 字，正常 <30s）
+          const timer = setTimeout(done, 45000);
+          audio.addEventListener('ended', done, { once: true });
+          audio.addEventListener('error', done, { once: true });
+        });
       } else {
         // P29 A4-3：显示后端给出的具体错误码，不再用统一文案掩盖静默降级。
         aiCallStatus(`语音合成暂不可用（${data.ttsCode || 'TTS_UNAVAILABLE'}），文字已显示在通话记录中`);
@@ -1691,6 +1726,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       }
     } catch (err) {
       terminalStatus = true;
+      // P32：任何播放异常（自动播放策略/解码失败/pause 打断）都必须释放 playing，
+      // 否则 finally 见 playing=true 就不会清 busy，整通电话会永久卡在「正在播放」。
+      aiCall.playing = false;
+      aiCall.playSeq += 1;
+      if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
       const raw = String(err?.message || '').trim();
       // 用户插话会 pause() 正在播放的回复，play() 会以 AbortError 拒绝；这是正常打断，不是错误。
       if (err?.name === 'AbortError' || /interrupted by a call to pause/i.test(raw)) return;
@@ -1707,9 +1747,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         || (/^[A-Z][A-Z0-9_]*$/.test(raw) ? '语音通话暂时不可用，请稍后再试' : (raw || '网络错误'));
       aiCallStatus(message);
     } finally {
-      aiCall.busy = false;
-      // 不要把“需要确认 / 合成不可用 / 网络异常”等终态覆盖成“请说话”，否则用户看不到原因。
-      if (aiCall.active && !aiCall.audio && !terminalStatus) aiCallStatus('请说话…');
+      // P32：有音频时 busy 由 audio.onended/error 释放；无音频才立即释放。
+      if (!aiCall.playing) {
+        aiCall.busy = false;
+        // 不要把“需要确认 / 合成不可用 / 网络异常”等终态覆盖成“请说话”，否则用户看不到原因。
+        if (aiCall.active && !aiCall.audio && !terminalStatus) aiCallStatus('请说话…');
+      }
     }
   }
 
@@ -1750,10 +1793,12 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         const rms = Math.sqrt(sum / data.length);
         const now = Date.now();
         if (rms > 0.035) {
-          aiCall.speaking = true;
           aiCall.lastVoiceAt = now;
-          // 用户插话：立即打断播报，像真实电话一样。
-          if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; aiCallStatus('请说话…'); }
+          // P32：TTS 播放期间扬声器回音会被麦克风采到，旧逻辑据此 pause() 音频，
+          // 表现为「只播一点/不播」。播放期间只认用户主动打断（点波形/空格），
+          // 不因回音中断，也不把回音采进下一轮 ASR。
+          if (aiCall.playing) return;
+          aiCall.speaking = true;
           if (!aiCall.busy) aiCall.chunks.push(new Float32Array(data));
           el('aiCallWave')?.classList.add('active');
         } else {
@@ -1796,7 +1841,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         durationSec: aiCall.answered ? Math.max(0, Math.round((Date.now() - aiCall.startedAt) / 1000)) : 0,
         answered: aiCall.answered });
     }
+    aiCall.playSeq += 1;
     if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
+    aiCall.playing = false;
     try { aiCall.processor?.disconnect(); aiCall.source?.disconnect(); } catch { /* ignore */ }
     aiCall.stream?.getTracks().forEach((t) => t.stop());
     aiCall.ctx?.close().catch(() => {});
@@ -2064,7 +2111,18 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       wave.title = '说完点这里立即发送';
       wave.style.cursor = 'pointer';
       wave.addEventListener('click', () => {
-        if (aiCall.active && aiCall.chunks.length) flushAiVoice();
+        if (!aiCall.active) return;
+        // P32：播放中用户主动点波形=明确打断，停掉 TTS 再听下一句（与回音自动打断区分）。
+        if (aiCall.playing) {
+          aiCall.playSeq += 1;
+          if (aiCall.audio) { aiCall.audio.pause(); aiCall.audio = null; }
+          aiCall.playing = false;
+          aiCall.busy = false;
+          aiCall.chunks = [];
+          aiCallStatus('请说话…');
+          return;
+        }
+        if (aiCall.chunks.length) flushAiVoice();
       });
     }
     // 通话中按空格/回车也可强制成句（输入框上下文不拦截）。
@@ -2072,9 +2130,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (!aiCall.active || e.repeat) return;
       const tag = (e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
-      if ((e.code === 'Space' || e.code === 'Enter') && aiCall.chunks.length) {
-        e.preventDefault();
-        flushAiVoice();
+      if (e.code === 'Space' || e.code === 'Enter') {
+        if (aiCall.playing) {
+          e.preventDefault();
+          el('aiCallWave')?.click(); // 与点波形共用打断逻辑
+          return;
+        }
+        if (aiCall.chunks.length) { e.preventDefault(); flushAiVoice(); }
       }
     });
 
