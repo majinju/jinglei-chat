@@ -696,7 +696,15 @@
 
   function bind() {
     bindMemories();
-    document.querySelectorAll('.aa-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('.aa-tab[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    // 流程编排是 iframe 内的一次真实跳转：外层导航栈必须记一层，
+    // 否则系统返回键/外层返回按钮会直接收起整个应用页（落到空白/应用中心）。
+    document.querySelectorAll('.aa-tab[href="/flow-admin.html"]').forEach((a) => {
+      a.addEventListener('click', () => {
+        const nav = window.parent !== window ? window.parent.WebthNavigation : null;
+        if (nav?.enter) nav.enter('floweditor', { returnNav: 'apps' });
+      });
+    });
     $('#aaAgentSave')?.addEventListener('click', () => { saveAgent(); });
     $('#aaAgentTemp')?.addEventListener('input', (e) => { $('#aaAgentTempVal').textContent = e.target.value; });
     $('#aaAgentAvatarFile')?.addEventListener('change', (e) => {

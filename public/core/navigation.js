@@ -106,6 +106,20 @@
     // P28：移动表单子页由导航栈 pop 出来，关闭时带 fromNav 防止二次消费层级。
     if (entry?.formKey && window.FormHost?.close?.(entry.formKey, { fromNav: true })) return true;
 
+    // P35：流程编排是智能体管理 iframe 内的下级页，返回时先回到智能体管理，
+    // 而不是直接退出整个应用面板（否则表现为「不是上一个完整功能页面」）。
+    if (entry?.key === 'floweditor') {
+      const c = client();
+      const frame = document.getElementById('appsFrame');
+      if (frame) {
+        frame.src = '/agent-admin.html?embed=1';
+        if (c?.dom?.appsViewTitle) c.dom.appsViewTitle.textContent = '智能体管理';
+        // 返回后仍停留在智能体管理应用页，不恢复二级菜单、不清空 iframe。
+        if (c) { c._appsSubOpen = true; c.activeApp = 'agents'; c._syncMobileMain?.(); }
+      }
+      return true;
+    }
+
     const settings = window.SettingsPanel;
     if (settings?.isOpen?.()) {
       if (isMobile() && !settings.isMenu?.()) { settings.showMenu?.(true); return true; }
