@@ -355,6 +355,20 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.24 P35：流程编排返回 / 无密钥拦截 / 私有文档入库
+
+- **现象（用户四条反馈）**：①截图：从智能体管理点「流程编排」后点返回，落到的不是上一个完整功能页面；②对 P34「空密钥提交视为不修改、远程无密钥回退环境变量」的处置不满意——「无密钥就要提示不能保存呀？」；③AGENTS.md 被 main 线 gitignore 只留本地，「不推送丢了咋弄，很重要」，不便公开的文件应放 private 分支；④客服返回空白页再给新配对信息 `192.168.1.8:43391 / 599345`。
+- **根因与处理**：
+  1. **流程编排返回**：`流程编排` 是 iframe 内的一次真实跳转（`/flow-admin.html`），但外层 `WebthNavigation` 栈没有对应条目，系统返回/外层返回按钮直接 pop 掉 `appframe` → 收起整个应用面板（表现为空白/应用中心）。修复：`agent-admin-ui.js` 点该 tab 时 `nav.enter('floweditor')` 压栈；`navigation.js` 的 `applyBack()` 新增 `floweditor` 分支，把 iframe 指回 `/agent-admin.html?embed=1` 并保留应用页状态；`flow-admin.html` 的「返回智能体管理」链接在嵌入态调用父页 `nav.back()`、独立打开时仍走 href。
+  2. **无密钥必须拦截**：P34 的静默「不修改 + 回退环境变量」会掩盖空壳配置。改为远程供应商（非 127.0.0.1/localhost）无 API Key 时**明确拒绝保存**：`model-config.create()` 无密钥直接抛错；`update()` 若新旧都无密钥也抛错，掩码/空值仍不覆盖已有真密钥；前端 `save()` 同样前置校验并提示「远程供应商必须填写 API Key 才能保存」。`byModel()` 的运行时回退保留，仅作历史脏数据的兜底防线。
+  3. **私有文档入库**：把 `AGENTS.md` 与归档规约 `docs/DEVELOPMENT-RULES.md` 纳入 `private` 分支版本管理并推 `origin/private`，避免仅存本地被 gitignore 丢失；main 线继续 gitignore。
+- **验证（生产真实点击）**：`test/acceptance/p35-browser-check.js` PC + 手机 **12/12**：进入流程编排→返回回到智能体管理完整页（iframe `/agent-admin.html?embed=1`）、未落空白/应用中心，双端各 2 项；无密钥保存被明确提示且不落库，双端各 2 项。本地全量 **402/402**。产物 `test/artifacts/p35-browser-check/`。
+- **管理员口令处置**：为验收管理页临时改 id=1 hash，验收后 SQL 文件逐字节恢复，确认 `ADMIN_HASH_RESTORED_EXACT` 且临时口令 `BAD_CREDENTIALS`，临时文件已删。
+- **客服返回复核（仍阻塞）**：新配对端口 `192.168.1.8:43391` 配对报 `protocol fault`、mDNS 只发现 `192.168.1.8:42385` 且连接被拒；ping 通但 adb 始终连不上，无法真机复核。按红线如实报告，未改导航代码冒充结论。
+- **教训**：①iframe 内的下级跳转必须同步外层导航栈，否则返回会跳过该级直接退到应用中心；②配置缺失要「显式报错」而非「静默兜底」，否则用户以为保存成功、实际整条链路降级；③被 gitignore 的关键开发规约必须在私有分支入库推送，不能只留本地；④真机 adb 配对失败时如实登记阻塞，不与浏览器模拟混为一谈。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。
