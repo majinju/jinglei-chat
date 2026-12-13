@@ -16,7 +16,9 @@
     .aa-avatar-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
     .aa-avatar-row input[type=file] { flex:1; min-width:120px; font-size:12px; }
     .aa-avatar-preview { width:40px; height:40px; border-radius:50%; object-fit:cover; border:1px solid var(--line-strong); }
-    .aa-knowledge-frame { width:100%; height:min(72dvh, 760px); border:1px solid var(--line); border-radius:var(--radius-md); background:var(--bg); }
+    /* 页内分区：复用独立管理页的标记与脚本，但不产生跳转或 iframe */
+    .aa-embedded-panel .ka-wrap, .aa-embedded-panel .ma-wrap { max-width: none; margin: 0; padding: 0; }
+    .aa-embedded-panel [data-from-agents] { display: none !important; }
     .aa-shell { max-width: 1120px; margin: 0 auto; padding: 20px 18px 50px; color: var(--text); }
     .aa-shell.embedded { padding: 14px 16px 40px; }
     .aa-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -100,7 +102,6 @@
     .aa-table .aa-btn { margin: 0 3px 0 0; }
     .aa-table th { background: var(--surface-2); position: sticky; top: 0; z-index: 1; }
     .aa-table tbody tr:hover > td { background: var(--surface-2); }
-    .aa-knowledge-frame { height: min(68dvh, 720px); box-shadow: inset 0 0 0 1px var(--line); }
     @media (max-width: 720px) {
       /* P29 返工：分区标签在窄屏可横向滑动并逐项吸附，触摸目标 ≥44px */
       .aa-tabs { overflow-x: auto; gap: 4px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
@@ -130,8 +131,8 @@
       <button class="aa-tab active" type="button" data-tab="agents">智能体</button>
       <button class="aa-tab" type="button" data-tab="skills">技能</button>
       <button class="aa-tab" type="button" data-tab="mcp">MCP 服务</button>
-      <a class="aa-tab" href="/knowledge-admin.html?from=agents" style="text-decoration:none;display:flex;align-items:center">知识库</a>
-      <a class="aa-tab" href="/model-admin.html?from=agents" style="text-decoration:none;display:flex;align-items:center">模型配置</a>
+      <button class="aa-tab" type="button" data-tab="knowledge">知识库</button>
+      <button class="aa-tab" type="button" data-tab="models">模型配置</button>
       <button class="aa-tab" type="button" data-tab="memories">记忆管理</button>
       <a class="aa-tab" href="/flow-admin.html" style="text-decoration:none;display:flex;align-items:center">流程编排</a>
     </div>
@@ -263,6 +264,10 @@
       </div>
     </section>
 
+
+    <!-- 知识库 / 模型配置：与智能体共用当前页面分区，不跳转、不 iframe -->
+    <section class="aa-panel hidden" data-panel="knowledge"><div class="aa-embedded-panel" id="aaKnowledgeHost"></div></section>
+    <section class="aa-panel hidden" data-panel="models"><div class="aa-embedded-panel" id="aaModelsHost"></div></section>
 
     <!-- 记忆管理（按用户 + 智能体隔离） -->
     <section class="aa-panel hidden" data-panel="memories">

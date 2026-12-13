@@ -233,15 +233,62 @@
     });
   }
 
-  function switchTab(tab) {
+  /**
+   * 知识库/模型配置是控制台的页内分区：复用独立管理页的标记与脚本，
+   * 不跳转、不 iframe。同一分区只装载一次，切换标签只是显示/隐藏。
+   */
+  const EMBEDDED_PANELS = {
+    knowledge: { url: '/knowledge-admin.html', script: '/knowledge-admin-ui.js', selector: '.ka-wrap', styleId: 'aa-ka-style', host: '#aaKnowledgeHost' },
+    models: { url: '/model-admin.html', script: '/model-admin-ui.js', selector: '.ma-wrap', styleId: 'aa-ma-style', host: '#aaModelsHost' },
+  };
+  const panelLoads = new Map();
+  function loadEmbeddedPanel(tab) {
+    const cfg = EMBEDDED_PANELS[tab];
+    if (!cfg) return Promise.resolve();
+    if (panelLoads.has(tab)) return panelLoads.get(tab);
+    const task = (async () => {
+      const res = await fetch(cfg.url, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`分区加载失败（HTTP ${res.status}）`);
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      if (!document.getElementById(cfg.styleId)) {
+        const style = document.createElement('style');
+        style.id = cfg.styleId;
+        style.textContent = Array.from(doc.querySelectorAll('style')).map((s) => s.textContent).join('\n');
+        document.head.appendChild(style);
+      }
+      const wrap = doc.querySelector(cfg.selector);
+      if (!wrap) throw new Error('分区标记缺失，请刷新后重试');
+      wrap.querySelectorAll('[data-from-agents], #kaBack, #maBack, .ka-badge, .ma-badge').forEach((el) => el.remove());
+      const host = $(cfg.host);
+      host.replaceChildren(document.importNode(wrap, true));
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = cfg.script;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('分区脚本加载失败'));
+        document.head.appendChild(script);
+      });
+    })().catch((err) => {
+      panelLoads.delete(tab);
+      const host = $(cfg.host);
+      if (host) host.innerHTML = `<p class="hint">加载失败：${esc(err.message)}</p>`;
+      throw err;
+    });
+    panelLoads.set(tab, task);
+    return task;
+  }
+
+  async function switchTab(tab) {
+    msg('');
     document.querySelectorAll('.aa-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.aa-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
     if (tab === 'memories' && !memLoaded) {
       memLoaded = true;
       void loadMemOptions().then(() => loadMemories()).catch((err) => msg(err.message, true));
     }
-    // P33：知识库/模型配置改为直达独立页面（见顶部同名链接），不再在控制台里嵌 iframe。
-    msg('');
+    if (EMBEDDED_PANELS[tab]) {
+      try { await loadEmbeddedPanel(tab); } catch (err) { msg(err.message, true); }
+    }
   }
 
   function renderDiscoveredTools() {

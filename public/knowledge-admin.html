@@ -40,7 +40,6 @@
   <div class="ka-wrap">
     <div class="ka-head">
       <div><h2>知识库管理</h2><p>为智能体提供可检索的内部文档，勾选 knowledge.search 后即可在对话中调用</p></div>
-      <a class="btn" href="/agent-admin.html" data-from-agents hidden>返回智能体管理</a>
       <span class="ka-badge">RAG</span>
     </div>
     <div id="kaMsg" class="ka-msg"></div>
@@ -80,10 +79,6 @@
   <script>
     if (new URLSearchParams(location.search).get('embed') === '1') {
       document.getElementById('kaBack')?.remove();
-    }
-    if (new URLSearchParams(location.search).get('from') === 'agents') {
-      const back = document.querySelector('[data-from-agents]');
-      if (back) back.hidden = false;
     }
   </script>
   <script src="/theme.js"></script>

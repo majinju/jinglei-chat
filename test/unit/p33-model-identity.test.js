@@ -41,8 +41,19 @@ test('P33：AI 视频为直播式全屏画面 + 文字浮层', () => {
   assert.match(css, /\.ai-call-card-video \.ai-call-log \{[^}]*position: absolute[^}]*height: 45dvh/);
 });
 
-test('P33：智能体控制台不再嵌套 iframe', () => {
+test('P34：知识库/模型配置为控制台页内分区，不跳转不 iframe', () => {
   const html = read('public/agent-admin.html');
-  assert.doesNotMatch(html, /id="aaKnowledgeFrame"|id="aaModelsFrame"/);
-  assert.match(html, /href="\/model-admin\.html\?from=agents"/);
+  const ui = read('public/agent-admin-ui.js');
+  assert.doesNotMatch(html, /<iframe|id="aaKnowledgeFrame"|id="aaModelsFrame"/);
+  assert.doesNotMatch(html, /href="\/(model|knowledge)-admin\.html/);
+  assert.match(html, /data-tab="models"[\s\S]*data-tab="knowledge"/);
+  assert.match(html, /id="aaModelsHost"[\s\S]*id="aaKnowledgeHost"|id="aaKnowledgeHost"[\s\S]*id="aaModelsHost"/);
+  assert.match(ui, /loadEmbeddedPanel/);
+});
+
+test('P34：编辑态选预设不清空字段，空密钥不抹掉凭据', () => {
+  const ui = read('public/model-admin-ui.js');
+  const store = read('lib/model-config.js');
+  assert.match(ui, /editing\s*&&\s*String\(el\.value\)\.trim\(\)/);
+  assert.match(store, /patch\.apiKey.*String\(patch\.apiKey\)\.trim\(\)/);
 });

@@ -9,6 +9,7 @@
   let editingId = null;
   let providers = [];
   let presets = [];
+  let currentProvider = null;
 
   function msg(text, bad = false) {
     const box = $('#maMsg');
@@ -45,8 +46,8 @@
   function fill(p) {
     if (!p) { msg('供应商数据不存在，请刷新后重试', true); return; }
     editingId = p.id;
-    if ($('#maPreset')) $('#maPreset').value = '';
-    if ($('#maPresetNote')) $('#maPresetNote').textContent = '';
+    currentProvider = p;
+    syncPresetSelection(p);
     $('#maName').value = p.name || '';
     $('#maBaseUrl').value = p.baseUrl || '';
     $('#maApiKey').value = '';
@@ -63,6 +64,7 @@
   }
   function reset() {
     editingId = null;
+    currentProvider = null;
     ['#maName', '#maBaseUrl', '#maApiKey', '#maModels'].forEach((s) => { $(s).value = ''; });
     $('#maApiKey').placeholder = '留空且已保存时保持原密钥';
     $('#maEnabled').checked = true;
@@ -72,23 +74,45 @@
     renderFetched([]);
   }
 
-  /** 预设下拉：选中即填名称/Base URL/常见模型，密钥留给用户填。 */
+  /** 编辑既有供应商时回显命中的预设，但绝不覆盖已保存字段。 */
+  function syncPresetSelection(p) {
+    const sel = $('#maPreset'), note = $('#maPresetNote');
+    if (!sel) return;
+    const norm = (u) => String(u || '').replace(/\/$/, '');
+    const hit = presets.find((x) => norm(x.baseUrl) && norm(x.baseUrl) === norm(p?.baseUrl))
+      || presets.find((x) => x.label === p?.name);
+    sel.value = hit?.key || '';
+    if (note) note.textContent = hit?.note || '';
+  }
+
+  /**
+   * 预设下拉：新建时填好名称/Base URL/常见模型；编辑时只补空白字段，
+   * 已保存的字段（尤其密钥掩码提示）必须原样回显，不得清空。
+   */
   function applyPreset(key) {
     const p = presets.find((x) => x.key === key);
     const note = $('#maPresetNote');
     if (!p) { if (note) note.textContent = ''; return; }
-    // P32：保留 editingId——用户常在「编辑」后选预设补全模型列表，
-    // 旧逻辑置 null 会把更新变成新建，撞 name 唯一键报 Duplicate entry。
-    $('#maName').value = p.label;
-    $('#maBaseUrl').value = p.baseUrl || '';
-    $('#maApiKey').value = '';
-    $('#maApiKey').placeholder = p.needKey ? '请输入该供应商的 API Key' : '该供应商无需 API Key';
-    $('#maModels').value = (p.models || []).join('\n');
-    $('#maEnabled').checked = true;
-    $('#maDefault').checked = false;
+    // 保留 editingId：选预设不能把编辑变成新建（否则撞 name 唯一键）。
+    const editing = !!editingId;
+    const fillBlank = (selector, value) => {
+      const el = $(selector);
+      if (el && !(editing && String(el.value).trim())) el.value = value || '';
+    };
+    fillBlank('#maName', p.label);
+    fillBlank('#maBaseUrl', p.baseUrl);
+    fillBlank('#maModels', (p.models || []).join('\n'));
+    if (!editing) {
+      $('#maApiKey').value = '';
+      $('#maApiKey').placeholder = p.needKey ? '请输入该供应商的 API Key' : '该供应商无需 API Key';
+      $('#maEnabled').checked = true;
+      $('#maDefault').checked = false;
+      renderFetched([]);
+    }
     if (note) note.textContent = p.note || '';
-    renderFetched([]);
-    msg(`已选择「${p.label}」预设，请补充 API Key 后保存`);
+    msg(editing
+      ? `已按「${p.label}」补全空白字段；已保存字段与密钥保持不变`
+      : `已选择「${p.label}」预设，请补充 API Key 后保存`);
   }
 
   async function loadPresets() {
@@ -103,6 +127,8 @@
         opt.textContent = p.label;
         sel.appendChild(opt);
       });
+      // 预设接口可能比列表慢；加载完成后补一次编辑态回显。
+      if (currentProvider) syncPresetSelection(currentProvider);
     } catch { /* 预设加载失败不影响手动填写 */ }
   }
 
