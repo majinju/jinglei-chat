@@ -12,6 +12,7 @@
 #   prune [-Duplicates]          服务器无引用镜像清理
 #   verify                       服务器关键端点验收
 #   backup-data                  服务器数据备份
+#   precheck                     本地：测试活清单 --check + 全量单测（§2.5/§4.9）
 # ============================================================
 param(
   [Parameter(Mandatory=$true)][string]$Action,
@@ -37,6 +38,17 @@ function Invoke-Remote([string]$cmd) {
   if ($LASTEXITCODE -ne 0) { throw "远程命令失败: $cmd" }
 }
 
+function Invoke-Precheck {
+  # §2.5/§4.9：发布前跑本地活清单校验 + 全量单测，任一失败中止发布。
+  $nodeCmd = "$env:USERPROFILE\.workbuddy\binaries\node\versions\22.23.4-6\node.exe"
+  if (-not (Test-Path $nodeCmd)) { $nodeCmd = 'node' }
+  & $nodeCmd scripts/dev/gen-test-list.js --check
+  if ($LASTEXITCODE -ne 0) { throw '测试活清单已过期，请先 node scripts/dev/gen-test-list.js' }
+  & $nodeCmd --test test/unit test/integration
+  if ($LASTEXITCODE -ne 0) { throw '本地单测失败，中止发布' }
+  Write-Host 'OK: precheck 通过（活清单 + 单测）'
+}
+
 function New-Package {
   $dir = Split-Path -Parent $Pkg
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -58,12 +70,14 @@ switch ($Action.ToLower()) {
   'upload'      { Send-Package }
   'stage'       { Invoke-Remote "cd $Remote && bash deploy.sh stage $RemotePkg" }
   'deploy' {
+    Invoke-Precheck
     Send-Package
     Invoke-Remote "cd $Remote && bash deploy.sh stage $RemotePkg"
     $flag = if ($Build) { '--build' } else { '' }
     Invoke-Remote "cd $Remote && bash deploy.sh app $flag"
   }
   'oneclick' {
+    Invoke-Precheck
     Send-Package
     Invoke-Remote "cd $Remote && bash deploy.sh stage $RemotePkg"
     $flag = if ($Build) { '--build' } else { '' }
@@ -75,6 +89,7 @@ switch ($Action.ToLower()) {
   'stop'        { Invoke-Remote "cd $Remote && bash deploy.sh stop" }
   'restart'     { Invoke-Remote "cd $Remote && bash deploy.sh restart" }
   'verify'      { Invoke-Remote "cd $Remote && bash deploy.sh verify" }
+  'precheck'    { Invoke-Precheck }
   'backup'      { Invoke-Remote "cd $Remote && bash deploy.sh backup" }
   'backup-data' { Invoke-Remote "cd $Remote && bash deploy.sh backup-data" }
   'restore'     { Invoke-Remote "cd $Remote && bash deploy.sh restore $Arg1" }

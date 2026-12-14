@@ -22,8 +22,18 @@ data/
 *.db-shm
 
 # 本地开发辅助（AI 代理说明、工作记忆），保留在本地不入库
+# §3.5/§5.4：智能体资产只在 private 分支入库，main gitignore 但磁盘保留
 AGENTS.md
 .workbuddy/
+CLAUDE.md
+GEMINI.md
+.agents/
+.trae/
+.claude/
+.codebuddy/
+.cursor/
+.devassist/
+.github/copilot-instructions.md
 
 # 临时部署/构建产物（历史上多次临时改动，均应本地保留不入库）
 Dockerfile.overlay

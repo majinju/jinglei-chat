@@ -386,6 +386,22 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.26 按 AGENTS.md 全书统一执行（2026-12-15）
+
+- **现象**：用户要求「规则文件是新加的、之前没这个规则，现在严格按规则统一执行一遍」：①用推送代码的管理员账号给机器人账号授权；②把规则里 Java 术语全部改成 Node 术语；③规则要求的资产/工单/测试文档全部落地。
+- **根因**：AGENTS.md（sjsj 体例）里的 §2.1/2.2/2.11/2.12 残留 Java（Mockito/Testcontainers/`@ParameterizedTest`/`Test.java`）；§5 薄壳入口、§3.6 同步脚本、§2.12 测试活清单在 Node 项目未落地；§1 工单治理因机器人未授权（`repo` 指向 sjsj）而 blocked；两份 AGENTS.md 内容漂移。
+- **处理**：
+  1. **机器账号授权**：用推送账号 `jingma`（Gitea admin）经 `PUT /repos/jingma/jinglei-chat/collaborators/gitea-bot {permission:write}` 授权，HTTP 204，机器账号从 404→200、permissions `{push:true,pull:true}`。凭据文件 `repo` 改 `jingma/jinglei-chat` 并以等效 600 的最小 ACL 存放。
+  2. **测试规则 Node 化**：§2.1 改 `node:test` + `node:assert` + `mock`、临时实例、`test/integration/`；§2.2 去 Mockito/Testcontainers 措辞；§2.11 改 `<模块>.test.js`、单文件 ≤40 例、`test/<层>/_env.js` 抽公共能力、环境变量注入、`for...of` 数据驱动；§2.12 改 `文件#test名称`。两份 AGENTS.md 同步为字节一致。
+  3. **薄壳入口（§5）**：建技能真源 `.agents/skills/webth-dev-workflow/SKILL.md`（只写流程、坐标引用 §Px），写幂等生成脚本 `.agents/sync-agent-assets.js`（`-Verify` 校验），生成 `CLAUDE.md`/`GEMINI.md`/`.github/copilot-instructions.md`/`.cursor/rules/agents.mdc` + `.trae|.claude|.codebuddy/skills/…` 薄壳。资产按 §3.5 只在 private 跟踪，main gitignore 但磁盘保留（两分支 `-Verify` 均通过）。
+  4. **测试活清单（§2.12）**：`scripts/dev/gen-test-list.js` 从测试源码提取 `test('名称')` 生成 `docs/test/README.md`（381 条，可定位 `文件#用例名`），`--check` 校验过期。
+  5. **工单治理（§1）**：`scripts/ops/sync-gitea-issues.js` 幂等规范化 8 个 open 工单（标题 `[T-编号][分类]`、挂 `2026年12月` 里程碑、恰一优先级 + 状态标签；踩坑：Gitea PATCH 的 `labels` 字段被忽略，须用 `PUT /issues/:n/labels`）；`scripts/ops/reply-gitea-issues.js` 按 §1.7 逐条回复（对号入座+逐条+证据链+人工复核+状态），以 `[gitea-bot 自动回写]` 标记幂等。建 6 个标签 + 当月里程碑。
+  6. **清理（§2.9）**：删 `test/artifacts/` 根目录 49 个过程日志/err/过程截帧，保留各验收目录证据与 `node26-upgrade-backup` 回滚资产。
+- **验证**：本地全量 **402/402**；thin-shell `-Verify` 两分支通过；测试活清单 `--check` 通过；工单脚本二次运行全「跳过」（幂等）；`git remote -v` 核对后双分支推送。
+- **教训**：①NTFS 上 `chmod 600` 无效，收紧 ACL 误把继承规则全删会形成「owner=Administrators、ACL 空」的死锁，管理员也改不了——**Windows 上应只移除特定多余 ACE、保留当前用户/SYSTEM/Administrators，不要 `SetAccessRuleProtection($true,$false)` 清空**；本机 `~/.gitea-bot-cred.json` 因此锁死，凭据已重建到 `.bak.json`（内容一致、ACL 最小），脚本兼容两路径；②Gitea 工单标签必须走 `PUT /issues/:n/labels`，PATCH 的 `labels` 静默忽略；③单一真源要求所有分支的 AGENTS.md 字节一致，漂移本身就是违规。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。
