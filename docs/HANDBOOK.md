@@ -369,6 +369,23 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.25 AGENTS 执行核查与部署脚本补齐（2026-12-15）
+
+- **现象**：用户指出生产服务器 `docker images` 有大量过期镜像（`jinglei-chat:backup-*` 3 个等），质疑「没用脚本部署、AGENTS §4 未严格执行」，要求完整复盘 AGENTS 并删除悬空/无引用重复镜像。
+- **根因（诚实核查）**：
+  1. §4.1 要求根目录唯一 `deploy.ps1` + 服务器 `deploy.sh`，历史上**两个脚本都不存在**——P24~P35 一直手工 `scp` + `docker cp` + `docker commit` + `docker compose up` 部署，§4.5 的「只保留上一次成功版本」无人执行，才堆积备份镜像。这是明确违规，不是脚本执行不到位。
+  2. §0.3/§P6.1 文档未随代码更新：P35 已把远程供应商无密钥改为「拒绝保存」，但 `AGENTS.md` 仍写旧的「空密钥视为不修改 + 回退环境变量」，两份分支副本都已修正。
+  3. §1 工单治理部分无法执行：机器人凭据文件 `~/.gitea-bot-cred.json` 指向 `jingma/sjsj`，对本仓 `jingma/jinglei-chat` 返回 404，且文件权限 644（§1.7 要求 600）；需管理员把 `gitea-bot` 加入本仓并收紧权限后才能按 §1 回写工单。
+  4. §2.11/§2.12/§3.6/§5 的 Java/Mockito/Testcontainers、`.agents/skills` 薄壳、`.devassist` 同步脚本等条款与本项目（Node.js 原生栈）不匹配或未落地，属「未适用/未实现」，未假装已执行。
+- **处理**：
+  1. 新建 `deploy.ps1`（本地唯一入口）与 `deploy.sh`（服务器唯一入口，放到 `/data/webth/deploy.sh`），覆盖 §4.7 生命周期动作（init/base/build/pack/upload/stage/port/app/oneclick/start/stop/restart/status/logs/verify/backup/restore/prune/clean/rmc/del/destroy/backup-data），只操作本 compose 服务，不碰同宿主其它项目容器。`app` 动作内置 `backup`→`cp`→`commit`→`force-recreate`→`verify`。
+  2. `prune` 按引用表（所有容器含 Exited/Created 的 `Image` ID）设保护边界：先删悬空镜像；本项目旧备份按 tag 字典序保留最新一个、其余按 tag 摘除（`docker commit` 父层不可按 ID 强删，父层共享给子镜像不产生额外占用）；`--duplicates` 额外删除「无引用 + 同 ID 多 tag」的公共镜像（可重新 pull）。
+  3. 修正两份 `AGENTS.md`（main 工作副本 + private worktree）的 P6.1 与 P7.3，明确部署唯一入口为 deploy 脚本、镜像清理用 `deploy.sh prune`。
+- **验证**：`deploy.sh status` / `verify` 通过（HTTP 200 + `[MySQL] 已连接` + `[SFU] mediasoup worker 已启动`）；清理后生产 `verify` 仍通过、容器无影响。悬空镜像清理前即为 0；摘除 `jinglei-chat:backup-20261211-2331`、`backup-20261211-2039` 两个陈旧 tag，保留 `:local` 与 `:backup-20261212-2019`。无引用重复镜像删除 3 个：`nginx:1.25-alpine`+daocloud 别名、`milvusdb/milvus:v2.6.0`+daocloud 别名、`nacos/nacos-server:v3.1.1`+daocloud 别名。受保护未删：`bladex/sentinel-dashboard:1.8.6`+1ms 别名、`eclipse-temurin:27-jre` 3 tag（`benma666-sjsj:cloud` 等，容器在用）、`majingju/nocobase:latest`+beta tag（容器在用）。
+- **教训**：①部署手段必须脚本化并入库，手工 `docker commit` 不留清理规则必然堆积镜像；②`docker commit` 产生的旧镜像是现镜像父层，只能按 tag 摘除、不能按 ID 强删；③共享宿主清理镜像必须先建「所有容器引用 ID」保护表，含 Exited/Created 容器；④规约文档改代码后必须同步，否则 AGENTS 与实现相反，后续 AI 会照旧文档做错。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。
