@@ -42,7 +42,7 @@ function render(rows) {
   out += '> 本文件由 `node scripts/dev/gen-test-list.js` 按 AGENTS.md §2.12 自动生成，是**活清单**而非交付物。\n';
   out += '> 每条用例可定位到 `文件#test名称`；新增/删除用例后重跑生成脚本，`--check` 校验是否过期。\n\n';
   out += '## 运行\n\n```bash\nnode --test test/unit          # 单元\nnode --test test/integration   # 集成（需 Docker/临时实例）\n';
-  out += 'DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真实环境（凭据由环境变量注入，见 §P7.2）\n```\n\n';
+  out += 'DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真实环境（凭据由环境变量注入，见 §P8.2）\n```\n\n';
   out += '## 统计\n\n| 层 | 用例数 |\n|---|---:|\n';
   for (const layer of Object.keys(byLayer)) out += `| ${layer} | ${byLayer[layer].length} |\n`;
   out += `| **合计** | **${rows.length}** |\n\n`;

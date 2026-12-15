@@ -8,7 +8,7 @@
 ```bash
 node --test test/unit          # 单元
 node --test test/integration   # 集成（需 Docker/临时实例）
-DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真实环境（凭据由环境变量注入，见 §P7.2）
+DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真实环境（凭据由环境变量注入，见 §P8.2）
 ```
 
 ## 统计

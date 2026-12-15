@@ -49,7 +49,7 @@ case "$ACTION" in
     echo "OK: coturn 已启动"
     ;;
   build)
-    echo "==> 构建 $APP_IMAGE（overlay，参数见 P7.3）"
+    echo "==> 构建 $APP_IMAGE（overlay，参数见 P4.2）"
     APT_MIRROR="${APT_MIRROR:-mirrors.aliyun.com}" \
     NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}" \
     BUILD_JOBS="${BUILD_JOBS:-2}" \
