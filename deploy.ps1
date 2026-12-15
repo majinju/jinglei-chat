@@ -40,11 +40,20 @@ function Invoke-Remote([string]$cmd) {
 
 function Invoke-Precheck {
   # §2.5/§4.9：发布前跑本地活清单校验 + 全量单测，任一失败中止发布。
+  # Windows 下 node --test <目录> 会整目录当单文件跑挂（实测），必须显式枚举测试文件；
+  # 集成测试按 §2.1(b) 仅在本机有 Docker 时加入。
   $nodeCmd = "$env:USERPROFILE\.workbuddy\binaries\node\versions\22.23.4-6\node.exe"
+  if (-not $nodeCmd) { $nodeCmd = 'node' }
   if (-not (Test-Path $nodeCmd)) { $nodeCmd = 'node' }
   & $nodeCmd scripts/dev/gen-test-list.js --check
   if ($LASTEXITCODE -ne 0) { throw '测试活清单已过期，请先 node scripts/dev/gen-test-list.js' }
-  & $nodeCmd --test test/unit test/integration
+  $files = @(Get-ChildItem 'test/unit/*.test.js' | ForEach-Object { $_.FullName })
+  if (Get-Command docker -ErrorAction SilentlyContinue) {
+    $files += @(Get-ChildItem 'test/integration/*.test.js' | ForEach-Object { $_.FullName })
+  } else {
+    Write-Host 'SKIP: 本机无 Docker，跳过集成测试（§2.1b）'
+  }
+  & $nodeCmd --test @files
   if ($LASTEXITCODE -ne 0) { throw '本地单测失败，中止发布' }
   Write-Host 'OK: precheck 通过（活清单 + 单测）'
 }
@@ -53,7 +62,10 @@ function New-Package {
   $dir = Split-Path -Parent $Pkg
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   if (Test-Path $Pkg) { Remove-Item $Pkg -Force }
-  tar -czf $Pkg -C $Root public lib integrations scripts server.js package.json package-lock.json Dockerfile Dockerfile.overlay docker-compose.yml deploy.sh
+  # Dockerfile.overlay 是服务器侧产物，本机可能没有：按存在性过滤，避免 tar 整体失败
+  $paths = @('public','lib','integrations','scripts','server.js','package.json','package-lock.json','Dockerfile','docker-compose.yml','deploy.sh') |
+    Where-Object { Test-Path (Join-Path $Root $_) }
+  tar -czf $Pkg -C $Root @paths
   if ($LASTEXITCODE -ne 0) { throw '本地打包失败' }
   Write-Host "OK: $Pkg"
 }

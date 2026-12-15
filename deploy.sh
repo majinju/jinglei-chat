@@ -58,7 +58,7 @@ case "$ACTION" in
     ;;
   pack|zip)
     STAMP="$(date +%Y%m%d-%H%M%S)"
-    OUT="${2:-$ROOT/dist/jinglei-chat-$STAMP.tgz}"
+    OUT="${1:-$ROOT/dist/jinglei-chat-$STAMP.tgz}"
     mkdir -p "$(dirname "$OUT")"
     tar -czf "$OUT" -C "$ROOT" \
       public lib integrations scripts server.js package.json package-lock.json \
@@ -67,7 +67,8 @@ case "$ACTION" in
     echo "OK: $OUT"
     ;;
   upload|copy|stage)
-    TAR="${2:-}"
+    # 注意：顶部已 shift，这里 $1 才是 tar 路径（曾误写 ${2:-} 导致 stage 永远"未找到部署包"）
+    TAR="${1:-}"
     [[ -n "$TAR" && -f "$TAR" ]] || { echo "FAIL: 未找到部署包"; exit 1; }
     tar -xzf "$TAR" -C "$ROOT"
     echo "OK: 已解包 $TAR"
@@ -104,8 +105,14 @@ case "$ACTION" in
   logs)    dc logs --tail="${2:-100}" "${1:-$APP_SVC}" ;;
   verify)
     # §4.8：验收结论即发布结论，任一失败非零退出。服务器 curl 走失效代理，必须 -u 清空。
-    code=$(env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
-           curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3006/)
+    # §0.7：recreate 后应用要等 MySQL/SFU 初始化完才 listen（实测可达 1 分钟+），轮询就绪最多 60s。
+    code="000"
+    for i in $(seq 1 30); do
+      code=$(env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
+             curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3006/ || true)
+      [[ "$code" == "200" ]] && break
+      sleep 2
+    done
     [[ "$code" == "200" ]] || { echo "FAIL: / HTTP $code"; exit 1; }
     # 启动标记在日志开头，容器长跑后不在 tail 里；用全量日志过滤兜底。
     LOG="$(docker logs "$APP_CONTAINER" 2>&1)"
