@@ -125,6 +125,7 @@ test('#12 native back - 连续 3 轮原生返回每轮都触发 popstate 并回�
       assert.equal(inDuty.state?.__webthNav > 0, true, `R${round} 进入子页应 push 导航历史`);
       assert.equal(inDuty.subOpen, true, `R${round} 应停留在子应用`);
       assert.match(inDuty.frameUrl, /\/duty\.html\?embed=1/, `R${round} iframe 应加载客服中心`);
+      if (round === 1) await page.screenshot({ path: path.join(ARTIFACTS, 'r1-before-back.png') });
 
       await page.evaluate(() => history.back());
       await page.waitForFunction((before) => window.__pops.length > before, inDuty.pops, { timeout: 5000 })
@@ -136,6 +137,7 @@ test('#12 native back - 连续 3 轮原生返回每轮都触发 popstate 并回�
       assert.deepEqual(out.stack, [], `R${round} 导航栈应清空`);
       assert.equal(out.subOpen, false, `R${round} 应收起子应用`);
       assert.equal(out.frameUrl, 'about:blank', `R${round} iframe 应被卸载`);
+      if (round === 1) await page.screenshot({ path: path.join(ARTIFACTS, 'r1-after-back.png') });
       // 联合会话历史未被 iframe 污染：返回不应让 history.length 增长
       assert.ok(out.len <= inDuty.len, `R${round} 返回后历史长度异常增长 ${inDuty.len} -> ${out.len}`);
       await pause(750); // 跨过 popstate 的 lastBackAt 去重窗口，模拟人工逐轮点击
