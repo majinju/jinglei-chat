@@ -426,6 +426,17 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.29 移动端相册灰色占位图：base64 文本被当图片写盘（2026-12-15，工单 #13）
+
+- **现象**：工单 #13 截图显示华为相册里 `Documents/JingleiChat/files` 下名为 `10cpyu9` 的「PNG」显示灰色占位图，用户描述为「反复生成空文件、图片导致相册混乱」。真机同名文件实为 `1ocpyu9.png`，586224 字节——并非空文件。
+- **根因（关键发现）**：`public/native-bridge.js` 的 `writeFile()` 传了 `encoding: 'base64'`，但 Capacitor Filesystem 的 `Encoding` 枚举只有 `utf8`/`ascii`/`utf16`（`node_modules/@capacitor/filesystem/dist/esm/definitions.js`），**没有 base64**。插件把 base64 字符串按文本原样写盘：真机拉文件头是 `iVBORw0KGgoAAAANSUhEUgAABQAAAALQCAIAAABA...`，`Buffer.from(text,'base64')` 得到 439668 字节合法 PNG（1280×720）。相册按 `.png` 解码这段 ASCII 文本失败 → 灰色占位图。文件名 `1ocpyu9` = `hashUrl()` 的 djb2 base36 输出，正是 `cacheAsset()` 的写入命名。（同处 `readFile()` 也传了非法 `encoding:'base64'`，一并修正。）
+- **处理**：两批提交。`678effc` 先补两条防线：`cacheAsset()` 拒绝 0 字节 blob 落盘；`init()`（生产经 `chat.js setMyUserId()` 调用）写 `.nomedia` 隔离缓存目录并清理 0 字节文件。`58e8e72` 修真因：`writeFile()`/`readFile()` 省略 `encoding`（插件默认把 base64 解码成二进制、读取默认返回 base64），`nativeCacheHygiene()` 改为按 localStorage 标记 `jinglei-native-cache-v2` 一次性清理历史缓存。新增 `test/unit/local-store-cache.test.js` 7 条用例（先写失败用例：`encoding:'base64'`、历史伪图片未清理、迁移未持久化 3 条失败，修复后全绿）。
+- **验证**：①单测 372/372、活清单 401 条 `--check` 通过；②两次 `deploy.ps1 deploy` 全绿：precheck → verify（HTTP 200+MySQL+SFU）→ acceptance 29/29；③真机（Android，`com.jinglei.chat.web`，WiFi 192.168.1.8）：force-stop 重启后 `.nomedia`（0 字节）出现在 `Documents/JingleiChat`、灰色占位图 `1ocpyu9.png` 已删除；CDP 注入带 `?verify=` 的新 URL 调 `cacheAsset()`，新写文件 `1lw0ruu.jpg` 魔数 `ff d8 ff e0 00 10 4a 46`（JFIF 真 JPEG），不再是 base64 文本；聊天页图片消息正常显示，截图留存。
+- **边界**：目录内遗留 `1eb9200.bin`/`tleliz.txt` 仍是历史 base64 文本；真机 Capacitor `readdir` 看不到它们（`stat` 可见、`rmdir` 在公共 Documents 下报 unknown error），但它们非图片、且目录已由 `.nomedia` 屏蔽，不再污染相册。
+- **教训**：①Capacitor Filesystem 的 base64 数据要**省略** `encoding` 才会解码写盘，`encoding:'base64'` 是非法枚举值却静默写成文本；②相册灰色占位先查文件头魔数再查文件大小，别被「空文件」表象带偏；③真机 `readdir` 会漏列 `stat` 可见的文件，缓存清理不能把 `readdir` 结果当全集；④本缺陷在 Web 层，部署即生效无需重打包 APK，但**原生文件系统产物必须真机拉取验证**，单元 mock 只能证明参数正确。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。
