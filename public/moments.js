@@ -52,8 +52,8 @@
     });
   }
 
-  // 单张图片二进制上传，换取服务端 URL（data URL 会被 64KB body 上限拒绝）
-  async function uploadImage(blob) {
+  // 单个媒体文件二进制上传，换取服务端 URL（data URL 会被 64KB body 上限拒绝）
+  async function uploadMedia(blob) {
     const res = await fetch('/api/moments/upload', {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob,
     });
@@ -61,6 +61,10 @@
     if (!res.ok) throw new Error(data.message || '图片上传失败');
     return data.url;
   }
+
+  // T-7：视频 URL 识别（mp4/webm/mov 后缀）
+  function isVideoUrl(src) { return /\.(mp4|webm|mov)$/i.test(String(src || '')); }
+  function isVideoFile(f) { return /^video\//i.test(f.type || '') || /\.(mp4|webm|mov)$/i.test(f.name || ''); }
 
   // ---------- 灯箱 ----------
   let lbSrcs = [];
@@ -111,10 +115,16 @@
   }
 
   // ---------- 渲染 ----------
+  function mediaItemHtml(src, i) {
+    // T-7：视频动态用 <video> 内联播放，图片仍走灯箱
+    return isVideoUrl(src)
+      ? `<video class="mp-video" data-mp-video="${i}" src="${esc(src)}" controls preload="metadata" playsinline></video>`
+      : `<img class="mp-img" data-mp-img="${i}" src="${esc(src)}" alt="">`;
+  }
   function imageGridHtml(images) {
     if (!images.length) return '';
     const cls = images.length === 1 ? 'mp-grid one' : images.length === 2 || images.length === 4 ? 'mp-grid two' : 'mp-grid';
-    return `<div class="${cls}">${images.map((src, i) => `<img class="mp-img" data-mp-img="${i}" src="${esc(src)}" alt="">`).join('')}</div>`;
+    return `<div class="${cls}">${images.map(mediaItemHtml).join('')}</div>`;
   }
 
   function postHtml(p) {
@@ -258,7 +268,9 @@
     if (!box) return;
     box.innerHTML = previewImages.map((src, i) => `
       <span class="mp-preview-item">
-        <img src="${esc(src)}" alt="">
+        ${isVideoUrl(src)
+          ? `<video src="${esc(src)}" muted preload="metadata" playsinline></video><span class="mp-preview-tag">视频</span>`
+          : `<img src="${esc(src)}" alt="">`}
         <button type="button" data-rm-img="${i}" title="移除">×</button>
       </span>`).join('');
     box.querySelectorAll('[data-rm-img]').forEach((b) => b.addEventListener('click', () => {
@@ -273,25 +285,37 @@
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); publish(); }
     });
     el('momentsRefresh')?.addEventListener('click', load);
-    el('momentsImages')?.addEventListener('change', async (e) => {
-      const files = [...(e.target?.files || [])].slice(0, 9 - previewImages.length);
-      e.target.value = '';
+    // T-7：选择图片/视频后上传（视频跳过压缩，原样上传）
+    async function addMomentFiles(fileList) {
+      const files = [...(fileList || [])].slice(0, 9 - previewImages.length);
       if (!files.length) return;
       const countEl = el('momentsImgCount');
-      if (countEl) countEl.textContent = '图片上传中…';
+      if (countEl) countEl.textContent = '上传中…';
       try {
         for (const f of files) {
           if (previewImages.length >= 9) break;
-          const blob = await compressImage(f);
+          const blob = isVideoFile(f) ? f : await compressImage(f);
           if (!blob) continue;
-          const url = await uploadImage(blob);
+          const url = await uploadMedia(blob);
           previewImages.push(url);
         }
       } catch (err) {
-        alert(err.message || '图片上传失败');
+        alert(err.message || '上传失败');
       } finally {
         renderPreview();
       }
+    }
+    el('momentsImages')?.addEventListener('change', async (e) => {
+      const files = [...(e.target?.files || [])];
+      e.target.value = '';
+      await addMomentFiles(files);
+    });
+    // T-7：发布框支持 Ctrl+V 粘贴截图/视频直接上传
+    el('momentsText')?.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (!files.length) return;
+      e.preventDefault();
+      void addMomentFiles(files);
     });
   }
 

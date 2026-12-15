@@ -15,10 +15,10 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 
 | 层 | 用例数 |
 |---|---:|
-| (a) 单元 | 350 |
+| (a) 单元 | 361 |
 | (b) 集成 | 10 |
 | (c) 真实环境 | 21 |
-| **合计** | **381** |
+| **合计** | **392** |
 
 ## (a) 单元
 
@@ -92,6 +92,17 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | `unit:auth#auth: 演示模式 sendCode 返回 devCode 供页面显示` | auth: 演示模式 sendCode 返回 devCode 供页面显示 |
 | `unit:auth#auth: 忘记密码——未注册邮箱被拒，注册邮箱可收重置码` | auth: 忘记密码——未注册邮箱被拒，注册邮箱可收重置码 |
 | `unit:auth#auth: 重置密码——新密码生效、旧密码失效、会话全部吊销` | auth: 重置密码——新密码生效、旧密码失效、会话全部吊销 |
+| `unit:chat-video#T-7 mediaKind：mp4/webm 魔数识别，图片与随机数据不误判` | T-7 mediaKind：mp4/webm 魔数识别，图片与随机数据不误判 |
+| `unit:chat-video#T-7 聊天上传：mp4 标记 video=true 且按 mp4 存储` | T-7 聊天上传：mp4 标记 video=true 且按 mp4 存储 |
+| `unit:chat-video#T-7 聊天上传：webm 同样识别为视频` | T-7 聊天上传：webm 同样识别为视频 |
+| `unit:chat-video#T-7 聊天上传：图片识别不被破坏（回归）` | T-7 聊天上传：图片识别不被破坏（回归） |
+| `unit:chat-video#T-7 聊天文件读取：mp4 内联响应 Content-Type=video/mp4 可供 <video> 播放` | T-7 聊天文件读取：mp4 内联响应 Content-Type=video/mp4 可供 <video> 播放 |
+| `unit:chat-video#T-7 聊天上传：危险扩展名仍被拒绝（回归）` | T-7 聊天上传：危险扩展名仍被拒绝（回归） |
+| `unit:chat-video#T-7 朋友圈上传：mp4 可上传并返回视频 URL` | T-7 朋友圈上传：mp4 可上传并返回视频 URL |
+| `unit:chat-video#T-7 朋友圈上传：webm 可上传` | T-7 朋友圈上传：webm 可上传 |
+| `unit:chat-video#T-7 朋友圈读取：视频按 video/mp4 内联返回` | T-7 朋友圈读取：视频按 video/mp4 内联返回 |
+| `unit:chat-video#T-7 朋友圈上传：非白名单垃圾数据仍被拒绝（回归）` | T-7 朋友圈上传：非白名单垃圾数据仍被拒绝（回归） |
+| `unit:chat-video#T-7 前端契约：三处发图入口接受 video/*，气泡有视频渲染分支` | T-7 前端契约：三处发图入口接受 video/*，气泡有视频渲染分支 |
 | `unit:chat#chat: 群聊发送落库并广播给房间成员` | chat: 群聊发送落库并广播给房间成员 |
 | `unit:chat#chat: 群聊历史返回` | chat: 群聊历史返回 |
 | `unit:chat#chat: 私聊需互为好友，在线直推 + 离线落库` | chat: 私聊需互为好友，在线直推 + 离线落库 |

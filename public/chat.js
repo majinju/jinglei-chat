@@ -125,6 +125,9 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     let body = '';
     if (msg.kind === 'image') {
       body = `<img class="chat-img" src="${esc(msg.content)}" alt="图片" loading="lazy" data-img-idx="${index}" data-img-scope="${esc(list || 'dm')}">`;
+    } else if (msg.kind === 'video') {
+      const meta = msg.meta || {};
+      body = `<video class="chat-video" controls preload="metadata" playsinline src="${esc(fileUrl(msg.content, meta.name || 'video.mp4', false))}"></video>`;
     } else if (msg.kind === 'file') {
       const meta = msg.meta || {};
       body = `<div class="chat-file">📎 <a href="${esc(fileUrl(msg.content, meta.name || 'file'))}" download="${esc(meta.name || 'file')}">${esc(meta.name || '文件')}</a> ${meta.size ? `(${formatSize(meta.size)})` : ''}</div>`;
@@ -137,7 +140,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const rows = files.map((f) => {
         const p = Math.min(100, Math.max(0, Number(f.progress) || 0));
         const isImg = f.image || /^image\//i.test(f.mime || '');
-        const thumb = isImg && f.localUrl ? `<img class="chat-upload-thumb" src="${esc(f.localUrl)}" alt="">` : '';
+        const isVid = f.video || /^video\//i.test(f.mime || '');
+        const thumb = (isImg || isVid) && f.localUrl
+          ? `<${isVid ? 'video muted playsinline' : 'img'} class="chat-upload-thumb" src="${esc(f.localUrl)}" alt=""></${isVid ? 'video' : 'img'}>`
+          : '';
         return `<div class="chat-upload-row">
           ${thumb}
           <span class="chat-upload-name">${esc(f.name || '文件')}<small>${formatSize(f.size)}</small></span>
@@ -151,20 +157,24 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       </div>`;
     } else if (msg.kind === 'files' && Array.isArray(msg.meta?.files) && msg.meta.files.length) {
       const files = msg.meta.files;
+      const isVideoItem = (f) => f && (f.video || /^video\//i.test(f.mime || '') || /\.(mp4|webm|mov)$/i.test(f.url || ''));
       const images = files.filter((f) => f && (f.image || /^image\//i.test(f.mime || '')));
+      const videos = files.filter(isVideoItem);
       const thumbs = images.slice(0, 9).map((f) =>
-        `<img class="chat-merge-thumb" src="${esc(f.url)}" alt="${esc(f.name || '图片')}" loading="lazy" data-url="${esc(f.url)}">`).join('');
+        `<img class="chat-merge-thumb" src="${esc(f.url)}" alt="${esc(f.name || '图片')}" loading="lazy" data-url="${esc(f.url)}">`).join('')
+        + videos.slice(0, 9 - Math.min(images.length, 9)).map((f) =>
+          `<video class="chat-merge-thumb chat-merge-video" src="${esc(f.url)}" controls preload="metadata" muted playsinline></video>`).join('');
       const rows = files.map((f) =>
         `<a class="chat-merge-file" href="${esc(fileUrl(f.url, f.name || 'file'))}" download="${esc(f.name || 'file')}" data-url="${esc(f.url)}" data-name="${esc(f.name || 'file')}" data-size="${Number(f.size) || 0}">📎 <span>${esc(f.name || '文件')}</span><small>${formatSize(f.size)}</small></a>`).join('');
       body = `<div class="chat-merge" data-merge="1">
         <div class="chat-merge-head">
-          <span>📦 ${files.length} 个附件${images.length ? `（${images.length} 张图片）` : ''}</span>
+          <span>📦 ${files.length} 个附件${images.length ? `（${images.length} 张图片` : ''}${videos.length ? `${images.length ? '、' : '（'}${videos.length} 个视频` : ''}${images.length || videos.length ? '）' : ''}</span>
           <span class="chat-merge-actions">
             <button type="button" class="chat-merge-download" title="下载全部附件">下载全部</button>
             <button type="button" class="chat-merge-toggle">展开</button>
           </span>
         </div>
-        ${images.length ? `<div class="chat-merge-grid">${thumbs}</div>` : ''}
+        ${images.length || videos.length ? `<div class="chat-merge-grid">${thumbs}</div>` : ''}
         <div class="chat-merge-list hidden">${rows}</div>
       </div>`;
     } else if (msg.kind === 'voice') {
@@ -245,6 +255,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     }
     if (last.kind === 'voice') return `${prefix}[语音] ${formatVoiceDuration(last.meta?.durationMs || 0)}`;
     if (last.kind === 'image') return `${prefix}[图片]`;
+    if (last.kind === 'video') return `${prefix}[视频]`;
     if (last.kind === 'file') return `${prefix}[文件]`;
     if (last.kind === 'files') return `${prefix}[${last.meta?.count || last.meta?.files?.length || 0}个附件]`;
     if (last.kind === 'agent-action') return `${prefix}[工具：${String(last.meta?.summary || '').slice(0, 40)}]`;
@@ -404,7 +415,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         files.forEach((f, i) => setTimeout(() => downloadAttachment(f.url, f.name), i * 180));
         say(`已开始下载 ${files.length} 个附件`);
       });
-      const thumbs = [...box.querySelectorAll('.chat-merge-thumb')];
+      // T-7：视频缩略图自带 controls 内联播放，只把图片放进灯箱序列
+      const thumbs = [...box.querySelectorAll('img.chat-merge-thumb')];
       thumbs.forEach((img) => img.addEventListener('click', () => {
         const srcs = thumbs.map((t) => t.dataset.url || t.src);
         openLightbox(srcs, Math.max(0, srcs.indexOf(img.dataset.url || img.src)));
@@ -834,7 +846,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const conv = state.dmList.find((c) => Number(c.peerId) === id);
       if (conv) conv.unread = (conv.unread || 0) + 1;
       else state.dmList.unshift({ peerId: id, peer: { name: friendName(id) }, unread: 1, last: null });
-      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'voice' ? '[语音]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : msg.kind === 'agent-action' ? `[工具：${String(msg.meta?.summary || '').slice(0, 40)}]` : String(msg.content || '').slice(0, 60);
+      const body = msg.kind === 'image' ? '[图片]' : msg.kind === 'video' ? '[视频]' : msg.kind === 'voice' ? '[语音]' : msg.kind === 'files' ? `[${msg.meta?.count || msg.meta?.files?.length || 0}个附件]` : msg.kind === 'file' ? '[文件]' : msg.kind === 'agent-action' ? `[工具：${String(msg.meta?.summary || '').slice(0, 40)}]` : String(msg.content || '').slice(0, 60);
       // P10：同一条消息只弹一次；关闭浏览器消息通知后完全静默（未读数仍更新）
       const senderLabel = agentOf(msg.senderId)?.name || friendName(id);
       announceMessage(senderLabel, body, `${senderLabel}：${body}`, id);
@@ -1952,7 +1964,8 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         status: 'uploading',
         files: list.map((f) => ({
           name: f.name, size: f.size, mime: f.type || 'application/octet-stream',
-          image: /^image\//i.test(f.type || ''), progress: 0, localUrl: URL.createObjectURL(f),
+          image: /^image\//i.test(f.type || ''), video: /^video\//i.test(f.type || ''),
+          progress: 0, localUrl: URL.createObjectURL(f),
         })),
       },
     };
@@ -1988,6 +2001,11 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
           if (scope === 'room') sendRoom('image', item.url, { name: item.name });
           else if (scope === 'grp') sendGroup('image', item.url, { name: item.name });
           else sendDm('image', item.url, { name: item.name });
+        } else if (item.video) {
+          const meta = { name: item.name, size: item.size, mime: item.mime };
+          if (scope === 'room') sendRoom('video', item.url, meta);
+          else if (scope === 'grp') sendGroup('video', item.url, meta);
+          else sendDm('video', item.url, meta);
         } else {
           sendFile(item.url, item.name, item.size, scope, item.mime);
         }
@@ -2361,6 +2379,13 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       if (input) input.value = '';
     });
     bindMultilineSubmit(el('meetChatInput'), meetForm);
+    // T-7：会议聊天也支持 Ctrl+V 粘贴截图/视频直接发送
+    el('meetChatInput')?.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (!files.length) return;
+      e.preventDefault();
+      void sendChatFiles(files, true);
+    });
     el('meetChatEmojiBtn')?.addEventListener('click', () => {
       const picker = el('meetChatEmojiPicker');
       if (!picker) return;
