@@ -402,6 +402,16 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.27 客服返回真机复核闭环：旧 APK 才是元凶（2026-12-15）
+
+- **现象**：用户再给真机配对 `192.168.1.8:42979 / 733329`，要求继续 P34/P35 一直阻塞的「客服中心系统返回多次后空白页」真机复核。
+- **根因（关键发现）**：配对成功、设备连上、页面停在生产首页并已登录，但物理返回键 `adb shell input keyevent 4` 在客服页**完全没被消费**——CDP 探针显示无 `popstate`、无 `jinglei-android-back` 事件、`WebthNavigation.back` 调用 0 次，栈仍 `[appframe]`。查 `dumpsys package`：`lastUpdateTime=2026-11-25 12:33:37`，即真机装的是**返回键修复（P31/P46 OnBackPressedCallback）之前的旧原生壳**。这正是「Web 逻辑改了部署即生效，原生壳逻辑必须重打包 APK」的坑：真机跑旧代码，物理返回被 Capacitor BridgeActivity 吞掉、到不了 JS——表现为「返回没反应」，多试几次或叠加旧代码竞态才是用户说的空白页。
+- **处理**：用 JDK21 + `gradlew assembleDebug --offline --max-workers=1`（`-Xmx` 临时降 384m，构建后恢复 1536m）重建 APK（`app-debug.apk` 4.9MB，含 P46 修复）；旧包与新包签名不同（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），先 `adb uninstall` 再 `adb install -r`，装后 `versionName=1.1`、`lastUpdateTime=2026-12-15 10:41`。新包清空数据，用体验账号 `19900000001` 真实输入重新登录（`Input.insertText` + 点击提交；登录 API 直连验证 200，node 请求须绕开本机失效代理）。设置 `screen_off_timeout` 为常亮避免 WiFi 休眠打断 adb。
+- **验证（真机物理键，新 APK）**：①`test/manual/duty-back-device.js` 客服中心连续 **5 轮** `KEYCODE_BACK` → 每轮 `R1~R5 RESULT OK`：进入时栈 `[appframe]`、iframe=duty.html，返回后栈清空、`appsView` 隐藏(`display:none`)、`mobileMain=false`、iframe=`about:blank`，截图显示「应用中心」分组列表；②`test/manual/duty-back-flash-state.js` **3 轮 × 5 时点（0/80/200/400/700ms）共 15 帧**，每帧 DOM 状态判据全部 OK（body 为「应用中心|沟通协作|独立打开…」，无瞬态空白）。产物 `test/artifacts/p32-duty-back/`（5 张最终态）与 `test/artifacts/p32-duty-back-flashstate/`（15 张时序帧）。**结论：当前生产 Web + 重打包原生壳在真机上无空白页，需求闭环。**
+- **教训**：①真机返回键异常先查 APK `lastUpdateTime` 是否含修复——原生壳逻辑 Web 部署不会自动生效，必须重打包安装；②物理返回「没反应」与「空白页」可能是同一旧包问题的两种表现，先用 CDP 探针（`popstate`/自定义事件/`back()` 调用计数）定位事件到没到 JS，别急着改导航代码；③签名不同的旧包只能卸载重装，会清数据需重新登录；④时序截帧要用 DOM 状态做文本判据（图像易被去重/缓存干扰），`#` 时点对齐 `Date.now()` 而非累加 sleep；⑤整个复核不改任何导航源码——问题是设备没装新包，不是代码缺陷。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。
