@@ -115,20 +115,122 @@ voice-turn 回包：旧 6 字段（text/reply/audio/contentType/...）+ 证据�
 
 ## 第 8 章 语音/视频通话链路
 
-一次通话一轮的完整链路（半双工、像电话一样连续）：
+> 本章是工单 #3 的整体复盘（2026-12-15）。**先分清两条完全不同的链路**：真人之间走 WebRTC 点对点（不经过大模型），人与智能体之间走 HTTP 级联（ASR→LLM→TTS）。用户口中的「视频通话」在这两条链路里表现相似、实现完全不同，排障时先定位是哪一条。
+
+### 8.1 两条链路总览
+
+| 维度 | A. 真人 1:1 通话 | B. 智能体语音/视频通话 |
+|---|---|---|
+| 入口 | 通讯录点语音/视频 → `callDmPeer()` → `VoiceClient._callFriend()` | 私聊点语音/视频 → `chat.js startAiCall()` |
+| 对端 | 真人好友（好友校验） | 智能体（`account_type=3`，禁登录、自动加好友） |
+| 传输 | WebSocket 信令 + WebRTC 点对点媒体 | HTTP `POST /api/agents/voice-turn` 整段请求/响应 |
+| 媒体流向 | 双向全双工，浏览器直接传音轨/视轨 | 半双工轮流：用户说完→上传音频→下载合成语音 |
+| 是否过大模型 | 否 | 是（ASR→LLM→TTS） |
+| 核心文件 | `public/core/voice-client.js`、`lib/signaling.js` | `public/chat.js`、`lib/agent/api.js` |
+| 多人形态 | 群通话/会议复用 SFU（mediasoup）或 Mesh | 无多人，仅 1:1 |
+
+### 8.2 链路 A：真人通话（WebRTC 点对点）
+
+架构图：
 
 ```
-前端说话 → VAD 断句（可配 AI_VAD_SILENCE_MS，默认 700ms；点波形/空格可立即成句）
-        → encodeWav → POST /api/agents/voice-turn {audio, question?, frame?}
-后端     → ASR（harness 本地优先，云端回退）→ 视频帧 describeVideoFrame（vision:true）
-        → engine.reply（注入历史记忆 + 视觉观察）→ LLM
-        → toSpeechText 清洗 Markdown → TTS（harness /api/v1/voice/tts）→ base64 audio
-前端     → new Audio('data:audio/mpeg;base64,...').play() → 文字落库（meta.voiceCall）
+        ┌──────────── WebSocket 信令（/ws，服务端信令中继）────────────┐
+        │                                                          │
+  主叫浏览器                                                  被叫浏览器
+  VoiceClient                                                 VoiceClient
+        │ 1 call-friend{userId,video}                               │
+        │ ──────────► server.js/ws ──calling/incoming─────────────► │
+        │ 2 accepted                                                │
+        │ ◄───────────────────────────────── accept ─────────────── │
+        │ 3 offer(SDP) ──────── server 转发 ──────────────────────► │
+        │ 4 answer(SDP) ◄────── server 转发 ─────────────────────── │
+        │ 5 ice×N 双向转发（STUN 打洞：stun.miwifi / google）        │
+        ╞═══════════ WebRTC 点对点媒体（音轨/视轨直连）═══════════════╡
+        │ 6 hangup / call-end（落库通话记录）                        │
 ```
 
-**统一服务**：`asr-provider.js` / `tts-provider.js` 统一，共享 harness JWT（`harness-session.js` 401 续期）。ASR `ASR_PROVIDER` 三选一：`local`（harness faster-whisper，容器跨 bridge 填宿主内网 IP:8098）/ `cloud`（智谱）/ `qwen`（**P32 生产在用**，阿里云 `qwen3-asr-flash`，OpenAI 兼容 chat + `input_audio` data URI，`lib/agent/qwen-asr.js`，实测首轮 5.5s/后续 ~0.95s、识别准确，失败回退本地）。TTS `TTS_PROVIDER` 三选一：`local` / `cloud`（智谱余额不足不可用）/ `qwen`（**P31 生产在用**，阿里云百炼专属端点，`lib/agent/qwen-tts.js`，失败回退本地，实测 1.95s）。配置走 `.env`（`ASR_QWEN_*` / `TTS_QWEN_*`）。诊断端点 `GET /api/agents/voice/config`（只布尔/路径，无密钥）与 `/voice/modes`（共享 JWT 代理）。
+技术要点：
+- **信令状态机**（`voice-client.js onMessage`）：`welcome` 分配终端编号 → `calling/incoming` → `accepted` → `offer/answer` → `ice` 排队直到 remoteDescription 就绪 → `connected`（`onconnectionstatechange`）。
+- **媒体采集**（`_ensureMic`）：`getUserMedia({audio:{echoCancellation,noiseSuppression,autoGainControl}, video: withVideo?{ideal 640×480}:false})`；摄像头被拒自动降级纯语音。
+- **NAT 穿透**：只配 STUN，无 TURN；`_iceFailToast()` 从 `getStats()` 分类诊断（无候选 / STUN 不通 / 对称 NAT），给出可操作建议。跨网通话可能需要自建 TURN（README 第二节）。
+- **健壮性**：接听即申请 `wakeLock` + 设 `audioSession.type='voice-communication'`；前后台 `sleep/wake`（原生壳由 Activity 生命周期权威接管）；后台候选冻死回前台 `iceRestart` 重协商；5s 健康检查 + 25s 连接超时 + 30s/95s 振铃超时收尾。
+- **多人**：群通话/会议复用 `lib/sfu.js`（mediasoup，独立 worker 进程，按需启动）或 Mesh；与 1:1 互斥。
 
-**耗时与提速**：一轮 = 断句等待 + ASR + 视觉 + LLM + TTS，全串行。**生产实测**（去代理分段计时，详见 13.9）：断句 0.7s、本地 ASR 热身后 3.2s（冷启动 30s）、本地 TTS 2.5s，而 **`glm-5.3-flash` 思考后首句 16~26s 才是真瓶颈**；云端 ASR/TTS 因账户余额不足不可用。已落地：断句 900→700ms 可配、立即发送入口（点波形/空格/回车）、**主模型切 `glm-5.3-flashx`（首句约 6s，快近 4 倍）**、请求发出即播 Web Audio「收到」提示音消除思考期死寂。**关键约束**：flashx 不支持图片输入，视频画面识别的视觉模型只能用 flash，不要配 flashx。待做：LLM 流式首句 + 逐句 TTS 播放队列、ASR 流式、TTS 缓存；端到端实时语音（对标豆包 <1s）需架构级改造。
+### 8.3 链路 B：智能体语音/视频通话（HTTP 级联，工单 #3 复盘主体）
+
+架构图：
+
+```
+  浏览器（public/chat.js）
+  ┌─────────────────────────────────────────────────────────┐
+  │ getUserMedia → AudioContext + ScriptProcessor(4096)     │
+  │ → VAD(RMS>0.035, 静音1100ms断句) → encodeWav            │
+  │ → 点波形/空格立即成句(flushAiVoice)                       │
+  │ → playAiAckTone()「收到」音（消除思考期死寂）             │
+  └──────────────────────┬──────────────────────────────────┘
+                         │ POST /api/agents/voice-turn
+                         │ {audio(base64), mimeType, question?, frame?(640宽JPEG)}
+                         ▼
+  服务端（lib/agent/api.js voice-turn）—— 一轮全串行
+  ┌─────────────────────────────────────────────────────────┐
+  │ ① ASR  asr-provider.transcribe                          │
+  │      qwen → 本地harness(faster-whisper) → 云端智谱(回退)  │
+  │ ② 用户话语落库 convId=dm:min:max, meta.voiceAsr          │
+  │ ③ 视频帧 describeVideoFrame（visionModel=flash，仅视频轮）│
+  │      观察并入系统提示；失败降级纯语音(visionCode)         │
+  │ ④ engine.reply：历史(≤20) + memory(≤50) + 视觉观察      │
+  │      → resolveModel(agent.model) → LLM.chat（多轮工具）  │
+  │ ⑤ 回复落库 meta.voiceCall                               │
+  │ ⑥ toSpeechText 清洗 Markdown → tts-provider.synthesize  │
+  │      qwen(百炼专属端点) → 本地harness → 云端智谱(回退)    │
+  └──────────────────────┬──────────────────────────────────┘
+                         │ 200 {text, reply, audio(base64), contentType,
+                         │      turn, historyCount, asrCode, ttsCode, degraded, model…}
+                         ▼
+  浏览器：new Audio('data:...;base64').play()
+          playSeq 代次 + playing 标志防回音误判，busy 直到 ended/error
+          通话记录 + 证据字段挂 data-* 供双端截图核对
+```
+
+时序图（一轮对话，视频态多一步③）：
+
+```
+ 用户      浏览器/VAD    voice-turn     ASR(qwen)    视觉(flash)    engine.reply+LLM    TTS(qwen)
+  │ 说话       │             │              │              │                │                │
+  │──────────►│ RMS>0.035    │              │              │                │                │
+  │ 停顿1100ms│ 成句         │              │              │                │                │
+  │           │ ACK音♪       │              │              │                │                │
+  │           │──POST───────►│              │              │                │                │
+  │           │              │─transcribe──►│              │                │                │
+  │           │              │◄─text~0.95s──│              │                │                │
+  │           │              │ [视频帧? ────────────────►观察~数秒◄──────────]                │
+  │           │              │─────────────────────────────reply(历史+记忆+视觉)─────────────►│
+  │           │              │              │              │     首句~6s(flashx)             │
+  │           │              │◄────────────────────────────reply + historyCount──────────────│
+  │           │              │─清洗→合成─────────────────────────────────────────────────────►│
+  │           │              │◄────────────────────────────audio~1.95s────────────────────────│
+  │           │◄─200 audio+证据│              │              │                │                │
+  │ 听到回复  │──Audio.play() │              │              │                │                │
+```
+
+技术要点与代码事实：
+- **VAD 断句**：`AI_VAD_SILENCE_MS` 默认 **1100ms**（P32 从 700ms 调回——中文自然停顿/思考会被 700ms 切断）；点波形/空格立即成句。`hasAudibleSamples()` 过滤纯静音，`encodeWav()` 首尾各补 120ms 提升 ASR 完整度。
+- **播放期防误判**（P32 关键修复）：`aiCall.playing` + `playSeq` 代次——播放期间扬声器回音被麦克风采到也不会 `pause()` 掉音频、不提前释放 busy，只认用户主动打断（点波形/空格）；否则表现为「只播一点」。
+- **统一 ASR/TTS 服务**：`asr-provider.js` / `tts-provider.js` 共享 harness JWT（`harness-session.js` 401 续期重试）。ASR `ASR_PROVIDER` 三选一：`local`（harness faster-whisper，宿主内网 IP:8098）/ `cloud`（智谱，余额不足不可用）/ `qwen`（**生产在用**，`qwen3-asr-flash`，OpenAI 兼容 chat + `input_audio` data URI，`lib/agent/qwen-asr.js`）；TTS `TTS_PROVIDER` 三选一：`local` / `cloud` / `qwen`（**生产在用**，百炼专属端点 `SpeechSynthesizer`，响应给临时 `audio.url` 需立即 GET 下载，`lib/agent/qwen-tts.js`）。两者都是「首选失败→本地回退」，qwen 另有一次 250ms 快速重试。
+- **模型链**：`agent.model → resolveModel() → modelStore.byModel() → LLM.chat()`；主模型 `glm-5.3-flashx`（首句约 6s）。**视觉帧只能 flash**——flashx 不支持图片输入，`image_url` 必须是 `{url:dataURL}` 对象形式（智谱实测）。震动帧 ≤800KB、640 宽 JPEG。
+- **多轮记忆**：`engine.reply()` 并行读历史（`listMessages` ≤20 条）与长期记忆（`memoryStore.promptFor` ≤50 条），拼入系统提示；回包 `historyCount/turn` 供核对。过滤 `meta.systemNotice` 与工具回显文本，避免污染上下文（见 13.9 前记忆关联实测：5 条记忆关联语音识别全部准确）。
+- **禁静默失败**：TTS 前 `toSpeechText()` 剥离 Markdown（落库仍存原文）；每段失败都带 `asrCode/ttsCode/visionCode/degraded` 回包与日志，pendingApproval（敏感工具待确认）本轮不合成、audio 为空并带码。
+
+### 8.4 延迟构成与优化边界（关键结论）
+
+一轮 = 断句 + ASR +（视觉）+ LLM 首句 + TTS，**全串行**。生产去代理分段实测（详见 13.9/13.15/13.16）：断句 1.1s + qwen ASR 热身后 ~0.95s（冷启首轮 5.5s）+ flashx 首句 ~6s + qwen TTS ~1.95s ≈ **首句可听约 10s 量级**，端到端 <1s 的级联不可能达到。
+
+**瓶颈在大模型思考链，不在语音服务**：`glm-5.3-flash` 首句 16~26s（先思考约 2000 字），`glm-5.3-flashx` 已降到约 6s（快近 4 倍）；qwen ASR/TTS 已把各自压到 ~1~2s。已落地的提速：主模型切 flashx、VAD 可配 + 立即成句入口、ACK 提示音消除死寂。
+
+**优化边界（工单 #3 结论：保持现状、不做架构改造）**：
+- 工单原验收标准「首句 <1.5s、多轮记忆不退化、双端真实点击通过」——**级联架构下 <1.5s 不现实**，达到必须上端到端实时语音（qwen-omni realtime / 豆包），属架构级改造。用户 2026-12-15 明确拍板：当前功能「像那么回事、速度比之前快不少」，要求**确保可用、别起反作用**，流式 LLM + 逐句 TTS、端到端模型替代均**暂不实施**，作为已知边界保留（P5.1）。
+- 流式首句 + 逐句 TTS 播放队列虽能改善「首句延迟观感」，但需把整段 engine.reply 改造成流式、前端播放队列改半双工缓冲，牵动记忆落库/审批/回包证据链，回归面极大——在「别起反作用」前提下否决本轮实施。
+- 低风险可继续观测的项：qwen ASR/TTS 偶发抖动的快速重试已在位；热身后延迟已稳定。若后续要提速，优先级依次为：①换更快非思考模型（需注意视觉仍用 flash）②TTS 结果缓存（固定话术）③真正的端到端语音架构——每项都要单独工单 + 双端真机回归。
 
 ## 第 9 章 MCP 集成
 
@@ -444,6 +546,16 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 - **处理**：`public/core/navigation.js` 新增统一入口 `frameNav(frame, url)`——用 `contentWindow.location.replace(new URL(url, location.href))` 导航（不产生联合历史条目），并把目标 URL 记到 `frame.dataset.webthFrameUrl`（`location.replace` 不会改写 `src` 属性）；配套 `frameUrl(frame)` 供所有原读点使用。同一文件 `applyBack()` 的 `floweditor` / `appframe` 两条返回路径改走 `frameNav`；`public/core/client-shell.js` 的 `_openApp` / `_closeAppsPanel` / 应用刷新三处同步改走 `frameNav` + `frameUrl`。`test/e2e/p40-navigation.test.js` 中过时的 `appsFrame.src.includes('duty.html')` 断言改为读 `contentWindow.location.href`。
 - **验证**：新增 `test/e2e/issue12-native-back.test.js` 两条用例。先写用例在未修复源码上跑出真实失败：`Error: R2 history.back() 未触发 popstate（#12 复现）`，`frameNav is not a function`，2 failed；修复后 2 passed。手动精确复现脚本 `test/manual/issue12-duty-repro.js` 从修复前 `R1 OK / R2 no-op` 变为 **4/4 轮 OK**，每轮 popstate +1、`history.length` 稳定在 3、栈清空、iframe 复位 `about:blank`。本地 e2e 回归 **15/15**；含单测定向回归 **42/42**；活清单 `--check` 403 条一致。生产 `https://trimdata.cn:2006` 验收 **31/31**（含新增「手机原生返回连续 3 轮每轮触发 popstate 且回到应用中心」）；首轮部署门禁因 p40 两处 `appsFrame.src` 过时断言失败并正确中止发布，同步修正后重跑全绿。
 - **教训**：①iframe 的 `src=` 导航会污染联合会话历史，`history.back()` 可能被 iframe 消费——**任何用 History API 做返回的 SPA，嵌入 iframe 时都必须用 `location.replace()`**；②`location.replace()` 不改写 `src` 属性，凡是原先读 `frame.src` 判状态的点都要同步换成真实文档地址或显式标记，否则会造出「代码改了但断言全瞎」的假绿；③用时间窗（`<700ms`）吞 `popstate` 很脆弱，历史问题要先做浏览器语义隔离实验，把「浏览器本体」与「应用写法」分开再动手；④先写能稳定复现的用例再修，修复前后同一用例的红/绿就是最硬的证据链。
+
+---
+
+### 13.31 工单 #3 视频通话整体复盘：两条链路辨析与「别起反作用」决策（2026-12-15）
+
+- **现象**：工单 #3 原始诉求是「语音级联延迟改造：LLM 流式 + 逐句 TTS」，原验收标准首句可听 <1.5s。用户 2026-12-15 追加：「目前功能感觉还是像那么回事了，速度也比之前快了不少，看是否还能优化下吧，要确保功能可用，别起反作用。对当前视频通话进行完整流程梳理，出时序图、架构图、具体怎么实现的、用了什么技术等进行整体复盘。」
+- **根因（复盘最大发现）**：用户口中的「视频通话」在系统里其实是**两条完全不同的链路**——真人 1:1 走 WebSocket 信令 + WebRTC 点对点（不过大模型，`voice-client.js`），人与智能体走 HTTP 级联 ASR→LLM→TTS（`chat.js` + `agent/api.js`）。此前文档与对话常混为一谈，导致「延迟」问题定位错位：级联链路首句慢的真因是大模型思维链（`glm-5.3-flash` 16~26s，`flashx` 已降到约 6s），不是 ASR/TTS。
+- **处理**：①重写第 8 章，给出两条链路总览表、各一张架构图 + 级联链路时序图、技术栈与代码事实、延迟构成；②明确优化边界并采纳用户决策——级联架构下达不到 <1.5s，流式 LLM + 逐句 TTS 需改动整段 reply 契约与播放队列、牵动记忆落库/审批/证据链，回归面极大，在「别起反作用」前提下**本轮不改生产链路**，作为已知边界保留（P5.1）；③修正第 8 章过时描述（VAD 默认 700ms→实际 1100ms、TTS 仍写 harness→实际 qwen 生产在用、延迟数据补 qwen 实测）。本轮为文档/认知交付，未改任何运行时代码。
+- **验证**：逐文件核对代码事实——`voice-client.js`（信令状态机/WebRTC/iceRestart）、`chat.js`（VAD 1100ms/ACK 音/playSeq 防回音）、`agent/api.js`（voice-turn 全链路/视觉帧/证据字段）、`asr-provider.js`+`tts-provider.js`+`qwen-tts.js`（回退链/百炼专属端点）、`engine.js`（历史+记忆并行注入）、`config.js`（三档 provider 配置）；与手册 13.9/13.15/13.16 生产实测数字交叉印证一致。
+- **教训**：①同名功能要按传输/对端/是否过模型三维拆分，先定「是哪条链路」再谈优化，否则优化错对象；②级联链路的端到端延迟是各段串行之和，先分段实测找瓶颈再动手，别凭直觉改语音服务；③用户明确「别起反作用」时，架构级改造（流式/端到端 omni）应让位于稳定性，把结论与边界写清楚比硬改代码更有价值；④文档里的默认参数（如 VAD 毫秒数、生产 provider）会随迭代过时，复盘要顺手校正，避免手册内部自相矛盾。
 
 ---
 
