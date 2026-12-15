@@ -136,7 +136,9 @@
         path: `JingleiChat/${path}`,
         data,
         directory: directory || 'DOCUMENTS',
-        encoding: 'base64',
+        // #13：Capacitor Filesystem 的 Encoding 枚举只有 utf8/ascii/utf16，
+        // 没有 'base64'。省略 encoding 才会把 base64 解码为二进制写盘；
+        // 传 encoding:'base64' 会把 base64 文本原样写入，相册显示灰色占位图。
         recursive: true,
       });
       const uri = await call('Filesystem', 'getUri', { path: `JingleiChat/${path}`, directory: directory || 'DOCUMENTS' });
@@ -147,7 +149,8 @@
   async function readFile(path, directory) {
     if (!isNative) return null;
     try {
-      const res = await call('Filesystem', 'readFile', { path: `JingleiChat/${path}`, directory: directory || 'DOCUMENTS', encoding: 'base64' });
+      // 同上：省略 encoding 时插件返回 base64 字符串，正是 base64ToBlob 的入参。
+      const res = await call('Filesystem', 'readFile', { path: `JingleiChat/${path}`, directory: directory || 'DOCUMENTS' });
       return res && res.data ? base64ToBlob(res.data, 'application/octet-stream') : null;
     } catch { return null; }
   }

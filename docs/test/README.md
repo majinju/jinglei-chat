@@ -15,11 +15,11 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 
 | 层 | 用例数 |
 |---|---:|
-| (a) 单元 | 367 |
+| (a) 单元 | 369 |
 | (b) 集成 | 10 |
 | (c) 真实环境 | 21 |
 | (c) 部署验收 | 1 |
-| **合计** | **399** |
+| **合计** | **401** |
 
 ## (a) 单元
 
@@ -190,7 +190,9 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | `unit:local-store-cache#非空图片 blob 仍写入原生缓存（回归保护）` | 非空图片 blob 仍写入原生缓存（回归保护） |
 | `unit:local-store-cache#初始化时投放 .nomedia 阻止相册收录缓存目录` | 初始化时投放 .nomedia 阻止相册收录缓存目录 |
 | `unit:local-store-cache#缓存清理幂等：重复 init 不重复扫描原生目录` | 缓存清理幂等：重复 init 不重复扫描原生目录 |
-| `unit:local-store-cache#初始化时清理已存在的 0 字节缓存文件` | 初始化时清理已存在的 0 字节缓存文件 |
+| `unit:local-store-cache#原生写文件不得传 encoding:base64（真机灰色占位图根因）` | 原生写文件不得传 encoding:base64（真机灰色占位图根因） |
+| `unit:local-store-cache#升级时清理历史 base64 文本伪图片（缓存可重建）` | 升级时清理历史 base64 文本伪图片（缓存可重建） |
+| `unit:local-store-cache#升级迁移只执行一次（localStorage 标记持久化）` | 升级迁移只执行一次（localStorage 标记持久化） |
 | `unit:mail#mail: formatCodeEmail 含验证码与有效期` | mail: formatCodeEmail 含验证码与有效期 |
 | `unit:mail#mail: sendCode 用注入 transport 发给指定邮箱` | mail: sendCode 用注入 transport 发给指定邮箱 |
 | `unit:mail#mail: 演示模式（demoMode=true）不发真实邮件` | mail: 演示模式（demoMode=true）不发真实邮件 |

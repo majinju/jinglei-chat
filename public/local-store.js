@@ -13,6 +13,7 @@
   const DB_VERSION = 1;
   const MAX_PER_CONV = 1200;
   const MAX_ASSET_BYTES = 12 * 1024 * 1024;
+  const CACHE_MIGRATION_KEY = 'jinglei-native-cache-v2';
   const assetUrls = new Map();
   const memory = { messages: new Map(), assets: new Map() };
   let dbPromise = null;
@@ -75,7 +76,8 @@
   /**
    * #13：原生缓存目录与系统相册隔离。
    * 1) 写 .nomedia：Android/iOS 相册扫描器据此跳过整个 JingleiChat 目录树；
-   * 2) 清理历史遗留的 0 字节缓存文件（现场相册里的 10cpyu9.png）。
+   * 2) 升级迁移：历史上 encoding:'base64' 写出的都是 base64 文本伪图片，
+   *    相册显示为灰色占位图。缓存可由 IndexedDB 重建，一次性全部删除。
    * 幂等，任何一步失败都不影响主流程。
    */
   async function nativeCacheHygiene() {
@@ -85,19 +87,24 @@
     hygieneDone = true;
     try {
       await bridge.call('Filesystem', 'writeFile', {
-        path: 'JingleiChat/.nomedia', data: '', directory: 'DOCUMENTS', recursive: true,
+        path: 'JingleiChat/.nomedia', data: '', directory: 'DOCUMENTS',
+        encoding: 'utf8', recursive: true,
       });
     } catch { /* 目录只读等场景忽略 */ }
+    let migrated = false;
+    try { migrated = window.localStorage?.getItem(CACHE_MIGRATION_KEY) === '1'; } catch { /* 隐私模式忽略 */ }
+    if (migrated) return;
     try {
       const res = await bridge.call('Filesystem', 'readdir', {
         path: 'JingleiChat/files', directory: 'DOCUMENTS',
       });
       const files = (res && res.files) || [];
       for (const f of files) {
-        if (f && f.type === 'file' && (f.size === 0 || f.size === '0')) {
+        if (f && f.type === 'file') {
           await bridge.deleteFile(`files/${f.name}`, 'DOCUMENTS').catch(() => {});
         }
       }
+      try { window.localStorage?.setItem(CACHE_MIGRATION_KEY, '1'); } catch { /* 忽略 */ }
     } catch { /* 目录不存在：首次安装，跳过 */ }
   }
 
