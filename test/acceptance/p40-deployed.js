@@ -215,7 +215,11 @@ async function swipeNav(page, x1, x2, expected) {
         await page.locator('#appsGroupBusinessToggle').click();
         await page.waitForFunction(() => document.querySelector('[data-group="business"]')?.getAttribute('data-expanded') === 'true', null, { timeout: 6000 });
         await page.locator('#appDuty').click();
-        await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
+        // #12：iframe 改走 frameNav(location.replace)，src 属性保持不变，须读实际文档地址
+        await page.waitForFunction(() => {
+          const frame = document.getElementById('appsFrame');
+          try { return /duty\.html/.test(frame.contentWindow.location.href); } catch { return false; }
+        }, null, { timeout: 8000 });
         await swipe(page, 8, 30, 220, 30);
         await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 6000 });
         check('手机内嵌应用返回二级菜单', await page.locator('#viewApps').isVisible());
@@ -243,6 +247,62 @@ async function swipeNav(page, x1, x2, expected) {
         await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 6000 });
         check('手机浏览器返回键回到列表', true);
         check('手机浏览器返回无页面异常', errors.length === 0, errors.join('; '));
+      } finally {
+        await context.close();
+      }
+    }
+    // ---------- #12：手机原生 history.back() 连续 3 轮（iframe 联合历史回归） ----------
+    {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, ignoreHTTPSErrors: true,
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      try {
+        await login(page);
+        await page.locator('#navApps').click();
+        const toggle = page.locator('#appsGroupBusinessToggle');
+        if (await toggle.count() && await toggle.isVisible() && await toggle.getAttribute('data-expanded') !== 'true') {
+          await toggle.click();
+        }
+        await page.evaluate(() => {
+          window.__issue12Pops = [];
+          window.addEventListener('popstate', (e) => window.__issue12Pops.push(e.state));
+        });
+        let rounds = 0;
+        for (let round = 1; round <= 3; round += 1) {
+          await page.locator('#appDuty').click();
+          await page.waitForFunction(() => {
+            const frame = document.getElementById('appsFrame');
+            try { return /duty\.html/.test(frame.contentWindow.location.href); } catch { return false; }
+          }, null, { timeout: 8000 });
+          const before = await page.evaluate(() => ({
+            pops: window.__issue12Pops.length,
+            state: history.state,
+            len: history.length,
+          }));
+          if (!before.state?.__webthNav) throw new Error(`#12 R${round} 进入子页未 push 导航历史`);
+          await page.evaluate(() => history.back());
+          await page.waitForFunction((n) => window.__issue12Pops.length > n, before.pops, { timeout: 6000 })
+            .catch(() => { throw new Error(`#12 R${round} 原生返回未触发 popstate`); });
+          const after = await page.evaluate(() => ({
+            pops: window.__issue12Pops.length,
+            state: history.state,
+            len: history.length,
+            stack: (window.WebthNavigation?.stack || []).length,
+            subOpen: document.getElementById('appShell')?.classList.contains('apps-sub-open'),
+            frame: (() => { try { return document.getElementById('appsFrame').contentWindow.location.href; } catch { return 'ERR'; } })(),
+          }));
+          if (after.pops !== before.pops + 1 || after.state !== null || after.stack !== 0 ||
+              after.subOpen !== false || after.frame !== 'about:blank' || after.len > before.len) {
+            throw new Error(`#12 R${round} 返回后状态异常：${JSON.stringify(after)}`);
+          }
+          rounds = round;
+          await new Promise((r) => setTimeout(r, 750));
+        }
+        check(`手机原生返回连续 ${rounds} 轮每轮触发 popstate 且回到应用中心`, true);
+        check('手机原生返回无页面异常', errors.length === 0, errors.join('; '));
       } finally {
         await context.close();
       }

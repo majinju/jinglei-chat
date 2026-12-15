@@ -442,5 +442,5 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 
 | 编号（文件#用例名） | 断言/用途 |
 |---|---|
-| `acceptance:deploy-smoke#部署末尾验收：PC+手机真实浏览器走查（p40，21 条检查）` | 部署末尾验收：PC+手机真实浏览器走查（p40，21 条检查） |
+| `acceptance:deploy-smoke#部署末尾验收：PC+手机真实浏览器走查（p40，31 条检查）` | 部署末尾验收：PC+手机真实浏览器走查（p40，31 条检查） |
 
