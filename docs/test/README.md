@@ -18,8 +18,8 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | (a) 单元 | 369 |
 | (b) 集成 | 10 |
 | (c) 真实环境 | 23 |
-| (c) 部署验收 | 1 |
-| **合计** | **403** |
+| (c) 部署验收 | 3 |
+| **合计** | **405** |
 
 ## (a) 单元
 
@@ -443,4 +443,6 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | 编号（文件#用例名） | 断言/用途 |
 |---|---|
 | `acceptance:deploy-smoke#部署末尾验收：PC+手机真实浏览器走查（p40，31 条检查）` | 部署末尾验收：PC+手机真实浏览器走查（p40，31 条检查） |
+| `acceptance:mcp-e2e-deployed#MCP 部署验收：initialize + tools/list 暴露完整业务工具集` | MCP 部署验收：initialize + tools/list 暴露完整业务工具集 |
+| `acceptance:mcp-e2e-deployed#MCP 部署验收：真实场景——读通讯录/会话、发消息、收发双端读回确认送达` | MCP 部署验收：真实场景——读通讯录/会话、发消息、收发双端读回确认送达 |
 
