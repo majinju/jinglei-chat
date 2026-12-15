@@ -15,10 +15,10 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 
 | 层 | 用例数 |
 |---|---:|
-| (a) 单元 | 361 |
+| (a) 单元 | 362 |
 | (b) 集成 | 10 |
 | (c) 真实环境 | 21 |
-| **合计** | **392** |
+| **合计** | **393** |
 
 ## (a) 单元
 
@@ -101,6 +101,7 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | `unit:chat-video#T-7 朋友圈上传：mp4 可上传并返回视频 URL` | T-7 朋友圈上传：mp4 可上传并返回视频 URL |
 | `unit:chat-video#T-7 朋友圈上传：webm 可上传` | T-7 朋友圈上传：webm 可上传 |
 | `unit:chat-video#T-7 朋友圈读取：视频按 video/mp4 内联返回` | T-7 朋友圈读取：视频按 video/mp4 内联返回 |
+| `unit:chat-video#T-7 朋友圈发布：视频 URL 不被 createMomentPost 白名单过滤（走查发现的第三个同类缺陷）` | T-7 朋友圈发布：视频 URL 不被 createMomentPost 白名单过滤（走查发现的第三个同类缺陷） |
 | `unit:chat-video#T-7 朋友圈上传：非白名单垃圾数据仍被拒绝（回归）` | T-7 朋友圈上传：非白名单垃圾数据仍被拒绝（回归） |
 | `unit:chat-video#T-7 前端契约：三处发图入口接受 video/*，气泡有视频渲染分支` | T-7 前端契约：三处发图入口接受 video/*，气泡有视频渲染分支 |
 | `unit:chat#chat: 群聊发送落库并广播给房间成员` | chat: 群聊发送落库并广播给房间成员 |

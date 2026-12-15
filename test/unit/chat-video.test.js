@@ -150,6 +150,21 @@ test('T-7 朋友圈读取：视频按 video/mp4 内联返回', async (t) => {
   assert.equal(res.headers.get('content-type'), 'video/mp4', 'feed 内 <video> 播放必须给真实 MIME');
 });
 
+test('T-7 朋友圈发布：视频 URL 不被 createMomentPost 白名单过滤（走查发现的第三个同类缺陷）', async (t) => {
+  const { port, cookie } = await start(t);
+  const up = await rawPost(port, cookie, '/api/moments/upload', mp4Bytes());
+  const pub = await fetch(`http://127.0.0.1:${port}/api/moments`, {
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: 'T-7 视频动态', images: [up.json.url] }),
+  });
+  assert.equal(pub.status, 200, `发布应成功：${JSON.stringify(await pub.json().catch(() => ({})))}`);
+  const feed = await fetch(`http://127.0.0.1:${port}/api/moments`, { headers: { Cookie: cookie } });
+  const data = await feed.json();
+  const post = (data.posts || []).find((p) => p.content === 'T-7 视频动态');
+  assert.ok(post, '动态应出现在 feed');
+  assert.deepEqual(post.images, [up.json.url], '视频 URL 必须原样落库（曾被 [a-z]{3,4} 白名单静默过滤）');
+});
+
 test('T-7 朋友圈上传：非白名单垃圾数据仍被拒绝（回归）', async (t) => {
   const { port, cookie } = await start(t);
   const r = await rawPost(port, cookie, '/api/moments/upload', Buffer.from('not a media file at all'));
@@ -167,6 +182,7 @@ test('T-7 前端契约：三处发图入口接受 video/*，气泡有视频渲�
   const chatJs = read('public/chat.js');
   assert.match(chatJs, /kind === 'video'/, '聊天气泡必须有视频渲染分支');
   assert.match(chatJs, /item\.video/, '单文件上传结果必须按 video 分流');
+  assert.match(chatJs, /video: Boolean\(data\.video\)/, 'uploadChatFile 必须把服务端 video 标记透传给结果（T-7 走查发现漏传）');
   const momentsJs = read('public/moments.js');
   assert.match(momentsJs, /<video/, '朋友圈 feed 必须用 <video> 渲染视频动态');
   assert.match(momentsJs, /isVideoUrl|\.mp4|video\//, '朋友圈必须识别视频 URL');

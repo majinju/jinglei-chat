@@ -1933,7 +1933,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* 非 JSON 响应 */ }
         if (xhr.status >= 200 && xhr.status < 300 && data.url) {
           onProgress?.(100);
-          resolve({ url: data.url, name: data.name, size: data.size, mime: data.mime, image: Boolean(data.image) });
+          resolve({ url: data.url, name: data.name, size: data.size, mime: data.mime, image: Boolean(data.image), video: Boolean(data.video) });
         } else {
           say(data.message || `「${file.name}」上传失败`);
           resolve(null);
