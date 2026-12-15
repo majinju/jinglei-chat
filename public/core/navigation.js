@@ -28,6 +28,30 @@
   const historyOk = () => typeof history !== 'undefined' && typeof history.pushState === 'function';
   const top = () => stack[stack.length - 1] || null;
 
+  /**
+   * 内嵌应用 iframe 的统一导航入口（#12）。
+   * 根因：给 iframe 赋 src= 会在浏览器的「联合会话历史」里插入一条独立记录，
+   * 下一次原生 history.back() 被 iframe 消费（只回退 iframe 自身），顶层不触发
+   * popstate —— 表现为第二轮返回完全无效、UI 卡在子应用页。
+   * 用 iframe.contentWindow.location.replace() 导航不产生该记录；
+   * 但它不会改写 iframe 的 src 属性，所以用 data-webth-frame-url 记录目标地址，
+   * 所有原先读 frame.src 的地方改读 frameUrl()。
+   */
+  function frameNav(frame, url) {
+    if (!frame) return;
+    const target = new URL(url, location.href).href;
+    try {
+      frame.contentWindow.location.replace(target);
+    } catch {
+      frame.src = target;
+    }
+    frame.dataset.webthFrameUrl = url;
+  }
+
+  function frameUrl(frame) {
+    return frame?.dataset?.webthFrameUrl || frame?.src || '';
+  }
+
   function pushHistory() {
     if (!isMobile() || !historyOk()) return;
     try { history.pushState({ __webthNav: stack.length }, ''); } catch { /* 隐私模式忽略 */ }
@@ -112,7 +136,7 @@
       const c = client();
       const frame = document.getElementById('appsFrame');
       if (frame) {
-        frame.src = '/agent-admin.html?embed=1';
+        frameNav(frame, '/agent-admin.html?embed=1');
         if (c?.dom?.appsViewTitle) c.dom.appsViewTitle.textContent = '智能体管理';
         // 返回后仍停留在智能体管理应用页，不恢复二级菜单、不清空 iframe。
         if (c) { c._appsSubOpen = true; c.activeApp = 'agents'; c._syncMobileMain?.(); }
@@ -149,7 +173,7 @@
       }
       const view = document.getElementById('appsView');
       const frame = document.getElementById('appsFrame');
-      if (frame) frame.src = 'about:blank';
+      if (frame) frameNav(frame, 'about:blank');
       // PC 保留 apps-home 提示态；移动端列表栏已恢复，appsView 必须彻底隐藏
       if (isMobile()) view?.classList.add('hidden');
       else if (view && !view.classList.contains('apps-home')) view.classList.add('apps-home');
@@ -293,6 +317,8 @@
     back,
     isMobile,
     onNavChanged,
+    frameNav,
+    frameUrl,
     get stack() { return stack.slice(); },
     get lastPrimary() { return lastPrimary; },
   };

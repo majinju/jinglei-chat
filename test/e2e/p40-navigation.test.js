@@ -233,7 +233,11 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
     await setFold(page, 'business', true);
     await page.locator('#appDuty').click();
     await page.waitForFunction(() => window.__voiceClient?.activeApp === 'duty');
-    await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
+    // #12：iframe 改走 frameNav(location.replace)，src 属性保持不变，须读实际文档地址
+    await page.waitForFunction(() => {
+      const frame = document.getElementById('appsFrame');
+      try { return /duty\.html/.test(frame.contentWindow.location.href); } catch { return false; }
+    }, null, { timeout: 8000 });
     // iframe 内的触摸不会冒泡到父页面，手势起点放在应用头部
     await swipe(page, 8, 30, 220, 30);
     await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 4000 });

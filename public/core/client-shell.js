@@ -7,6 +7,15 @@
 (() => {
   const { prototype } = VoiceClient;
 
+  // #12：内嵌 iframe 必须走统一导航入口，避免 src= 污染联合会话历史；
+  // navigation.js 在 client-shell.js 之后加载，因此运行时按需取用并保留兜底。
+  const frameNav = (frame, url) => {
+    const nav = window.WebthNavigation;
+    if (nav?.frameNav) nav.frameNav(frame, url);
+    else if (frame) frame.src = new URL(url, location.href).href;
+  };
+  const frameUrl = (frame) => window.WebthNavigation?.frameUrl?.(frame) || frame?.src || '';
+
 
   // ---------------- UI ----------------
 
@@ -166,7 +175,7 @@
       if (frame.parentElement !== document.body) document.body.appendChild(frame);
       return;
     }
-    if (frame.src && frame.src !== 'about:blank') frame.src = 'about:blank';
+    if (frameUrl(frame) && frameUrl(frame) !== 'about:blank') frameNav(frame, 'about:blank');
   };
 
 
@@ -234,9 +243,9 @@
       btn.addEventListener('click', () => openAppEntry(btn.dataset.app));
     });
     document.getElementById('appsRefresh')?.addEventListener('click', () => {
-      if (this.dom.appsFrame?.src && this.dom.appsFrame.src !== 'about:blank') {
-        this.dom.appsFrame.src = this.dom.appsFrame.src;
-      }
+      const frame = this.dom.appsFrame;
+      const current = frameUrl(frame);
+      if (current && current !== 'about:blank') frameNav(frame, current);
     });
     // 应用中心下级页的返回按钮：统一走返回栈，回到二级菜单
     document.getElementById('meetEntryBack')?.addEventListener('click', () => {
@@ -332,7 +341,7 @@
         // P29 A3-1：embed 模式显式带 tab=mine，进入客服中心直接是「我的值班」；
         // 管理员需要配置时在独立页 duty.html 用顶部页签或 ?tab= 深链进入。
         : (name === 'openapi' ? '/openapi.html?embed=1' : '/duty.html?embed=1&tab=mine')));
-    if (!frame.src.endsWith(url)) frame.src = url;
+    if (!frameUrl(frame).endsWith(url)) frameNav(frame, url);
     this._syncMobileMain();
     // P28：移动端知识库/智能体编排入口进 form-host 子页面。
     // iframe 原样搬入子页（不复制表单/提交逻辑），返回时原位还原，系统返回键走同一 back 栈。

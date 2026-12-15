@@ -437,6 +437,16 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.30 原生 history.back() 第二轮失效：iframe 联合会话历史污染（2026-12-15，工单 #12）
+
+- **现象**：手机视口进入「应用中心 → 客服中心」后连续按浏览器/系统返回，第 1 轮正常，第 2 轮 `history.back()` 成为**完全 no-op**——顶层不触发 `popstate`、`history.state` 不变、无帧导航、UI 卡在客服页（P34 13.23 首记，本轮定位并修复）。PC 视口另因 `pushHistory()` 被 `isMobile()` 门控，从来不 push 子页历史，原生 `back()` 会离开页面（既有设计，非本单范围）。
+- **根因（关键发现）**：内嵌应用 iframe 用 `frame.src = url` 导航，会在浏览器的**联合会话历史（joint session history）**里插入一条属于 iframe 的独立记录。进入客服时顺序是 `pushState({__webthNav:1})` → iframe `src=` 导航，于是顶层一次 `back()` 有可能只回退 iframe 自身（不改顶层 state、不发顶层 `popstate`）；加上 `popstate` 处理器里 `now - lastBackAt < 700` 的吞事件窗口，表现为第二轮彻底失效。隔离实验三组证明：①纯顶层 `pushState` + `back()` 连续 3 轮浏览器语义完全正常；②加入 iframe `src=` 后立刻复现第二轮 no-op；③改用 `iframe.contentWindow.location.replace()` 后 3/3 轮都触发 `popstate`。**不是浏览器不可修边界，是应用的历史写法错误。**
+- **处理**：`public/core/navigation.js` 新增统一入口 `frameNav(frame, url)`——用 `contentWindow.location.replace(new URL(url, location.href))` 导航（不产生联合历史条目），并把目标 URL 记到 `frame.dataset.webthFrameUrl`（`location.replace` 不会改写 `src` 属性）；配套 `frameUrl(frame)` 供所有原读点使用。同一文件 `applyBack()` 的 `floweditor` / `appframe` 两条返回路径改走 `frameNav`；`public/core/client-shell.js` 的 `_openApp` / `_closeAppsPanel` / 应用刷新三处同步改走 `frameNav` + `frameUrl`。`test/e2e/p40-navigation.test.js` 中过时的 `appsFrame.src.includes('duty.html')` 断言改为读 `contentWindow.location.href`。
+- **验证**：新增 `test/e2e/issue12-native-back.test.js` 两条用例。先写用例在未修复源码上跑出真实失败：`Error: R2 history.back() 未触发 popstate（#12 复现）`，`frameNav is not a function`，2 failed；修复后 2 passed。手动精确复现脚本 `test/manual/issue12-duty-repro.js` 从修复前 `R1 OK / R2 no-op` 变为 **4/4 轮 OK**，每轮 popstate +1、`history.length` 稳定在 3、栈清空、iframe 复位 `about:blank`。本地 e2e 回归 **15/15**；含单测定向回归 **42/42**；活清单 `--check` 403 条一致。
+- **教训**：①iframe 的 `src=` 导航会污染联合会话历史，`history.back()` 可能被 iframe 消费——**任何用 History API 做返回的 SPA，嵌入 iframe 时都必须用 `location.replace()`**；②`location.replace()` 不改写 `src` 属性，凡是原先读 `frame.src` 判状态的点都要同步换成真实文档地址或显式标记，否则会造出「代码改了但断言全瞎」的假绿；③用时间窗（`<700ms`）吞 `popstate` 很脆弱，历史问题要先做浏览器语义隔离实验，把「浏览器本体」与「应用写法」分开再动手；④先写能稳定复现的用例再修，修复前后同一用例的红/绿就是最硬的证据链。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。
