@@ -65,8 +65,11 @@ function req(method, urlPath, body) {
     const wantTitle = /^\[T-\d+\]/.test(it.title) ? it.title : `[T-${n}][${CATEGORY[n] || '其他'}] ${it.title}`;
     const curLabels = (it.labels || []).map((l) => l.name);
     const wantLabels = new Set(curLabels.filter((x) => !x.startsWith('优先级-') && !x.startsWith('状态-')));
+    // 旧编号映射表覆盖不到的新工单：保留已打上的优先级/状态标签，禁止清空（2026-12-15 根因：曾把 #10-#12 标签整组剥掉）
     if (PRIORITY[n]) wantLabels.add(`优先级-${PRIORITY[n]}`);
+    else curLabels.filter((x) => x.startsWith('优先级-')).forEach((x) => wantLabels.add(x));
     if (STATUS[n]) wantLabels.add(STATUS[n]);
+    else curLabels.filter((x) => x.startsWith('状态-')).forEach((x) => wantLabels.add(x));
     const needTitle = it.title !== wantTitle;
     const needMs = (it.milestone?.id || it.milestone?.number) !== ms.id;
     const needLabels = [...wantLabels].sort().join(',') !== curLabels.slice().sort().join(',');
