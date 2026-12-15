@@ -18,7 +18,8 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | (a) 单元 | 362 |
 | (b) 集成 | 10 |
 | (c) 真实环境 | 21 |
-| **合计** | **393** |
+| (c) 部署验收 | 1 |
+| **合计** | **394** |
 
 ## (a) 单元
 
@@ -427,4 +428,10 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | `e2e:sfu-e2e#屏幕共享：A 共享后 B 收到 share-start 信令并渲染独立共享 tile` | 屏幕共享：A 共享后 B 收到 share-start 信令并渲染独立共享 tile |
 | `e2e:sfu-e2e#屏幕共享 Mesh 模式：B 经 _onMeetingEvent 的 signal 分支收到共享并渲染 tile` | 屏幕共享 Mesh 模式：B 经 _onMeetingEvent 的 signal 分支收到共享并渲染 tile |
 | `e2e:widget-e2e#签票 → iframe 兑换 → WS 连接 → 状态回报父窗口` | 签票 → iframe 兑换 → WS 连接 → 状态回报父窗口 |
+
+## (c) 部署验收
+
+| 编号（文件#用例名） | 断言/用途 |
+|---|---|
+| `acceptance:deploy-smoke#部署末尾验收：PC+手机真实浏览器走查（p40，21 条检查）` | 部署末尾验收：PC+手机真实浏览器走查（p40，21 条检查） |
 

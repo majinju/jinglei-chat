@@ -412,6 +412,20 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ---
 
+### 13.28 部署末尾自动 acceptance 门禁落地（2026-12-15，工单 #11）
+
+- **现象**：复盘发现 §2.5 从未落实——deploy.sh 只有 `verify`（容器/端口校验），部署末尾从不跑 §2.1(c) 层真实环境测试；§4.7 动作全集对照发现 deploy.ps1 缺 `zip/copy/app/bbqh`。
+- **根因**：deploy.sh 编写时只对到 §4.8 verify，未把「验收结论=发布结论」延伸到真实环境层；浏览器用例依赖 Chrome，服务器（openEuler 24.03，dnf 仓库无 chromium 包）物理上跑不了，门禁必须放在唯一本地入口 deploy.ps1。
+- **处理**：
+  1. `test/acceptance/deploy-smoke.test.js`（node:test 包装 p40-deployed.js，纳入活清单，394 条）；deploy.ps1 新增 `Invoke-Acceptance`（DEPLOY_URL/TEST_USER/TEST_PASSWORD/DEPLOY_ACCEPTANCE_FILES 环境变量注入），`deploy/oneclick` 末尾强制执行，失败 throw=发布中止、现场保留（回滚指引 bbqh）；新增 `acceptance` 动作。
+  2. deploy.sh：`app|deploy|oneclick` 末尾接 `acceptance` 动作（宿主机有浏览器即跑，无则显式 SKIP 并注明由 deploy.ps1 执行）；pack/zip 把 `test/` 随包分发；新增 `bbqh`（backup+backup-data+restore）；verify 就绪轮询 60s→180s。
+  3. deploy.ps1 补 §4.7 别名/动作：`zip`=pack、`copy`=upload、`app`=服务器 app、`bbqh` 透传。
+  4. p40 账号改 TEST_USER/TEST_PASSWORD 注入；适配应用中心分组导航（先展开「业务支撑」组再点 #appDuty）；资料页/会话页边缘右滑改 `swipeUntil` 重试。
+- **验证（门禁真实生效 4 轮）**：①首跑抓到 p40 appDuty 过时断言（应用中心已分组化，客服入口在默认折叠分组）→ 发布中止现场保留 → 修用例；②二跑 verify 60s 窗口偶发 `HTTP 000`（应用 1 分钟+ 初始化，窗口不够）→ 扩 180s 后通过；③三跑资料/会话页单次右滑偶发超时 → swipeUntil 重试后通过；④终跑完整部署全绿：precheck 365/365 → verify（HTTP 200+MySQL+SFU）→ acceptance **29/29 通过**。失败注入验证：临时必失败用例 → `acceptance 验收失败：发布中止，现场已保留`，退出码 1，验证后删除。
+- **教训**：①门禁第一次上线抓到的全是**用例过时**（导航分组化、手势竞态）而不是产品缺陷——验收用例必须随 UI 结构演进同步维护，否则自动门禁上线即误报；②「部署末尾自动测试」要跑在**有浏览器的机器**上：服务器无浏览器时由本地唯一入口兜底，SKIP 必须显式打印（禁止静默跳过装作测过）；③compose recreate 后初始化时间不可控（实测超 60s），就绪探测窗口要按最坏值留余量。
+
+---
+
 ## 附：提交状态
 
 P27~P31 各阶段改动已按逻辑分批提交 main 并推送 origin + gitee（详见 git log）。P32 分三批：后端语音 `03a44e8`、前端 UI `44c76c7`、测试与文档（本批）。P33 提交见最新 commit。

@@ -6,8 +6,9 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 
 const BASE = process.env.DEPLOY_URL || 'https://trimdata.cn:2006';
-const ACCOUNT = '19900000001';
-const PASSWORD = 'Jinglei@2026';
+// §2.5：账号由环境变量注入（TEST_USER/TEST_PASSWORD），兜底为生产库里的临时测试账号
+const ACCOUNT = process.env.TEST_USER || '19900000001';
+const PASSWORD = process.env.TEST_PASSWORD || 'Jinglei@2026';
 const ARTIFACTS = path.join(__dirname, '..', 'artifacts', 'p40-deployed');
 
 const results = [];
@@ -143,16 +144,15 @@ async function swipeNav(page, x1, x2, expected) {
         await page.locator('#navContacts').click();
         await page.locator('.contact-row').first().click();
         await page.waitForFunction(() => !document.getElementById('contactProfile').classList.contains('hidden'));
-        await swipe(page, 8, 400, 220, 400);
-        await page.waitForFunction(() => document.getElementById('contactProfile').classList.contains('hidden'), null, { timeout: 6000 });
+        // 边缘右滑偶发竞态（P34/P35 复核同结论）：单次 swipe 不稳，用 swipeUntil 重试（同文件设置页已验证的模式）
+        await swipeUntil(page, 8, 400, 220, 400, () => document.getElementById('contactProfile').classList.contains('hidden'));
         check('手机资料页边缘右滑返回', true);
 
         await page.locator('.contact-row').first().click();
         await page.locator('#cpChat').click();
         await page.waitForFunction(() => !document.getElementById('chatWindow').classList.contains('hidden'));
         await page.screenshot({ path: path.join(ARTIFACTS, 'mobile-dm.png') });
-        await swipe(page, 8, 400, 220, 400);
-        await page.waitForFunction(() => document.getElementById('chatWindow').classList.contains('hidden'), null, { timeout: 6000 });
+        await swipeUntil(page, 8, 400, 220, 400, () => document.getElementById('chatWindow').classList.contains('hidden'));
         check('手机会话页边缘右滑返回', true);
 
         await page.locator('#authUserInfo').click();
@@ -211,6 +211,9 @@ async function swipeNav(page, x1, x2, expected) {
         await page.waitForFunction(() => !window.__voiceClient?._appsSubOpen, null, { timeout: 6000 });
         check('手机聊聊返回二级菜单', await page.locator('#viewApps').isVisible());
 
+        // 应用中心已分组化（§13.27）：客服中心在默认折叠的「业务支撑」分组里，先展开再点
+        await page.locator('#appsGroupBusinessToggle').click();
+        await page.waitForFunction(() => document.querySelector('[data-group="business"]')?.getAttribute('data-expanded') === 'true', null, { timeout: 6000 });
         await page.locator('#appDuty').click();
         await page.waitForFunction(() => document.getElementById('appsFrame').src.includes('duty.html'), null, { timeout: 8000 });
         await swipe(page, 8, 30, 220, 30);

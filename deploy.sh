@@ -16,7 +16,11 @@
 #   status              容器状态 + 关键端口
 #   logs [服务] [行]     查看日志（默认 jinglei-chat）
 #   verify              关键端点验收，任一失败退出非零（§4.8）
+#   acceptance          部署末尾真实环境测试（§2.5）：node --test test/acceptance/，
+#                       地址/账号环境变量注入；宿主机无浏览器则显式 SKIP（门禁由
+#                       本地 deploy.ps1 部署末尾执行，见 deploy.ps1 Invoke-Acceptance）
 #   backup              当前镜像打 rollback tag（滚动保留 1 个）
+#   bbqh [tag]          备份回滚（§4.7）：先 backup+backup-data 保留现场，再回滚指定 tag（默认 rollback）
 #   restore <tag>       回滚到指定镜像 tag
 #   prune [--duplicates] 删除悬空/无引用镜像（见下方策略，§4.5）
 #   backup-data         调用 scripts/ops/backup.sh 做数据备份
@@ -34,7 +38,7 @@ APP_CONTAINER="jinglei-chat"
 APP_IMAGE="jinglei-chat:local"
 ACTION="${1:-}"; shift || true
 
-usage() { sed -n '2,26p' "$0"; exit 1; }
+usage() { sed -n '2,30p' "$0"; exit 1; }
 
 case "$ACTION" in
   init)
@@ -60,10 +64,11 @@ case "$ACTION" in
     STAMP="$(date +%Y%m%d-%H%M%S)"
     OUT="${1:-$ROOT/dist/jinglei-chat-$STAMP.tgz}"
     mkdir -p "$(dirname "$OUT")"
+    # test/ 随包分发：部署末尾 acceptance（§2.5）要在宿主机 node --test 跑真实环境用例
     tar -czf "$OUT" -C "$ROOT" \
-      public lib integrations scripts server.js package.json package-lock.json \
+      public lib integrations scripts test server.js package.json package-lock.json \
       Dockerfile Dockerfile.overlay docker-compose.yml 2>/dev/null || \
-    tar -czf "$OUT" -C "$ROOT" public lib server.js package.json Dockerfile docker-compose.yml
+    tar -czf "$OUT" -C "$ROOT" public lib test server.js package.json Dockerfile docker-compose.yml
     echo "OK: $OUT"
     ;;
   upload|copy|stage)
@@ -97,6 +102,8 @@ case "$ACTION" in
     dc up -d --force-recreate --no-build "$APP_SVC"
     echo "==> 验收"
     bash "$0" verify
+    echo "==> 部署末尾真实环境测试（§2.5）"
+    bash "$0" acceptance
     ;;
   start)   dc up -d --no-build "${@:-$APP_SVC}" ;;
   stop)    dc stop "${@:-$APP_SVC}" ;;
@@ -105,9 +112,10 @@ case "$ACTION" in
   logs)    dc logs --tail="${2:-100}" "${1:-$APP_SVC}" ;;
   verify)
     # §4.8：验收结论即发布结论，任一失败非零退出。服务器 curl 走失效代理，必须 -u 清空。
-    # §0.7：recreate 后应用要等 MySQL/SFU 初始化完才 listen（实测可达 1 分钟+），轮询就绪最多 60s。
+    # §0.7：recreate 后应用要等 MySQL/SFU 初始化完才 listen（实测可达 1 分钟+，
+    # 2026-12-15 曾 60s 窗口偶发超时误报 HTTP 000），轮询就绪最多 180s。
     code="000"
-    for i in $(seq 1 30); do
+    for i in $(seq 1 90); do
       code=$(env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
              curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3006/ || true)
       [[ "$code" == "200" ]] && break
@@ -121,6 +129,27 @@ case "$ACTION" in
       || { echo "FAIL: SFU 未启动"; exit 1; }
     echo "OK: verify 通过（HTTP 200 + MySQL + SFU）"
     ;;
+  acceptance)
+    # §2.5：部署末尾自动对真实环境跑测试，失败即发布失败并保留现场（不自动回滚）。
+    # 浏览器用例依赖宿主机 Chrome/Chromium；服务器无浏览器时显式 SKIP——发布门禁
+    # 由唯一本地入口 deploy.ps1 在部署末尾强制执行（invoke Invoke-Acceptance）。
+    # 服务器代理失效（localhost:7890）：测试进程一律 -u 清空代理环境变量。
+    NODE_BIN="$(command -v node || true)"
+    CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+    [[ -z "$CHROME_BIN" && -n "${CHROME_PATH:-}" && -x "${CHROME_PATH:-}" ]] && CHROME_BIN="$CHROME_PATH"
+    if [[ -z "$NODE_BIN" ]]; then echo "SKIP: 宿主机无 node，acceptance 由本地 deploy.ps1 执行"; exit 0; fi
+    if [[ -z "$CHROME_BIN" ]]; then echo "SKIP: 宿主机无 Chrome/Chromium，acceptance 由本地 deploy.ps1 执行"; exit 0; fi
+    export CHROME_PATH="$CHROME_BIN"
+    export DEPLOY_URL="${DEPLOY_URL:-https://trimdata.cn:2006}"
+    # 账号环境变量注入（TEST_USER/TEST_PASSWORD），禁止写死正式环境密码（§2.5）
+    [[ -n "${TEST_USER:-}" ]] && export TEST_USER
+    [[ -n "${TEST_PASSWORD:-}" ]] && export TEST_PASSWORD
+    FILES=""
+    for f in ${DEPLOY_ACCEPTANCE_FILES:-test/acceptance/deploy-smoke.test.js}; do FILES="$FILES $ROOT/$f"; done
+    echo "==> node --test acceptance（DEPLOY_URL=$DEPLOY_URL）"
+    env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy \
+      "$NODE_BIN" --test $FILES
+    ;;
   backup)
     # §4.5：统一 rollback tag，滚动保留 1 个，禁止日期散落命名。
     docker tag "$APP_IMAGE" jinglei-chat:rollback 2>/dev/null || true
@@ -132,6 +161,13 @@ case "$ACTION" in
     docker tag "$TAG" "$APP_IMAGE"
     dc up -d --force-recreate --no-build "$APP_SVC"
     bash "$0" verify
+    ;;
+  bbqh)
+    # §4.7 备份回滚一键动作：先保留现场（镜像 rollback tag + 数据备份），再回滚到指定 tag（默认 rollback）。
+    TAG="${1:-jinglei-chat:rollback}"
+    bash "$0" backup
+    bash "$0" backup-data
+    bash "$0" restore "$TAG"
     ;;
   prune)
     # §4.5：删除悬空 + 无引用镜像；绝不动被任何容器（含 Exited/Created）引用的镜像。
