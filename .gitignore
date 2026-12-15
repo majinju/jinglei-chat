@@ -41,6 +41,7 @@ Dockerfile.p8
 _p8mods/
 .tmp-ui/
 coverage/
+dist/
 .android-sdk/
 .jdk17/
 .jdk21/

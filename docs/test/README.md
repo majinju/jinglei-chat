@@ -15,11 +15,11 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 
 | 层 | 用例数 |
 |---|---:|
-| (a) 单元 | 362 |
+| (a) 单元 | 367 |
 | (b) 集成 | 10 |
 | (c) 真实环境 | 21 |
 | (c) 部署验收 | 1 |
-| **合计** | **394** |
+| **合计** | **399** |
 
 ## (a) 单元
 
@@ -186,6 +186,11 @@ DEPLOY_URL=https://trimdata.cn:2006 node --test test/acceptance   # 部署后真
 | `unit:llm-client#llm-client: 调用方 signal 可中断请求（与外部 abort 组合）` | llm-client: 调用方 signal 可中断请求（与外部 abort 组合） |
 | `unit:llm-client#llm-client: 缺少 apiKey 抛出 LlmError code=NO_KEY` | llm-client: 缺少 apiKey 抛出 LlmError code=NO_KEY |
 | `unit:llm-client#llm-client: 非法 JSON 响应抛出 LlmError code=BAD_JSON` | llm-client: 非法 JSON 响应抛出 LlmError code=BAD_JSON |
+| `unit:local-store-cache#空图片 blob 不写入原生缓存（相册空文件根因）` | 空图片 blob 不写入原生缓存（相册空文件根因） |
+| `unit:local-store-cache#非空图片 blob 仍写入原生缓存（回归保护）` | 非空图片 blob 仍写入原生缓存（回归保护） |
+| `unit:local-store-cache#初始化时投放 .nomedia 阻止相册收录缓存目录` | 初始化时投放 .nomedia 阻止相册收录缓存目录 |
+| `unit:local-store-cache#缓存清理幂等：重复 init 不重复扫描原生目录` | 缓存清理幂等：重复 init 不重复扫描原生目录 |
+| `unit:local-store-cache#初始化时清理已存在的 0 字节缓存文件` | 初始化时清理已存在的 0 字节缓存文件 |
 | `unit:mail#mail: formatCodeEmail 含验证码与有效期` | mail: formatCodeEmail 含验证码与有效期 |
 | `unit:mail#mail: sendCode 用注入 transport 发给指定邮箱` | mail: sendCode 用注入 transport 发给指定邮箱 |
 | `unit:mail#mail: 演示模式（demoMode=true）不发真实邮件` | mail: 演示模式（demoMode=true）不发真实邮件 |

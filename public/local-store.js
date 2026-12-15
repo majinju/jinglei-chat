@@ -17,6 +17,7 @@
   const memory = { messages: new Map(), assets: new Map() };
   let dbPromise = null;
   let userId = null;
+  let hygieneDone = false;
 
   function openDb() {
     if (dbPromise) return dbPromise;
@@ -71,9 +72,39 @@
     return map[type] || 'bin';
   }
 
+  /**
+   * #13：原生缓存目录与系统相册隔离。
+   * 1) 写 .nomedia：Android/iOS 相册扫描器据此跳过整个 JingleiChat 目录树；
+   * 2) 清理历史遗留的 0 字节缓存文件（现场相册里的 10cpyu9.png）。
+   * 幂等，任何一步失败都不影响主流程。
+   */
+  async function nativeCacheHygiene() {
+    const bridge = window.JingleiNativeBridge;
+    if (!bridge || !bridge.isNative || typeof bridge.call !== 'function') return;
+    if (hygieneDone) return;
+    hygieneDone = true;
+    try {
+      await bridge.call('Filesystem', 'writeFile', {
+        path: 'JingleiChat/.nomedia', data: '', directory: 'DOCUMENTS', recursive: true,
+      });
+    } catch { /* 目录只读等场景忽略 */ }
+    try {
+      const res = await bridge.call('Filesystem', 'readdir', {
+        path: 'JingleiChat/files', directory: 'DOCUMENTS',
+      });
+      const files = (res && res.files) || [];
+      for (const f of files) {
+        if (f && f.type === 'file' && (f.size === 0 || f.size === '0')) {
+          await bridge.deleteFile(`files/${f.name}`, 'DOCUMENTS').catch(() => {});
+        }
+      }
+    } catch { /* 目录不存在：首次安装，跳过 */ }
+  }
+
   async function init(id) {
     if (id) userId = id;
     await openDb();
+    await nativeCacheHygiene();
     return Boolean(userId);
   }
 
@@ -137,7 +168,7 @@
     if (assetUrls.has(url)) return assetUrls.get(url);
     const db = await openDb();
     let record = db ? await tx(db, 'assets', 'readonly', (s) => s.get(url)) : memory.assets.get(url);
-    if (record && record.blob) {
+    if (record && record.blob && record.size > 0) {
       const objectUrl = URL.createObjectURL(record.blob);
       assetUrls.set(url, objectUrl);
       return objectUrl;
@@ -146,7 +177,9 @@
       const res = await fetch(url, { credentials: 'same-origin' });
       if (!res.ok) return url;
       const blob = await res.blob();
-      if (!blob || blob.size > MAX_ASSET_BYTES) return url;
+      // #13：0 字节响应（网络中断/404 伪 200/被截断的分片）绝不能落盘，
+      // 否则原生私有目录里出现带图片扩展名的空文件，被系统相册收录成灰色占位图。
+      if (!blob || blob.size === 0 || blob.size > MAX_ASSET_BYTES) return url;
       record = { url, blob, type: blob.type, size: blob.size, savedAt: Date.now() };
       if (db) await tx(db, 'assets', 'readwrite', (s) => s.put(record));
       else memory.assets.set(url, record);
