@@ -5,14 +5,18 @@ on:
   pull_request:
     branches: [main, private]
 
+# 服务器无法直连 gitea.com / registry.npmjs.org / github.com（见工单 #14），
+# 因此：checkout 用内网 Gitea 镜像仓库（actions/checkout@v4 = github v4.2.2）；
+# npm registry 与 electron 二进制走国内镜像；node 22 由 job 容器镜像 node:22-bookworm 提供，
+# 不再使用 actions/setup-node（其 action 定义需从 gitea.com 拉取，服务器不可达）。
+env:
+  npm_config_registry: https://registry.npmmirror.com
+  ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
+      - uses: http://192.168.1.25:3000/actions/checkout@v4
       - name: 安装依赖并跑主测试套件
         run: bash scripts/ops/ci.sh
