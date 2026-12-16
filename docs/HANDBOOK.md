@@ -565,6 +565,14 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 - **验证**：生产 `node --test test/acceptance/mcp-e2e-deployed.test.js` 2/2 PASS；DB 查 `messages` 表见 `clientMid=mcp-1797350074053-feqeko` 的记录（id 1872），双端历史均定位同一 id。期间发现并修正**测试自身**的会话隔离 bug（把 header 对象当 session-id 传入导致两端串号成 196），修正后加 `statusB.user.id === b.user.id` 断言防止回归——产品代码无缺陷。
 - **教训**：①「握手通过」只是协议层绿，真实使用场景必须走到业务写路径 + 双端读回才算证据；②端到端用例要断言精确关联键（`clientMid`/`message.id`），只比文本尾部会把串号/未送达误判为通过；③多会话测试里 session-id 是**字符串**，别把整个 header 对象传进去，否则所有请求共用同一会话、测试假绿；④区分「一条真实场景已验证」与「整体已验收」，按 §P5.1 如实记录，避免夸大。
 
+### 13.33 工单 #14：Gitea Actions CI 全部排队不执行——不是测试报错（2026-12-16）
+
+- **现象**：提交 `571098e4` 推送后 Gitea CI 显示红叉、耗时 0s。API 查 commit status 实为 `pending`（"Waiting to run"），`GET /actions/runners` 返回 `total_count: 0`——服务器从未安装 act_runner，历史 run 125~145 共 16+ 条全部卡在 queued。
+- **根因**：①无 runner：CI workflow 从创建起就没被执行过，红叉只是排队态的展示；②网络受限：服务器直连 gitea.com / registry.npmjs.org / github.com 均不通（本机 proxy `localhost:7890` 已失效），即便装上 runner 也拉不到官方 actions 与 npm 依赖。
+- **处理**：①服务器装 `gitea/act_runner` 容器（走 docker.m.daocloud.io 镜像源拉取，`--restart unless-stopped`，`GITEA_RUNNER_LABELS=ubuntu-latest:docker://node:22-bookworm`，注册 token 用 `docker exec -u 1000 gitea gitea actions generate-runner-token`——容器内 root 直接跑会被 mustNotRunAsRoot 拒绝）；②内网 Gitea 建 `actions/checkout` 镜像仓库（tag `v4` = github v4.2.2），workflow 的 checkout 改用内网全限定 URL；③移除 `actions/setup-node`（job 容器镜像自带 node 22），npm registry 走 `registry.npmmirror.com`（`npm_config_registry`），electron 二进制走 npmmirror 镜像（`ELECTRON_MIRROR`）；④取消全部历史排队 run，并关闭镜像仓库 `actions/checkout` 的 Actions（其自带 workflow 会偷占 runner 队列）。
+- **验证**：run 145（commit `19d9967`，workflow 修复提交）全绿：`npm ci` 121 packages in 6m（npmmirror），测试 402 条 = 360 pass / 0 fail / 42 skip（无浏览器 e2e 按 `findChrome` 守卫自动 skip，与部署 acceptance 门禁 SKIP 行为一致），日志含 `==> CI 完成` 与 `🏁 Job succeeded`。
+- **教训**：①CI 红叉未必是测试失败——0s + pending + 无 runner 是「从未执行」的三联征，先查 runner 再查测试；②离线/受限内网跑 Gitea Actions 的完整套路 = runner 容器走国内镜像源拉镜像 + actions 用内网镜像仓库全限定 URL + npm 走 npmmirror，三件缺一不可；③给镜像仓库（如 actions/checkout）推代码会触发其自带的 workflow，建完镜像仓库必须立刻 `has_actions: false`，否则 runner 队列被无关任务占满；④workflow 若推到 github 会因内网 URL 失败，github 仅按需人工推送时需注意。
+
 ---
 
 ## 附：提交状态
