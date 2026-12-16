@@ -12,6 +12,10 @@ on:
 env:
   npm_config_registry: https://registry.npmmirror.com
   ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+  # better-sqlite3 预编译二进制默认从 github release 下载，服务器对 github 间歇可达，
+  # 超时会触发 node-gyp 兜底（慢且输出被 npm 静默）。npmmirror 托管同名预编译产物，
+  # 指过去让下载稳定（见手册 13.33）。
+  npm_config_better_sqlite3_binary_host_mirror: https://registry.npmmirror.com/-/binary/better-sqlite3
 
 jobs:
   test:
