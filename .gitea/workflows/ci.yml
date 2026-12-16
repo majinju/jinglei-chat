@@ -18,7 +18,7 @@ env:
   npm_config_better_sqlite3_binary_host_mirror: https://registry.npmmirror.com/-/binary/better-sqlite3
   # mediasoup 预编译 worker 同样走 github（服务器间歇可达，实测曾挂 20+ 分钟）。
   # npmmirror 无托管，直接跳过下载、固定从源码编译（job 容器自带 python3/gcc），换确定性。
-  MEDIASOUP_SKIP_WORKER_PUBLISHED_BINARIES: 'true'
+  MEDIASOUP_SKIP_WORKER_PREBUILT_DOWNLOAD: 'true'
 
 jobs:
   test:
