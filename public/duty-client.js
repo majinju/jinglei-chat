@@ -5,7 +5,7 @@
  * ------------------------------------------------------------------
  * 网关大屏点击「呼叫客服」后打开：
  *   /?ticket=<一次性票据>&autocall=duty
- * 这里把票据换成 webth 会话 Cookie，并从地址栏移除票据（防泄露/刷新重放）。
+ * 这里把票据换成 静雷聊天会话 Cookie，并从地址栏移除票据（防泄露/刷新重放）。
  * 真正的呼叫由 app.js 在 WebSocket welcome 后自动发起。
  */
 (function () {
@@ -33,13 +33,13 @@
   function installTokenBridge(token, parentOrigins) {
     if (!token) return;
     window.__widgetSessionToken = token;
-    try { sessionStorage.setItem('webth_session_token', token); } catch { /* ignore */ }
+    try { sessionStorage.setItem('jinglei-chat-session-token', token); } catch { /* ignore */ }
     // 票据兑换时服务端下发可信父窗口 origin（票据声明 + FRAME_ANCESTORS）。
     // 刷新页面后从 sessionStorage 恢复，避免守卫在重进后失效。
     if (Array.isArray(parentOrigins) && parentOrigins.length) {
       window.__widgetParentOrigins = window.jingleiChatUtil?.originsOf
         ? window.jingleiChatUtil.originsOf(parentOrigins) : parentOrigins;
-      try { sessionStorage.setItem('webth_parent_origins', JSON.stringify(window.__widgetParentOrigins)); } catch { /* ignore */ }
+      try { sessionStorage.setItem('jinglei-chat-parent-origins', JSON.stringify(window.__widgetParentOrigins)); } catch { /* ignore */ }
     }
     const base = window.fetch ? window.fetch.bind(window) : null;
     if (!base || window.__widgetFetchPatched) return;
@@ -102,12 +102,12 @@
 
   // 刷新/重进（iframe 内重新加载）后从本标签页会话恢复令牌，避免退回登录页
   try {
-    const saved = sessionStorage.getItem('webth_session_token');
-    const savedOrigins = JSON.parse(sessionStorage.getItem('webth_parent_origins') || '[]');
+    const saved = sessionStorage.getItem('jinglei-chat-session-token');
+    const savedOrigins = JSON.parse(sessionStorage.getItem('jinglei-chat-parent-origins') || '[]');
     if (saved) installTokenBridge(saved, savedOrigins);
   } catch { /* ignore */ }
 
-  window.webthDutyGateway = {
+  window.jingleiDutyGateway = {
     consumeTicket,
     autoFlag: () => new URL(window.location.href).searchParams.get('autocall') || '',
     // 第三方标准接入：按账号直呼（账号只是标识，真正的 userId 由服务端票据携带）

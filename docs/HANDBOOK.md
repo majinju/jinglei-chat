@@ -255,7 +255,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 ## 第 11 章 构建与部署
 
-- 生产：容器 `jinglei-chat` / `mysql`（库 jllt）/`jinglei-harness` / `anythingllm`，`.env` 在服务器 `/data/webth`。内网地址与 SSH 用户按实际部署填写（公开仓库不记录内网拓扑）。
+- 生产：容器 `jinglei-chat` / `mysql`（库 jllt）/`jinglei-harness` / `anythingllm`，`.env` 在服务器 `/data/jinglei-chat`。内网地址与 SSH 用户按实际部署填写（公开仓库不记录内网拓扑）。
 - 服务器**不能 docker build**（apt/wrapdb 走失效代理）；依赖未变时用 `docker cp` 覆盖源文件进容器 → `docker commit jinglei-chat jinglei-chat:local` → `docker compose up -d --force-recreate --no-build`。
 - 配置改动（如 CSP）必须 force-recreate 才生效；改完关键数据必须重启复测（否则可能验证的是缓存）。
 - 服务器 curl 走失效代理，测本地端口用 `env -u http_proxy -u https_proxy ...`。
@@ -358,7 +358,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 - **现象**：MCP 入站 Server（`integrations/mcp/`）代码与 nginx 反代 `/jinglei-mcp/` 都在，但生产 pm2 空、MCP 进程从未启动，外部 AI 连不上。
 - **根因**：pm2 daemon 曾重启丢失进程且没有 `pm2 save`，后续一直没补启动；代码/反代就绪 ≠ 服务在跑。
-- **处理**：生产执行 `cd /data/webth && pm2 start integrations/mcp/ecosystem.config.js --env production && pm2 save`；验证 3007 监听 + 公网 `POST /jinglei-mcp/mcp` 的 initialize/tools-list 握手成功。
+- **处理**：生产执行 `cd /data/jinglei-chat && pm2 start integrations/mcp/ecosystem.config.js --env production && pm2 save`；验证 3007 监听 + 公网 `POST /jinglei-mcp/mcp` 的 initialize/tools-list 握手成功。
 - **教训**：「代码已写/反代已配」不等于「生产可用」，必须有进程存活 + 端到端握手证据；pm2 daemon 重启会丢进程，务必 `pm2 save`。
 
 ### 13.13 模型供应商编辑时数据带不出来
@@ -414,7 +414,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 ### 13.20 客服中心「系统返回多次后空白页」复核
 
 - **现象**：用户反馈「不是点左上角返回键，用系统返回，第一次正常，后面不正常，多试几次就出现空白页」。
-- **复核路径**：①浏览器手机视口模拟 `WebthNavigation.back({native:true})` 4 轮；②Android 真机 WebView（CDP + `adb shell input keyevent 4`，走 OnBackPressedDispatcher → JS 栈）连续 5 轮；③150ms 快速再进入 + 系统返回 5 轮；④返回后 0/80/200/400/700ms 连续截帧查瞬态空白。
+- **复核路径**：①浏览器手机视口模拟 `JingleiNavigation.back({native:true})` 4 轮；②Android 真机 WebView（CDP + `adb shell input keyevent 4`，走 OnBackPressedDispatcher → JS 栈）连续 5 轮；③150ms 快速再进入 + 系统返回 5 轮；④返回后 0/80/200/400/700ms 连续截帧查瞬态空白。
 - **结果**：当前生产代码 **14 轮系统返回 + 15 张时序截帧全部正常**——返回后 `appsView` 隐藏、`mobileMain=false`、iframe 置 `about:blank`，截图显示应用中心分组列表，无空白帧；history 条目偶有增长但不影响 UI。本轮未改导航代码。
 - **教训**：复现「系统返回」必须用物理 `KEYCODE_BACK`（浏览器里用 `back({native:true})` 近似），不能只点页面左上角按钮；判据要分「最终状态」与「瞬态截帧」两层，用户说「经过空白页」时后者尤其重要；确无法复现时如实记录证据与产物路径，保留脚本供后续回归，不臆造修复。
 
@@ -452,7 +452,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
   3. **AGENTS.md**：旧 68 条原文归档 `docs/DEVELOPMENT-RULES.md`；新文件照 sjsj 体例分「第一部分通用规则（原文复制）」+「第二部分 P1–P8 项目专属规则」，只写规则不写流水账，事实仍入本手册。文档治理、工单回复、打标、部署脚本等通用条款沿用 sjsj 原文。
 - **验证（生产真实点击）**：`test/acceptance/p34-browser-check.js` PC + 手机 **22/22**：页内切换 10/10（URL 不变、无 iframe、无返回链接）、编辑回显与预设不覆盖 8/8、真实点击拉取模型 2/2（197 个官方模型标签）、语音通话 2/2（`voice-turn` 200、`degraded` 空、回复非兜底、`model=glm-5.3-flashx`）。定向单测 29/29；本地按 `package.json` 脚本全量 **402/402**（旧 P33 契约断言已更新为 P34 断言，复跑全绿）。产物 `test/artifacts/p34-browser-check/`。
 - **管理员口令处置**：为真实点击管理页，临时用 SQL 文件改 id=1 hash，验收后立即按备份逐字节恢复，确认 `ADMIN_HASH_RESTORED_EXACT` 且临时口令登录返回 `BAD_CREDENTIALS`；临时 SQL/hash 文件已删除。
-- **客服返回复核**：`test/acceptance/p34-duty-back-check.js` 在生产手机视口用浏览器原生 `history.back()` 复核，发现第 2 轮 popstate 未触发、UI 停留在客服页（与用户描述的「空白/卡住」症状方向一致）；而 P32 走 `WebthNavigation.back({native:true})` 的 14 轮真机复核无空白。**本轮未改导航代码**：当前 adb 配对端口 `192.168.1.8:39295` 连接被拒绝（mDNS 只发现 `192.168.1.8:42385`，连接亦失败），无法确认真机是否跑旧 APK；需用户提供开发者选项里新的配对端口/配对码后再做物理返回复核。
+- **客服返回复核**：`test/acceptance/p34-duty-back-check.js` 在生产手机视口用浏览器原生 `history.back()` 复核，发现第 2 轮 popstate 未触发、UI 停留在客服页（与用户描述的「空白/卡住」症状方向一致）；而 P32 走 `JingleiNavigation.back({native:true})` 的 14 轮真机复核无空白。**本轮未改导航代码**：当前 adb 配对端口 `192.168.1.8:39295` 连接被拒绝（mDNS 只发现 `192.168.1.8:42385`，连接亦失败），无法确认真机是否跑旧 APK；需用户提供开发者选项里新的配对端口/配对码后再做物理返回复核。
 - **教训**：①「取消 iframe」不等于改成跳页，同一控制台的多管理功能应做页内分区切换；②编辑表单里的任何预设/清空操作都不能覆盖已保存值，密钥尤其只能掩码展示、空值绝不回写；③配置类故障先看实际生效的 DB 行而不是只看代码链路，空密钥静默命中会让整条 LLM 链兜底；④AGENTS.md 是规则索引不是阶段日志，通用条款复制、项目条款写差异，历史细节归手册；⑤真机无法连接时如实报告阻塞，不能用浏览器模拟冒充真机结论。
 
 ---
@@ -461,7 +461,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 
 - **现象（用户四条反馈）**：①截图：从智能体管理点「流程编排」后点返回，落到的不是上一个完整功能页面；②对 P34「空密钥提交视为不修改、远程无密钥回退环境变量」的处置不满意——「无密钥就要提示不能保存呀？」；③AGENTS.md 被 main 线 gitignore 只留本地，「不推送丢了咋弄，很重要」，不便公开的文件应放 private 分支；④客服返回空白页再给新配对信息 `192.168.1.8:43391 / 599345`。
 - **根因与处理**：
-  1. **流程编排返回**：`流程编排` 是 iframe 内的一次真实跳转（`/flow-admin.html`），但外层 `WebthNavigation` 栈没有对应条目，系统返回/外层返回按钮直接 pop 掉 `appframe` → 收起整个应用面板（表现为空白/应用中心）。修复：`agent-admin-ui.js` 点该 tab 时 `nav.enter('floweditor')` 压栈；`navigation.js` 的 `applyBack()` 新增 `floweditor` 分支，把 iframe 指回 `/agent-admin.html?embed=1` 并保留应用页状态；`flow-admin.html` 的「返回智能体管理」链接在嵌入态调用父页 `nav.back()`、独立打开时仍走 href。
+  1. **流程编排返回**：`流程编排` 是 iframe 内的一次真实跳转（`/flow-admin.html`），但外层 `JingleiNavigation` 栈没有对应条目，系统返回/外层返回按钮直接 pop 掉 `appframe` → 收起整个应用面板（表现为空白/应用中心）。修复：`agent-admin-ui.js` 点该 tab 时 `nav.enter('floweditor')` 压栈；`navigation.js` 的 `applyBack()` 新增 `floweditor` 分支，把 iframe 指回 `/agent-admin.html?embed=1` 并保留应用页状态；`flow-admin.html` 的「返回智能体管理」链接在嵌入态调用父页 `nav.back()`、独立打开时仍走 href。
   2. **无密钥必须拦截**：P34 的静默「不修改 + 回退环境变量」会掩盖空壳配置。改为远程供应商（非 127.0.0.1/localhost）无 API Key 时**明确拒绝保存**：`model-config.create()` 无密钥直接抛错；`update()` 若新旧都无密钥也抛错，掩码/空值仍不覆盖已有真密钥；前端 `save()` 同样前置校验并提示「远程供应商必须填写 API Key 才能保存」。`byModel()` 的运行时回退保留，仅作历史脏数据的兜底防线。
   3. **私有文档入库**：把 `AGENTS.md` 与归档规约 `docs/DEVELOPMENT-RULES.md` 纳入 `private` 分支版本管理并推 `origin/private`，避免仅存本地被 gitignore 丢失；main 线继续 gitignore。
 - **验证（生产真实点击）**：`test/acceptance/p35-browser-check.js` PC + 手机 **12/12**：进入流程编排→返回回到智能体管理完整页（iframe `/agent-admin.html?embed=1`）、未落空白/应用中心，双端各 2 项；无密钥保存被明确提示且不落库，双端各 2 项。本地全量 **402/402**。产物 `test/artifacts/p35-browser-check/`。
@@ -480,7 +480,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
   3. §1 工单治理部分无法执行：机器人凭据文件 `~/.gitea-bot-cred.json` 指向 `jingma/sjsj`，对本仓 `jingma/jinglei-chat` 返回 404，且文件权限 644（§1.7 要求 600）；需管理员把 `gitea-bot` 加入本仓并收紧权限后才能按 §1 回写工单。
   4. §2.11/§2.12/§3.6/§5 的 Java/Mockito/Testcontainers、`.agents/skills` 薄壳、`.devassist` 同步脚本等条款与本项目（Node.js 原生栈）不匹配或未落地，属「未适用/未实现」，未假装已执行。
 - **处理**：
-  1. 新建 `deploy.ps1`（本地唯一入口）与 `deploy.sh`（服务器唯一入口，放到 `/data/webth/deploy.sh`），覆盖 §4.7 生命周期动作（init/base/build/pack/upload/stage/port/app/oneclick/start/stop/restart/status/logs/verify/backup/restore/prune/clean/rmc/del/destroy/backup-data），只操作本 compose 服务，不碰同宿主其它项目容器。`app` 动作内置 `backup`→`cp`→`commit`→`force-recreate`→`verify`。
+  1. 新建 `deploy.ps1`（本地唯一入口）与 `deploy.sh`（服务器唯一入口，放到 `/data/jinglei-chat/deploy.sh`），覆盖 §4.7 生命周期动作（init/base/build/pack/upload/stage/port/app/oneclick/start/stop/restart/status/logs/verify/backup/restore/prune/clean/rmc/del/destroy/backup-data），只操作本 compose 服务，不碰同宿主其它项目容器。`app` 动作内置 `backup`→`cp`→`commit`→`force-recreate`→`verify`。
   2. `prune` 按引用表（所有容器含 Exited/Created 的 `Image` ID）设保护边界：先删悬空镜像；本项目旧备份按 tag 字典序保留最新一个、其余按 tag 摘除（`docker commit` 父层不可按 ID 强删，父层共享给子镜像不产生额外占用）；`--duplicates` 额外删除「无引用 + 同 ID 多 tag」的公共镜像（可重新 pull）。
   3. 修正两份 `AGENTS.md`（main 工作副本 + private worktree）的 P6.1 与 P7.3，明确部署唯一入口为 deploy 脚本、镜像清理用 `deploy.sh prune`。
 - **验证**：`deploy.sh status` / `verify` 通过（HTTP 200 + `[MySQL] 已连接` + `[SFU] mediasoup worker 已启动`）；清理后生产 `verify` 仍通过、容器无影响。悬空镜像清理前即为 0；摘除 `jinglei-chat:backup-20261211-2331`、`backup-20261211-2039` 两个陈旧 tag，保留 `:local` 与 `:backup-20261212-2019`。无引用重复镜像删除 3 个：`nginx:1.25-alpine`+daocloud 别名、`milvusdb/milvus:v2.6.0`+daocloud 别名、`nacos/nacos-server:v3.1.1`+daocloud 别名。受保护未删：`bladex/sentinel-dashboard:1.8.6`+1ms 别名、`eclipse-temurin:27-jre` 3 tag（`benma666-sjsj:cloud` 等，容器在用）、`majingju/nocobase:latest`+beta tag（容器在用）。
@@ -495,7 +495,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 - **处理**：
   1. **机器账号授权**：用推送账号 `jingma`（Gitea admin）经 `PUT /repos/jingma/jinglei-chat/collaborators/gitea-bot {permission:write}` 授权，HTTP 204，机器账号从 404→200、permissions `{push:true,pull:true}`。凭据文件 `repo` 改 `jingma/jinglei-chat` 并以等效 600 的最小 ACL 存放。
   2. **测试规则 Node 化**：§2.1 改 `node:test` + `node:assert` + `mock`、临时实例、`test/integration/`；§2.2 去 Mockito/Testcontainers 措辞；§2.11 改 `<模块>.test.js`、单文件 ≤40 例、`test/<层>/_env.js` 抽公共能力、环境变量注入、`for...of` 数据驱动；§2.12 改 `文件#test名称`。两份 AGENTS.md 同步为字节一致。
-  3. **薄壳入口（§5）**：建技能真源 `.agents/skills/webth-dev-workflow/SKILL.md`（只写流程、坐标引用 §Px），写幂等生成脚本 `.agents/sync-agent-assets.js`（`-Verify` 校验），生成 `CLAUDE.md`/`GEMINI.md`/`.github/copilot-instructions.md`/`.cursor/rules/agents.mdc` + `.trae|.claude|.codebuddy/skills/…` 薄壳。资产按 §3.5 只在 private 跟踪，main gitignore 但磁盘保留（两分支 `-Verify` 均通过）。
+  3. **薄壳入口（§5）**：建技能真源 `.agents/skills/jinglei-chat-dev-workflow/SKILL.md`（只写流程、坐标引用 §Px），写幂等生成脚本 `.agents/sync-agent-assets.js`（`-Verify` 校验），生成 `CLAUDE.md`/`GEMINI.md`/`.github/copilot-instructions.md`/`.cursor/rules/agents.mdc` + `.trae|.claude|.codebuddy/skills/…` 薄壳。资产按 §3.5 只在 private 跟踪，main gitignore 但磁盘保留（两分支 `-Verify` 均通过）。
   4. **测试活清单（§2.12）**：`scripts/dev/gen-test-list.js` 从测试源码提取 `test('名称')` 生成 `docs/test/README.md`（381 条，可定位 `文件#用例名`），`--check` 校验过期。
   5. **工单治理（§1）**：`scripts/ops/sync-gitea-issues.js` 幂等规范化 8 个 open 工单（标题 `[T-编号][分类]`、挂 `2026年12月` 里程碑、恰一优先级 + 状态标签；踩坑：Gitea PATCH 的 `labels` 字段被忽略，须用 `PUT /issues/:n/labels`）；`scripts/ops/reply-gitea-issues.js` 按 §1.7 逐条回复（对号入座+逐条+证据链+人工复核+状态），以 `[gitea-bot 自动回写]` 标记幂等。建 6 个标签 + 当月里程碑。
   6. **清理（§2.9）**：删 `test/artifacts/` 根目录 49 个过程日志/err/过程截帧，保留各验收目录证据与 `node26-upgrade-backup` 回滚资产。
@@ -507,7 +507,7 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 ### 13.27 客服返回真机复核闭环：旧 APK 才是元凶（2026-12-15）
 
 - **现象**：用户再给真机配对 `192.168.1.8:42979 / 733329`，要求继续 P34/P35 一直阻塞的「客服中心系统返回多次后空白页」真机复核。
-- **根因（关键发现）**：配对成功、设备连上、页面停在生产首页并已登录，但物理返回键 `adb shell input keyevent 4` 在客服页**完全没被消费**——CDP 探针显示无 `popstate`、无 `jinglei-android-back` 事件、`WebthNavigation.back` 调用 0 次，栈仍 `[appframe]`。查 `dumpsys package`：`lastUpdateTime=2026-11-25 12:33:37`，即真机装的是**返回键修复（P31/P46 OnBackPressedCallback）之前的旧原生壳**。这正是「Web 逻辑改了部署即生效，原生壳逻辑必须重打包 APK」的坑：真机跑旧代码，物理返回被 Capacitor BridgeActivity 吞掉、到不了 JS——表现为「返回没反应」，多试几次或叠加旧代码竞态才是用户说的空白页。
+- **根因（关键发现）**：配对成功、设备连上、页面停在生产首页并已登录，但物理返回键 `adb shell input keyevent 4` 在客服页**完全没被消费**——CDP 探针显示无 `popstate`、无 `jinglei-android-back` 事件、`JingleiNavigation.back` 调用 0 次，栈仍 `[appframe]`。查 `dumpsys package`：`lastUpdateTime=2026-11-25 12:33:37`，即真机装的是**返回键修复（P31/P46 OnBackPressedCallback）之前的旧原生壳**。这正是「Web 逻辑改了部署即生效，原生壳逻辑必须重打包 APK」的坑：真机跑旧代码，物理返回被 Capacitor BridgeActivity 吞掉、到不了 JS——表现为「返回没反应」，多试几次或叠加旧代码竞态才是用户说的空白页。
 - **处理**：用 JDK21 + `gradlew assembleDebug --offline --max-workers=1`（`-Xmx` 临时降 384m，构建后恢复 1536m）重建 APK（`app-debug.apk` 4.9MB，含 P46 修复）；旧包与新包签名不同（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），先 `adb uninstall` 再 `adb install -r`，装后 `versionName=1.1`、`lastUpdateTime=2026-12-15 10:41`。新包清空数据，用体验账号 `19900000001` 真实输入重新登录（`Input.insertText` + 点击提交；登录 API 直连验证 200，node 请求须绕开本机失效代理）。设置 `screen_off_timeout` 为常亮避免 WiFi 休眠打断 adb。
 - **验证（真机物理键，新 APK）**：①`test/manual/duty-back-device.js` 客服中心连续 **5 轮** `KEYCODE_BACK` → 每轮 `R1~R5 RESULT OK`：进入时栈 `[appframe]`、iframe=duty.html，返回后栈清空、`appsView` 隐藏(`display:none`)、`mobileMain=false`、iframe=`about:blank`，截图显示「应用中心」分组列表；②`test/manual/duty-back-flash-state.js` **3 轮 × 5 时点（0/80/200/400/700ms）共 15 帧**，每帧 DOM 状态判据全部 OK（body 为「应用中心|沟通协作|独立打开…」，无瞬态空白）。产物 `test/artifacts/p32-duty-back/`（5 张最终态）与 `test/artifacts/p32-duty-back-flashstate/`（15 张时序帧）。**结论：当前生产 Web + 重打包原生壳在真机上无空白页，需求闭环。**
 - **教训**：①真机返回键异常先查 APK `lastUpdateTime` 是否含修复——原生壳逻辑 Web 部署不会自动生效，必须重打包安装；②物理返回「没反应」与「空白页」可能是同一旧包问题的两种表现，先用 CDP 探针（`popstate`/自定义事件/`back()` 调用计数）定位事件到没到 JS，别急着改导航代码；③签名不同的旧包只能卸载重装，会清数据需重新登录；④时序截帧要用 DOM 状态做文本判据（图像易被去重/缓存干扰），`#` 时点对齐 `Date.now()` 而非累加 sleep；⑤整个复核不改任何导航源码——问题是设备没装新包，不是代码缺陷。
@@ -542,8 +542,8 @@ MCP 在本项目里是**两个方向相反、同名但互不相干**的东西，
 ### 13.30 原生 history.back() 第二轮失效：iframe 联合会话历史污染（2026-12-15，工单 #12）
 
 - **现象**：手机视口进入「应用中心 → 客服中心」后连续按浏览器/系统返回，第 1 轮正常，第 2 轮 `history.back()` 成为**完全 no-op**——顶层不触发 `popstate`、`history.state` 不变、无帧导航、UI 卡在客服页（P34 13.23 首记，本轮定位并修复）。PC 视口另因 `pushHistory()` 被 `isMobile()` 门控，从来不 push 子页历史，原生 `back()` 会离开页面（既有设计，非本单范围）。
-- **根因（关键发现）**：内嵌应用 iframe 用 `frame.src = url` 导航，会在浏览器的**联合会话历史（joint session history）**里插入一条属于 iframe 的独立记录。进入客服时顺序是 `pushState({__webthNav:1})` → iframe `src=` 导航，于是顶层一次 `back()` 有可能只回退 iframe 自身（不改顶层 state、不发顶层 `popstate`）；加上 `popstate` 处理器里 `now - lastBackAt < 700` 的吞事件窗口，表现为第二轮彻底失效。隔离实验三组证明：①纯顶层 `pushState` + `back()` 连续 3 轮浏览器语义完全正常；②加入 iframe `src=` 后立刻复现第二轮 no-op；③改用 `iframe.contentWindow.location.replace()` 后 3/3 轮都触发 `popstate`。**不是浏览器不可修边界，是应用的历史写法错误。**
-- **处理**：`public/core/navigation.js` 新增统一入口 `frameNav(frame, url)`——用 `contentWindow.location.replace(new URL(url, location.href))` 导航（不产生联合历史条目），并把目标 URL 记到 `frame.dataset.webthFrameUrl`（`location.replace` 不会改写 `src` 属性）；配套 `frameUrl(frame)` 供所有原读点使用。同一文件 `applyBack()` 的 `floweditor` / `appframe` 两条返回路径改走 `frameNav`；`public/core/client-shell.js` 的 `_openApp` / `_closeAppsPanel` / 应用刷新三处同步改走 `frameNav` + `frameUrl`。`test/e2e/p40-navigation.test.js` 中过时的 `appsFrame.src.includes('duty.html')` 断言改为读 `contentWindow.location.href`。
+- **根因（关键发现）**：内嵌应用 iframe 用 `frame.src = url` 导航，会在浏览器的**联合会话历史（joint session history）**里插入一条属于 iframe 的独立记录。进入客服时顺序是 `pushState({__jingleiNav:1})` → iframe `src=` 导航，于是顶层一次 `back()` 有可能只回退 iframe 自身（不改顶层 state、不发顶层 `popstate`）；加上 `popstate` 处理器里 `now - lastBackAt < 700` 的吞事件窗口，表现为第二轮彻底失效。隔离实验三组证明：①纯顶层 `pushState` + `back()` 连续 3 轮浏览器语义完全正常；②加入 iframe `src=` 后立刻复现第二轮 no-op；③改用 `iframe.contentWindow.location.replace()` 后 3/3 轮都触发 `popstate`。**不是浏览器不可修边界，是应用的历史写法错误。**
+- **处理**：`public/core/navigation.js` 新增统一入口 `frameNav(frame, url)`——用 `contentWindow.location.replace(new URL(url, location.href))` 导航（不产生联合历史条目），并把目标 URL 记到 `frame.dataset.jingleiFrameUrl`（`location.replace` 不会改写 `src` 属性）；配套 `frameUrl(frame)` 供所有原读点使用。同一文件 `applyBack()` 的 `floweditor` / `appframe` 两条返回路径改走 `frameNav`；`public/core/client-shell.js` 的 `_openApp` / `_closeAppsPanel` / 应用刷新三处同步改走 `frameNav` + `frameUrl`。`test/e2e/p40-navigation.test.js` 中过时的 `appsFrame.src.includes('duty.html')` 断言改为读 `contentWindow.location.href`。
 - **验证**：新增 `test/e2e/issue12-native-back.test.js` 两条用例。先写用例在未修复源码上跑出真实失败：`Error: R2 history.back() 未触发 popstate（#12 复现）`，`frameNav is not a function`，2 failed；修复后 2 passed。手动精确复现脚本 `test/manual/issue12-duty-repro.js` 从修复前 `R1 OK / R2 no-op` 变为 **4/4 轮 OK**，每轮 popstate +1、`history.length` 稳定在 3、栈清空、iframe 复位 `about:blank`。本地 e2e 回归 **15/15**；含单测定向回归 **42/42**；活清单 `--check` 403 条一致。生产 `https://trimdata.cn:2006` 验收 **31/31**（含新增「手机原生返回连续 3 轮每轮触发 popstate 且回到应用中心」）；首轮部署门禁因 p40 两处 `appsFrame.src` 过时断言失败并正确中止发布，同步修正后重跑全绿。
 - **教训**：①iframe 的 `src=` 导航会污染联合会话历史，`history.back()` 可能被 iframe 消费——**任何用 History API 做返回的 SPA，嵌入 iframe 时都必须用 `location.replace()`**；②`location.replace()` 不改写 `src` 属性，凡是原先读 `frame.src` 判状态的点都要同步换成真实文档地址或显式标记，否则会造出「代码改了但断言全瞎」的假绿；③用时间窗（`<700ms`）吞 `popstate` 很脆弱，历史问题要先做浏览器语义隔离实验，把「浏览器本体」与「应用写法」分开再动手；④先写能稳定复现的用例再修，修复前后同一用例的红/绿就是最硬的证据链。
 

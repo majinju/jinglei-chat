@@ -15,7 +15,7 @@ const stateExpr = `(() => {
   const sh = document.getElementById('appShell');
   let cs = null; try { cs = f?.contentDocument?.body?.innerText?.trim().slice(0,20); } catch(e) { cs='CROSS_ORIGIN'; }
   return {
-    stack: (window.WebthNavigation?.stack||[]).map(e=>e.key),
+    stack: (window.JingleiNavigation?.stack||[]).map(e=>e.key),
     appsHidden: v?.classList.contains('hidden'),
     appsHome: v?.classList.contains('apps-home'),
     display: v ? getComputedStyle(v).display : null,

@@ -10,11 +10,11 @@
   // #12：内嵌 iframe 必须走统一导航入口，避免 src= 污染联合会话历史；
   // navigation.js 在 client-shell.js 之后加载，因此运行时按需取用并保留兜底。
   const frameNav = (frame, url) => {
-    const nav = window.WebthNavigation;
+    const nav = window.JingleiNavigation;
     if (nav?.frameNav) nav.frameNav(frame, url);
     else if (frame) frame.src = new URL(url, location.href).href;
   };
-  const frameUrl = (frame) => window.WebthNavigation?.frameUrl?.(frame) || frame?.src || '';
+  const frameUrl = (frame) => window.JingleiNavigation?.frameUrl?.(frame) || frame?.src || '';
 
 
   // ---------------- UI ----------------
@@ -57,7 +57,7 @@
       // 已在此页再点应用中心：回到不带任何选中态的入口首页
       this._appsSubOpen = false;
       this._closeAppsPanel?.();
-      window.WebthNavigation?.clear?.();
+      window.JingleiNavigation?.clear?.();
     }
     // 离开通讯录时强制收起「添加好友」页，避免与列表页叠加导致布局变形
     if (!isContacts && this._addFriendOpen) {
@@ -139,7 +139,7 @@
     // 会议菜单收起只影响会议视图：切到聊天/通讯录必须把列表列还原
     this._syncMeetFocus();
     // P40：一级菜单滑动 / 下级返回栈同步
-    window.WebthNavigation?.onNavChanged?.(name, previousNav);
+    window.JingleiNavigation?.onNavChanged?.(name, previousNav);
     this._syncRail();
   };
 
@@ -209,12 +209,12 @@
       this._switchNav('contacts');
       this.dom.contactsPanel.classList.remove('hidden');
       this.dom.viewContacts.classList.add('hidden');
-      window.WebthNavigation?.enter?.('addfriend');
+      window.JingleiNavigation?.enter?.('addfriend');
     } else if (event === 'addfriend-close') {
       this._addFriendOpen = false;
       this.dom.contactsPanel.classList.add('hidden');
       this.dom.viewContacts.classList.remove('hidden');
-      window.WebthNavigation?.leave?.('addfriend');
+      window.JingleiNavigation?.leave?.('addfriend');
     } else if (event === 'chat-open') {
       this._switchNav('chat');
     }
@@ -231,7 +231,7 @@
     this.dom.navApps?.addEventListener('click', () => this._switchNav('apps'));
     // P41：会议/聊聊/内嵌应用都是应用中心的下级页，一级导航保持 apps
     const openAppEntry = (app) => {
-      window.WebthNavigation?.enter?.('appframe', { returnNav: 'apps' });
+      window.JingleiNavigation?.enter?.('appframe', { returnNav: 'apps' });
       this._appsSubOpen = true;
       this._openApp(app);
     };
@@ -249,14 +249,14 @@
     });
     // 应用中心下级页的返回按钮：统一走返回栈，回到二级菜单
     document.getElementById('meetEntryBack')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) this._switchNav('apps');
+      if (!window.JingleiNavigation?.back?.()) this._switchNav('apps');
     });
     document.getElementById('momentsBack')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) this._switchNav('apps');
+      if (!window.JingleiNavigation?.back?.()) this._switchNav('apps');
     });
     // P19：所有应用子功能页左上角返回按钮（客服/对接/智能体/知识库/用户管理）
     this.dom.appsViewBack?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) {
+      if (!window.JingleiNavigation?.back?.()) {
         this._appsSubOpen = false;
         this._closeAppsPanel();
         this._switchNav('apps');
@@ -284,7 +284,7 @@
 
   /**
    * 打开应用中心的二级应用：会议 / 聊聊直接在主区域展示，其余用 iframe 内嵌。
-   * 一级导航始终是 apps，返回时由 WebthNavigation 回到二级菜单。
+   * 一级导航始终是 apps，返回时由 JingleiNavigation 回到二级菜单。
    */
   prototype._openApp = function (app) {
     const name = ['meet', 'moments', 'users', 'openapi', 'agents', 'knowledge'].includes(app) ? app : 'duty';
@@ -345,7 +345,7 @@
     this._syncMobileMain();
     // P28：移动端知识库/智能体编排入口进 form-host 子页面。
     // iframe 原样搬入子页（不复制表单/提交逻辑），返回时原位还原，系统返回键走同一 back 栈。
-    if (window.FormHost && window.WebthNavigation?.isMobile?.() && (name === 'knowledge' || name === 'agents')) {
+    if (window.FormHost && window.JingleiNavigation?.isMobile?.() && (name === 'knowledge' || name === 'agents')) {
       const key = name === 'knowledge' ? 'knowledge-admin' : 'agent-admin';
       const title = name === 'knowledge' ? '知识库' : '智能体编排';
       const parent = this.dom.appsView;

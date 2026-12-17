@@ -339,7 +339,7 @@
             var defaults = { collab: true, business: false, admin: false };
             var state = defaults;
             try {
-              var raw = localStorage.getItem('webth.apps.groupsExpanded');
+              var raw = localStorage.getItem('jinglei-chat.apps.groupsExpanded');
               var saved = raw ? JSON.parse(raw) : null;
               if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
                 var next = {};

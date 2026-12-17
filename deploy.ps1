@@ -1,6 +1,6 @@
 # ============================================================
 # jinglei-chat 本地部署入口（唯一本地脚本）— AGENTS §4.1 / §4.7
-# 所有动作经 SSH 调用服务器 /data/webth/deploy.sh，禁止手工 scp/docker 作为部署手段。
+# 所有动作经 SSH 调用服务器 /data/jinglei-chat/deploy.sh，禁止手工 scp/docker 作为部署手段。
 # 用法：powershell -File deploy.ps1 <action> [参数]
 #   pack | zip                   本地打包源码为 dist/jinglei-chat.tgz
 #   upload | copy                打包并 scp 到服务器 /tmp/jinglei-chat.tgz
@@ -33,7 +33,7 @@ Set-Location $Root
 $Server   = $env:DEPLOY_SSH_HOST
 if (-not $Server) { $Server = 'root@192.168.1.25' }
 $Remote   = $env:DEPLOY_REMOTE_DIR
-if (-not $Remote) { $Remote = '/data/webth' }
+if (-not $Remote) { $Remote = '/data/jinglei-chat' }
 $Pkg      = Join-Path $Root 'dist/jinglei-chat.tgz'
 $RemotePkg= '/tmp/jinglei-chat.tgz'
 

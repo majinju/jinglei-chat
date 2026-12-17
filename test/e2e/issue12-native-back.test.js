@@ -110,7 +110,7 @@ const snapshot = (page) => page.evaluate(() => ({
   len: history.length,
   state: history.state,
   pops: (window.__pops || []).length,
-  stack: (window.WebthNavigation?.stack || []).map((e) => e.key),
+  stack: (window.JingleiNavigation?.stack || []).map((e) => e.key),
   subOpen: Boolean(document.getElementById('appShell')?.classList.contains('apps-sub-open')),
   viewHidden: Boolean(document.getElementById('appsView')?.classList.contains('hidden')),
   frameUrl: (() => { try { return document.getElementById('appsFrame')?.contentWindow?.location?.href || ''; } catch { return 'ERR'; } })(),
@@ -122,7 +122,7 @@ test('#12 native back - 连续 3 轮原生返回每轮都触发 popstate 并回�
     for (let round = 1; round <= 3; round += 1) {
       await enterDuty(page);
       const inDuty = await snapshot(page);
-      assert.equal(inDuty.state?.__webthNav > 0, true, `R${round} 进入子页应 push 导航历史`);
+      assert.equal(inDuty.state?.__jingleiNav > 0, true, `R${round} 进入子页应 push 导航历史`);
       assert.equal(inDuty.subOpen, true, `R${round} 应停留在子应用`);
       assert.match(inDuty.frameUrl, /\/duty\.html\?embed=1/, `R${round} iframe 应加载客服中心`);
       if (round === 1) await page.screenshot({ path: path.join(ARTIFACTS, 'r1-before-back.png') });
@@ -154,15 +154,15 @@ test('#12 frameNav - iframe 导航不改写 src 属性且不产生联合历史�
       const frame = document.getElementById('appsFrame');
       const beforeLen = history.length;
       const beforeSrc = frame.getAttribute('src');
-      window.WebthNavigation.frameNav(frame, '/duty.html?embed=1&tab=mine');
+      window.JingleiNavigation.frameNav(frame, '/duty.html?embed=1&tab=mine');
       await new Promise((r) => setTimeout(r, 300));
       const afterNav = {
         len: history.length,
         src: frame.getAttribute('src'),
-        marker: frame.dataset.webthFrameUrl,
+        marker: frame.dataset.jingleiFrameUrl,
         frameHref: frame.contentWindow.location.href,
       };
-      window.WebthNavigation.frameNav(frame, 'about:blank');
+      window.JingleiNavigation.frameNav(frame, 'about:blank');
       await new Promise((r) => setTimeout(r, 200));
       return { beforeLen, beforeSrc, afterNav, afterReset: frame.contentWindow.location.href, finalLen: history.length };
     });

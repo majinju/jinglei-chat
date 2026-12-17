@@ -10,7 +10,7 @@
 
   // P46：应用中心分组折叠——独立多开、状态持久化、与权限/导航彻底解耦
   const appsGroupFold = (function () {
-    const KEY = 'webth.apps.groupsExpanded';
+    const KEY = 'jinglei-chat.apps.groupsExpanded';
     const DEFAULTS = { collab: true, business: false, admin: false };
     const nav = document.getElementById('appsNav');
     const groups = {};
@@ -295,8 +295,8 @@
   // 左侧一级菜单显示「返回大屏」。会议只是培训/开会的非核心功能，票据来自
   // 网关且不预检坐席在线；返回时跳回网关传来的 back 地址（大屏 alarm 页）。
   try {
-    if (window.webthDutyGateway?.fromGateway?.()) {
-      const back = window.webthDutyGateway.backUrl?.() || '';
+    if (window.jingleiDutyGateway?.fromGateway?.()) {
+      const back = window.jingleiDutyGateway.backUrl?.() || '';
       const backBtn = document.getElementById('navBackToScreen');
       if (backBtn) {
         backBtn.classList.remove('hidden');

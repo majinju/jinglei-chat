@@ -112,7 +112,7 @@ public class MainActivity extends BridgeActivity {
         }
         WebView webView = bridge.getWebView();
         webView.evaluateJavascript(
-            "(function(){try{return (window.WebthNavigation&&window.WebthNavigation.back({native:true}))?'handled':'pass';}catch(e){return 'pass';}})()",
+            "(function(){try{return (window.JingleiNavigation&&window.JingleiNavigation.back({native:true}))?'handled':'pass';}catch(e){return 'pass';}})()",
             value -> {
                 boolean handled = "\"handled\"".equals(value) || "handled".equals(value);
                 if (handled) {

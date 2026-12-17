@@ -75,7 +75,7 @@ function curlNoProxy(args, binary = false) {
 function preflight() {
   console.log('\n===== 生产预检 =====');
   const health = ssh('uptime; echo "---VMSTAT---"; vmstat 1 2 | tail -1; echo "---MYSQL---"; '
-    + 'cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+    + 'cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
     + 'docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -N -e "SELECT 1" 2>/dev/null; '
     + 'echo "---CONTAINER---"; docker ps --filter name=jinglei-chat --format "{{.Names}} {{.Status}}"');
   fs.writeFileSync(path.join(ART, 'preflight-health.txt'), health);
@@ -112,10 +112,10 @@ async function cspHeaderScreenshot(header) {
 
 function clearBaseline() {
   if (process.env.P29_SKIP_CLEAR === '1') return;
-  const before = ssh('cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+  const before = ssh('cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
     + `docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -e "SELECT * FROM jllt.messages WHERE conv_id='${CONV_ID}' ORDER BY seq;" 2>/dev/null`);
   fs.writeFileSync(path.join(ART, 'conv-backup-before-acceptance.tsv'), before);
-  const after = ssh('cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+  const after = ssh('cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
     + `docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -e "DELETE FROM jllt.messages WHERE conv_id='${CONV_ID}'; SELECT COUNT(*) FROM jllt.messages WHERE conv_id='${CONV_ID}';" 2>/dev/null`);
   check('测试会话历史已备份并清空（验收基线）', /---|SSH_ERR/.test(after) === false && /\b0\b/.test(after),
     `备份行数=${before.split('\n').length} 清库回执=${after.trim().slice(0, 80)}`);
@@ -445,7 +445,7 @@ async function visualAudit(side) {
 }
 
 function dbCount() {
-  const out = ssh('cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+  const out = ssh('cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
     + `docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -N -e "SELECT COUNT(*) FROM jllt.messages WHERE conv_id='${CONV_ID}' AND meta LIKE '%voiceCall%'" 2>/dev/null`);
   const n = Number(String(out).trim().split('\n').pop());
   check('通话文字真实落库（体验账号↔智能体）', Number.isFinite(n) && n >= 40, `voiceCall 消息数=${n}`);

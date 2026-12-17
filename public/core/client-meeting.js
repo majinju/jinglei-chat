@@ -150,7 +150,7 @@
 
   /** P28：移动端把「预定/我的会议」 pane 搬进 form-host 子页，提交逻辑仍走原函数。 */
   prototype._openMobileMeetPane = function (key, title, pane) {
-    if (!pane || !window.FormHost || !window.WebthNavigation?.isMobile?.()) return false;
+    if (!pane || !window.FormHost || !window.JingleiNavigation?.isMobile?.()) return false;
     this._showMeetTab('start');
     pane.classList.remove('hidden');
     window.FormHost.openExisting({
@@ -183,7 +183,7 @@
       this.showToast(`已预定会议 ${data.meeting.roomId}`);
       this.dom.schedTopic.value = '';
       this.dom.schedPassword.value = '';
-      if (window.FormHost?.isOpen?.() && window.WebthNavigation?.isMobile?.()) {
+      if (window.FormHost?.isOpen?.() && window.JingleiNavigation?.isMobile?.()) {
         window.FormHost.close('meeting-sched');
         this._openMobileMeetPane('meeting-mine', '我的会议', document.getElementById('meetTabMine'));
       } else {

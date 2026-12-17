@@ -271,7 +271,7 @@ function createApp(options = {}) {
     console.error('[值守中心] 默认配置初始化失败：', err?.message || err);
   });
 
-  // 第三方标准接入服务：与 webth 共用账号体系、值守路由与信令层
+  // 第三方标准接入服务：与 jinglei-chat 共用账号体系、值守路由与信令层
   const openapi = createOpenApiService({ db, auth, duty, config, hub });
 
   // 智能体运行期：大模型 + 内嵌 MCP + 工具注册表；未配置 API Key 时功能自动降级

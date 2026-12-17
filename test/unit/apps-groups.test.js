@@ -56,7 +56,7 @@ test('首帧同步：#appsNav 之后紧跟内联脚本，只同步 DOM 不写存
   assert.ok(syncAt > marker, '内联脚本位于 #appsNav 之后');
   assert.match(html.slice(0, syncAt), /<\/div>\s*$/, '脚本紧跟 #appsNav 结束标签');
   const inline = html.slice(html.indexOf('<script>', syncAt), html.indexOf('</script>', syncAt));
-  assert.match(inline, /localStorage\.getItem\('webth\.apps\.groupsExpanded'\)/);
+  assert.match(inline, /localStorage\.getItem\('jinglei-chat\.apps\.groupsExpanded'\)/);
   assert.match(inline, /JSON\.parse/);
   assert.match(inline, /Array\.isArray\(saved\)/);
   assert.match(inline, /typeof saved\[id\] === 'boolean'/);
@@ -92,7 +92,7 @@ test('CSS：两态盒模型一致、grid 折叠动画、内描边焦点、hover/
 });
 
 test('app.js：状态读取/持久化/焦点救援/权限联动逻辑齐全', () => {
-  assert.match(js, /webth\.apps\.groupsExpanded/);
+  assert.match(js, /jinglei-chat\.apps\.groupsExpanded/);
   assert.match(js, /const DEFAULTS = \{ collab: true, business: false, admin: false \}/);
   assert.match(js, /JSON\.parse\(raw\)[\s\S]{0,200}?Array\.isArray\(parsed\)/);
   assert.match(js, /if \(typeof parsed\[id\] === 'boolean'\) out\[id\] = parsed\[id\]/);

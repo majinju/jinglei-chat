@@ -1,4 +1,4 @@
-# AGENTS.md — webth 开发规约
+# AGENTS.md — 静雷聊天开发规约
 
 ## 总则
 
@@ -52,7 +52,7 @@
 
 **第21条【多终端呼叫】** 服务端按 userId 找所有在线终端同时振铃，一次呼叫只有一个 `callId`；首个 `accept` 的终端拿到会话，其余收到 `hangup { reason:'answered-elsewhere' }`。`reset-call` 只在服务端确实处于通话状态时转发。`hub.callerClients(userId)` 与 `apiCall` 复用同一判定：在线 + 空闲 + 不在会议，前台优先但不要求前台。
 
-**第22条【通知去重】** 系统 `Notification` 与页面 toast 统一走 `notifyMessage()`；「浏览器消息通知」关闭时两者都不弹，开启时同一条消息只弹一次。禁止 `chat.js` 里同时 `say()` + `WebthNotify.push()`。
+**第22条【通知去重】** 系统 `Notification` 与页面 toast 统一走 `notifyMessage()`；「浏览器消息通知」关闭时两者都不弹，开启时同一条消息只弹一次。禁止 `chat.js` 里同时 `say()` + `JingleiNotify.push()`。
 
 **第23条【录像上传】** `fetch` 上传录像不得加 `keepalive:true`；客户端 blob `<1024B` 不上传，服务端 `<1024B` 返回 `EMPTY_FILE`；必须先写文件成功再落库；Node body 与 nginx `client_max_body_size` 均为 100MB。
 
@@ -74,7 +74,7 @@
 
 **第31条【一级菜单】** 只保留「聊天 / 通讯录 / 应用 / 设置」四项，左右滑动按此顺序循环（左滑下一个、右滑上一个）；应用中心右滑回通讯录、左滑进设置。会议/聊聊作为应用中心下级入口（PC：`#appMeet`/`#appMoments`；手机：`.apps-switch` 内入口）。`#navMeet`/`#navMoments` 仅保留隐藏按钮供旧脚本兼容。设置菜单页与分区页不注册滑动手势，分区只通过点击切换。
 
-**第32条【返回】** 所有下级页面返回按钮走 `window.WebthNavigation.back()`，同时支持浏览器返回与安卓实体返回（`OnBackPressedCallback` 先问 JS，未消费才走默认；根级两次返回 `finishAffinity()` 退出）。触摸返回用 `back({ useHistory:false })`（浏览器边缘手势自带 history.back，再调会退出页面）。History API 与页面内状态同步，时间窗去重防止连退两级。
+**第32条【返回】** 所有下级页面返回按钮走 `window.JingleiNavigation.back()`，同时支持浏览器返回与安卓实体返回（`OnBackPressedCallback` 先问 JS，未消费才走默认；根级两次返回 `finishAffinity()` 退出）。触摸返回用 `back({ useHistory:false })`（浏览器边缘手势自带 history.back，再调会退出页面）。History API 与页面内状态同步，时间窗去重防止连退两级。
 
 **第33条【应用中心布局】** PC：会议/聊聊是应用中心下级页，一级导航保持 `apps`，左侧二级菜单保留；入会后 `_switchNav("meet")` 移除该类。手机：进应用中心只显示二级菜单（`.listpanel` 全宽、主区域隐藏）；点会议/聊聊/客服进入下级页，返回回二级菜单；`.apps-switch` 主区域切换条停用。
 
@@ -138,7 +138,7 @@
 
 ## 第二编 部署与运维
 
-**第60条【环境】** 生产 `https://trimdata.cn:2006`，SSH `root@192.168.1.25`，代码在容器 `jinglei-chat` 的 `/app`，配置在 `/data/webth/.env`；MySQL 容器 `mysql`（库 `jllt`）。服务器 curl 走失效代理，测本地端口须 `env -u http_proxy -u https_proxy ...`。
+**第60条【环境】** 生产 `https://trimdata.cn:2006`，SSH `root@192.168.1.25`，代码在容器 `jinglei-chat` 的 `/app`，配置在 `/data/jinglei-chat/.env`；MySQL 容器 `mysql`（库 `jllt`）。服务器 curl 走失效代理，测本地端口须 `env -u http_proxy -u https_proxy ...`。
 
 **第61条【发布流程】** 默认 `git push` 推 `origin`（内网 Gitea）与 `gitee`（公开，仅 main）；GitHub 网络不稳，仅需要时人工 `git push github main`。推前必查 `git remote -v`（pushurl 曾误指致私有外泄）。服务器取码后 overlay 重建：`docker build -f Dockerfile.overlay -t jinglei-chat:local .` → `docker compose up -d --force-recreate --no-build jinglei-chat`。服务器不能完整 build（依赖未变时走 `docker cp` + `docker commit` 亦可）；新增依赖须打 tar 上传并 COPY 进 `node_modules`。Gitee 502 因代理注入，推时 `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY git push gitee main`。
 

@@ -223,13 +223,13 @@ class VoiceClient {
     this._failedWhileHidden = false;
     this._recoverTimer = null;
     // ---- P29：网关内嵌呼叫组件（widget=1），把通话状态回报父窗口做按钮状态机 ----
-    this.widgetMode = typeof window.webthDutyGateway?.widget === 'function'
-      ? window.webthDutyGateway.widget() : false;
+    this.widgetMode = typeof window.jingleiDutyGateway?.widget === 'function'
+      ? window.jingleiDutyGateway.widget() : false;
     // ---- 客服中心：网关/第三方页面带 ?autocall=<标志> 打开时，连接就绪后自动发起呼叫 ----
-    this.autoDutyFlag = window.webthDutyGateway?.autoFlag?.() || '';
+    this.autoDutyFlag = window.jingleiDutyGateway?.autoFlag?.() || '';
     // 第三方标准接入：?autocallUser=<账号> 连接就绪后按账号直呼
-    this.autoCallUser = window.webthDutyGateway?.autoUser?.() || '';
-    this.autoCallVideo = window.webthDutyGateway?.autoVideo?.() === '1';
+    this.autoCallUser = window.jingleiDutyGateway?.autoUser?.() || '';
+    this.autoCallVideo = window.jingleiDutyGateway?.autoVideo?.() === '1';
     this.autoDutyStarted = false;
 
     // ---- 多人会议 ----
@@ -1856,10 +1856,10 @@ class VoiceClient {
   async _callByAccount(account, video = false) {
     const acc = String(account || '').trim();
     if (!acc) return;
-    let userId = Number(window.webthDutyGateway?.targetUserId?.()) || 0;
+    let userId = Number(window.jingleiDutyGateway?.targetUserId?.()) || 0;
     if (!userId && window.__widgetAuthPromise) {
       try { await window.__widgetAuthPromise; } catch { /* 兑换失败已提示 */ }
-      userId = Number(window.webthDutyGateway?.targetUserId?.()) || 0;
+      userId = Number(window.jingleiDutyGateway?.targetUserId?.()) || 0;
     }
     if (!userId) {
       this.showToast(`账号 ${acc} 未就绪，请稍后重试`, 4000);

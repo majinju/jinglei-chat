@@ -32,10 +32,10 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     groupList: [],           // 群聊会话列表
     currentGroupId: null,
     pinnedConvs: new Set((() => {
-      try { return JSON.parse(localStorage.getItem('webth.pinnedConvs') || '[]') || []; } catch { return []; }
+      try { return JSON.parse(localStorage.getItem('jinglei-chat.pinnedConvs') || '[]') || []; } catch { return []; }
     })()),
     starredFriends: new Set((() => {
-      try { return JSON.parse(localStorage.getItem('webth.starredFriends') || '[]') || []; } catch { return []; }
+      try { return JSON.parse(localStorage.getItem('jinglei-chat.starredFriends') || '[]') || []; } catch { return []; }
     })()),
     groupDetail: null,
     groupMessages: [],
@@ -520,7 +520,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
         const key = btn.dataset.pin;
         if (state.pinnedConvs.has(key)) state.pinnedConvs.delete(key);
         else state.pinnedConvs.add(key);
-        try { localStorage.setItem('webth.pinnedConvs', JSON.stringify([...state.pinnedConvs])); } catch { /* 隐私模式忽略 */ }
+        try { localStorage.setItem('jinglei-chat.pinnedConvs', JSON.stringify([...state.pinnedConvs])); } catch { /* 隐私模式忽略 */ }
         renderConvList();
       });
     }
@@ -566,7 +566,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     sendQ({ type: 'group-detail', groupId: state.currentGroupId });
     send({ type: 'group-history', groupId: state.currentGroupId, limit: PAGE_SIZE });
     onViewChanged?.('chat-open');
-    window.WebthNavigation?.enter?.('dm');
+    window.JingleiNavigation?.enter?.('dm');
   }
 
   function closeGroup() {
@@ -615,7 +615,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
     // P28：移动端进子页面（复用同一份表单 DOM 与提交函数），PC 保留原弹窗。
     const card = modal.querySelector('.modal-card');
-    if (card && window.FormHost && window.WebthNavigation?.isMobile?.()) {
+    if (card && window.FormHost && window.JingleiNavigation?.isMobile?.()) {
       window.FormHost.openExisting({
         key: 'group', title: creating ? '发起群聊' : '群详情', node: card,
       });
@@ -808,7 +808,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     renderDm();
     renderConvList();
     onViewChanged?.('chat-open');
-    window.WebthNavigation?.enter?.('dm');
+    window.JingleiNavigation?.enter?.('dm');
   }
 
   function closeDm() {
@@ -818,7 +818,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     el('chatWindow')?.classList.add('hidden');
     el('chatEmpty')?.classList.remove('hidden');
     onViewChanged?.('chat-close');
-    window.WebthNavigation?.leave?.('dm');
+    window.JingleiNavigation?.leave?.('dm');
   }
 
   /** 打开会话或会话内收到新消息时，推进服务端已读水位并清零本地未读 */
@@ -1039,7 +1039,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       const id = Number(b.dataset.star);
       if (state.starredFriends.has(id)) state.starredFriends.delete(id);
       else state.starredFriends.add(id);
-      try { localStorage.setItem('webth.starredFriends', JSON.stringify([...state.starredFriends])); } catch { /* 隐私模式忽略 */ }
+      try { localStorage.setItem('jinglei-chat.starredFriends', JSON.stringify([...state.starredFriends])); } catch { /* 隐私模式忽略 */ }
       renderContacts();
     }));
     // P17：群聊行走独立逻辑，不能错误落到个人资料页
@@ -1089,7 +1089,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     listPage?.classList.add('hidden');
     onViewChanged?.('contact-profile-open');
     send({ type: 'friend-profile', peerId });
-    window.WebthNavigation?.enter?.('contact-profile');
+    window.JingleiNavigation?.enter?.('contact-profile');
   }
   function closeContactProfile() {
     const page = el('contactProfile');
@@ -1097,7 +1097,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     page.classList.add('hidden');
     el('viewContacts')?.classList.remove('hidden');
     onViewChanged?.('contact-profile-close');
-    window.WebthNavigation?.leave?.('contact-profile');
+    window.JingleiNavigation?.leave?.('contact-profile');
   }
   function saveContactRemark() {
     if (!profilePeerId) return;
@@ -2251,7 +2251,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       fileInput.value = '';
     });
     el('chatBackBtn')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) closeDm();
+      if (!window.JingleiNavigation?.back?.()) closeDm();
     });
     el('groupCreateBtn')?.addEventListener('click', () => openGroupModal('create'));
     el('groupMemberSearch')?.addEventListener('input', () => renderGroupPicker(el('groupMemberPicker'), [], 'data-member', el('groupMemberSearch')));
@@ -2317,7 +2317,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
 
     // P8 需求7：联系人个人资料页操作
     el('contactProfileBack')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) closeContactProfile();
+      if (!window.JingleiNavigation?.back?.()) closeContactProfile();
     });
     el('cpSave')?.addEventListener('click', saveContactRemark);
     el('cpChat')?.addEventListener('click', () => {
@@ -2340,7 +2340,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
     // 通讯录
     el('contactsBtn')?.addEventListener('click', () => {
       // P28：移动端好友申请进子页面；PC 保持原有 contactsPanel 页内切换。
-      if (window.FormHost && window.WebthNavigation?.isMobile?.()) {
+      if (window.FormHost && window.JingleiNavigation?.isMobile?.()) {
         const client = window.__voiceClient;
         if (client) {
           client._addFriendOpen = true;
@@ -2359,7 +2359,7 @@ function createChatUI({ send, sendQuiet, getRoomId, escapeHtml, notify, notifyMe
       onViewChanged?.('addfriend-open');
     });
     el('contactsClose')?.addEventListener('click', () => {
-      if (!window.WebthNavigation?.back?.()) onViewChanged?.('addfriend-close');
+      if (!window.JingleiNavigation?.back?.()) onViewChanged?.('addfriend-close');
     });
     el('contactSearchBtn')?.addEventListener('click', () => {
       const q = el('contactSearchInput')?.value.trim();

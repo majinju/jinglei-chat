@@ -1,7 +1,7 @@
 const { chromium } = require('playwright-core');
 const path = require('node:path');
 const BASE = process.env.AGENT_TEST_URL || 'https://trimdata.cn:2006';
-const OUT = 'F:/workspace/webth/test-artifacts/langgraph-approval';
+const OUT = 'F:/workspace/jinglei-chat/test-artifacts/langgraph-approval';
 const ROUNDS = 4;
 const checks = [];
 function check(name, ok) { checks.push({ name, ok }); console.log((ok ? 'PASS ' : 'FAIL ') + name); }

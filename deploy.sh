@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 # jinglei-chat 服务器部署脚本（唯一服务器端入口）— AGENTS §4.1 / §4.7
-# 运行位置：生产服务器项目目录（/data/webth），禁止另建脚本作为部署手段。
+# 运行位置：生产服务器项目目录（/data/jinglei-chat），禁止另建脚本作为部署手段。
 # 用法：bash deploy.sh <action> [参数]
 #   oneclick            一键幂等部署（依赖未变：cp+commit；依赖变：先 build）
 #   init                检查基础环境（docker/compose/.env/目录）
@@ -29,7 +29,7 @@
 # ============================================================
 set -euo pipefail
 
-ROOT="${ROOT:-/data/webth}"
+ROOT="${ROOT:-/data/jinglei-chat}"
 cd "$ROOT"
 COMPOSE_FILE="${COMPOSE_FILE:-$ROOT/docker-compose.yml}"
 dc() { docker compose -f "$COMPOSE_FILE" "$@"; }

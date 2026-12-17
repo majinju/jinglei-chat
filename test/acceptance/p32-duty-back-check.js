@@ -2,7 +2,7 @@
 
 /**
  * P32 客服中心「系统返回键多次操作出现空白页」复现脚本（浏览器，手机视口）。
- * 模拟系统返回：调用 WebthNavigation.back({native:true,useHistory:false})，与 Android
+ * 模拟系统返回：调用 JingleiNavigation.back({native:true,useHistory:false})，与 Android
  * OnBackPressedCallback 走同一路径；每轮：进入客服 → 系统返回，重复 4 次。
  * 观察每次返回后：appsView 是否可见、是否 apps-home 空白态、stack 是否残留、iframe src。
  * page.evaluate 只做「触发返回」和「读状态」，不绕过业务逻辑。
@@ -39,7 +39,7 @@ async function main() {
       const sh = document.getElementById('appShell');
       const cs = v ? getComputedStyle(v) : null;
       return {
-        stack: (window.WebthNavigation?.stack || []).map((e) => e.key),
+        stack: (window.JingleiNavigation?.stack || []).map((e) => e.key),
         appsViewHidden: v ? v.classList.contains('hidden') : null,
         appsHome: v ? v.classList.contains('apps-home') : null,
         appsViewDisplay: cs ? cs.display : null,
@@ -83,7 +83,7 @@ async function main() {
 
       // 系统返回：Android OnBackPressedCallback 调 back({native:true})，默认消费 history，
       // popstate 由 lastBackAt 700ms 窗口拦截，不会二次消费——和真机走同一条路径。
-      await page.evaluate(() => window.WebthNavigation.back({ native: true }));
+      await page.evaluate(() => window.JingleiNavigation.back({ native: true }));
       await pause(900);
       const after = await state();
       console.log(`第${round}轮 系统返回后`, JSON.stringify(after));

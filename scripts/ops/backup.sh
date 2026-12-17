@@ -4,7 +4,7 @@
 # 用法（默认值对应 docker-compose.yml）：
 #   bash scripts/ops/backup.sh
 # 生产服务器按实际环境覆盖：
-#   ENV_FILE=/data/webth/.env MYSQL_CONTAINER=mysql MYSQL_DATABASE=jllt \
+#   ENV_FILE=/data/jinglei-chat/.env MYSQL_CONTAINER=mysql MYSQL_DATABASE=jllt \
 #   BACKUP_DIR=/data/backups/jinglei-chat bash scripts/ops/backup.sh
 #
 # 口令始终留在容器内（mysqldump 读取容器环境变量），不写入命令行、日志或备份文件名。

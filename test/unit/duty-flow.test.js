@@ -33,7 +33,7 @@ function waitMsg(ws, type, timeout = 8000) {
 }
 
 test('值守呼叫链路：网关账号 duty-call → 坐席 incoming', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'webth-dutyflow-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jinglei-chat-dutyflow-'));
   process.env.DATA_DIR = dataDir;
   process.env.DUTY_PROVISION_SECRET = KEY;
   t.after(() => {

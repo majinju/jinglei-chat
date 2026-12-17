@@ -17,7 +17,7 @@ const path = require('node:path');
 const KEY = 'meeting-entry-key-0123456789abcdef';
 
 test('会议入口：standby 票不预检坐席在线，签票兑换成可用会话', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'webth-meeting-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jinglei-chat-meeting-'));
   process.env.DATA_DIR = dataDir;
   process.env.DUTY_PROVISION_SECRET = KEY;
   t.after(() => {

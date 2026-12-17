@@ -4,7 +4,7 @@
  * #12 精确复现：忠实镜像 test/acceptance/p34-duty-back-check.js 的路径
  * （手机视口 → 应用中心 → 业务支撑组 → 客服中心 → 浏览器原生 history.back()），
  * 但在本地内存库跑，便于深度插桩。每轮记录：进入前后 history.length/state、
- * popstate 次数与 state、WebthNavigation 栈、appsView 可见态、是否整页导航。
+ * popstate 次数与 state、JingleiNavigation 栈、appsView 可见态、是否整页导航。
  *
  * 用法：node test/manual/issue12-duty-repro.js
  */
@@ -61,8 +61,8 @@ async function main() {
       pops: (window.__pops || []).length,
       lastPops: (window.__pops || []).slice(-4),
       hist: (window.__hist || []).slice(-8),
-      stack: (window.WebthNavigation?.stack || []).map((e) => e.key),
-      lastBackAt: window.WebthNavigation ? undefined : undefined,
+      stack: (window.JingleiNavigation?.stack || []).map((e) => e.key),
+      lastBackAt: window.JingleiNavigation ? undefined : undefined,
       viewHidden: v ? v.classList.contains('hidden') : null,
       viewHome: v ? v.classList.contains('apps-home') : null,
       subOpen: sh ? sh.classList.contains('apps-sub-open') : null,

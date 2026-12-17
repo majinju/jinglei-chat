@@ -12,7 +12,7 @@
  */
 (() => {
   const active = new Map(); // key -> { spec, container, body, mobile, cleanup }
-  const nav = () => window.WebthNavigation;
+  const nav = () => window.JingleiNavigation;
 
   function open(spec) {
     if (!spec || !spec.key) return;

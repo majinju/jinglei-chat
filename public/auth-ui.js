@@ -262,9 +262,9 @@
 
   async function bootstrap() {
     // 值守中心网关：一次性票据换会话（必须在 /api/me 之前完成）
-    if (window.webthDutyGateway?.consumeTicket) {
-      try { await window.webthDutyGateway.consumeTicket(); }
-      catch (err) { window.webthDutyGateway.showError?.(err.message || '网关自动登录失败'); }
+    if (window.jingleiDutyGateway?.consumeTicket) {
+      try { await window.jingleiDutyGateway.consumeTicket(); }
+      catch (err) { window.jingleiDutyGateway.showError?.(err.message || '网关自动登录失败'); }
     }
     if (serverConfig) {
       try { currentServerUrl = await serverConfig.get(); } catch { /* 用空值兜底 */ }

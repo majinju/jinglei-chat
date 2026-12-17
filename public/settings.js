@@ -267,7 +267,7 @@
     const modal = $('profileEditModal');
     const card = modal?.querySelector('.modal-card');
     // P28：移动端个人资料修改进 form-host 子页；PC 保留 #profileEditModal。
-    if (card && window.FormHost && window.WebthNavigation?.isMobile?.()) {
+    if (card && window.FormHost && window.JingleiNavigation?.isMobile?.()) {
       window.FormHost.openExisting({
         key: 'profile-edit', title: labelText, node: card,
         onClose: () => { editingField = null; restoreFocus(); },
@@ -682,7 +682,7 @@
     // 移动端先展示二级菜单，桌面端保持左右两栏直达个人资料
     showMenu(isMobile());
     $('settingsBack')?.focus?.({ preventScroll: true });
-    window.WebthNavigation?.enter?.('settings');
+    window.JingleiNavigation?.enter?.('settings');
     window.__voiceClient?._syncRail?.();
   }
   function close() {
@@ -690,8 +690,8 @@
     showMenu(false);
     closeProfileEdit();
     hideLogout();
-    window.WebthNavigation?.leave?.('settings-pane');
-    window.WebthNavigation?.leave?.('settings');
+    window.JingleiNavigation?.leave?.('settings-pane');
+    window.JingleiNavigation?.leave?.('settings');
     window.__voiceClient?._syncRail?.();
     // a11y：关闭设置页后焦点回到入口头像
     document.getElementById('authUserInfo')?.focus?.({ preventScroll: true });
@@ -702,14 +702,14 @@
     bound = true;
     // 左上角返回：优先走统一返回栈（移动端分区→菜单），无栈则关闭设置页
     document.querySelectorAll('.settings-back').forEach((b) => b.addEventListener('click', () => {
-      if (window.WebthNavigation?.back?.()) return;
+      if (window.JingleiNavigation?.back?.()) return;
       close();
     }));
     $('settingsMenu')?.querySelectorAll('[data-menu]').forEach((b) => {
       b.addEventListener('click', () => {
         showMenu(false);
         switchPane(b.dataset.menu);
-        window.WebthNavigation?.enter?.('settings-pane', { menu: b.dataset.menu });
+        window.JingleiNavigation?.enter?.('settings-pane', { menu: b.dataset.menu });
       });
     });
     document.querySelectorAll('.settings-nav-item').forEach((b) => b.addEventListener('click', () => switchPane(b.dataset.settings)));
@@ -786,7 +786,7 @@
     $('logoutConfirm')?.addEventListener('click', (e) => { if (e.target.id === 'logoutConfirm') hideLogout(); });
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (window.WebthNavigation?.back?.()) return;
+      if (window.JingleiNavigation?.back?.()) return;
       if (!$('logoutConfirm')?.classList.contains('hidden')) hideLogout();
       else if (!$('profileEditModal')?.classList.contains('hidden')) closeProfileEdit();
       else if (!$('settingsPage')?.classList.contains('hidden')) close();

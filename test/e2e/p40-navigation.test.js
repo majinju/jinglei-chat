@@ -202,10 +202,10 @@ test('手机：左右滑动切换一级菜单，左边缘右滑从会话/设置/
     assert.equal(await page.locator('#settingsPage').isVisible(), true);
     await page.evaluate(() => document.querySelector('[data-settings="profile"]')?.click());
     await page.waitForFunction(() => !document.querySelector('[data-settings-pane="profile"]').classList.contains('hidden'));
-    await page.evaluate(() => window.WebthNavigation?.back?.());
+    await page.evaluate(() => window.JingleiNavigation?.back?.());
     await page.waitForFunction(() => !document.getElementById('settingsMenu').classList.contains('hidden'));
     assert.equal(await page.locator('#settingsMenu').isVisible(), true);
-    await page.evaluate(() => window.WebthNavigation?.back?.());
+    await page.evaluate(() => window.JingleiNavigation?.back?.());
     await page.waitForFunction(() => document.getElementById('settingsPage').classList.contains('hidden'));
     assert.equal(await page.locator('#settingsPage').isVisible(), false);
 
@@ -497,17 +497,17 @@ test('PC：应用中心分组默认态/四处点击/独立多开/键盘不双触
     assert.deepEqual(await foldState(page), before);
     assert.equal(page.url(), url);
     assert.equal(await page.evaluate(() => history.length), histLen);
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('webth.apps.groupsExpanded')));
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('jinglei-chat.apps.groupsExpanded')));
     assert.deepEqual(stored, { collab: false, business: true }, '不可见的 admin 组不应写入存储');
 
     // 损坏 JSON 兜底：不崩溃、回退默认、且不把坏值写回
     for (const bad of ['not-json', '{"collab":"yes","business":42,"admin":null,"unknown":true}', '[]']) {
-      await page.evaluate((v) => localStorage.setItem('webth.apps.groupsExpanded', v), bad);
+      await page.evaluate((v) => localStorage.setItem('jinglei-chat.apps.groupsExpanded', v), bad);
       await page.reload();
       await page.waitForFunction(() => window.__voiceClient?.state === 'idle' && Boolean(window.__appsGroupFold));
       await page.locator('#navApps').click();
       assert.deepEqual(await foldState(page), { collab: true, business: false, admin: false });
-      assert.equal(await page.evaluate(() => localStorage.getItem('webth.apps.groupsExpanded')), bad);
+      assert.equal(await page.evaluate(() => localStorage.getItem('jinglei-chat.apps.groupsExpanded')), bad);
     }
   } finally {
     await context.close();
@@ -573,7 +573,7 @@ test('PC：权限解耦/隐藏组强制 inert/零可见项禁用/reduced-motion 
   try {
     // 先以管理员身份进入，并预置 admin:true / business:true
     await page.goto(baseUrl);
-    await page.evaluate(() => localStorage.setItem('webth.apps.groupsExpanded', JSON.stringify({ collab: true, business: true, admin: true })));
+    await page.evaluate(() => localStorage.setItem('jinglei-chat.apps.groupsExpanded', JSON.stringify({ collab: true, business: true, admin: true })));
     await page.route('**/api/duty/config', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ admin: true }) }));
     await login(page, user);
     await page.locator('#navApps').click();
@@ -634,8 +634,8 @@ test('P28 A1-1~A1-4（JS 契约）：根级统一返回 false，Web 不弹提示
     await login(page, user);
     // 根级：两种来源都返回 false；native 交 Java 双击窗口，Web 保持浏览器 history 语义
     const root = await page.evaluate(() => ({
-      native: window.WebthNavigation.back({ native: true }),
-      web: window.WebthNavigation.back(),
+      native: window.JingleiNavigation.back({ native: true }),
+      web: window.JingleiNavigation.back(),
       historyLength: history.length,
     }));
     assert.equal(root.native, false, '根级 native 返回应把终点行为交给 Java');
@@ -645,7 +645,7 @@ test('P28 A1-1~A1-4（JS 契约）：根级统一返回 false，Web 不弹提示
 
     // 有覆盖层：返回被 JS 消费，且仍不弹提示
     await page.evaluate(() => document.getElementById('logoutConfirm')?.classList.remove('hidden'));
-    const overlay = await page.evaluate(() => window.WebthNavigation.back({ native: true }));
+    const overlay = await page.evaluate(() => window.JingleiNavigation.back({ native: true }));
     assert.equal(overlay, true);
     assert.equal(await exitToast(), false);
     assert.equal(await page.locator('#logoutConfirm').isVisible(), false);
@@ -693,7 +693,7 @@ test('P28 A1-4：移动表单子页返回只退一层，不与导航栈重复消
       });
       return {
         isOpen: window.FormHost.isOpen(),
-        stack: window.WebthNavigation.stack.map((e) => e.key),
+        stack: window.JingleiNavigation.stack.map((e) => e.key),
         hasSubpage: Boolean(document.querySelector('.form-subpage[data-form-key="p28-form"]')),
       };
     });
@@ -702,9 +702,9 @@ test('P28 A1-4：移动表单子页返回只退一层，不与导航栈重复消
     assert.equal(opened.hasSubpage, true);
 
     const back = await page.evaluate(() => ({
-      handled: window.WebthNavigation.back({ native: true }),
+      handled: window.JingleiNavigation.back({ native: true }),
       isOpen: window.FormHost.isOpen(),
-      stack: window.WebthNavigation.stack.length,
+      stack: window.JingleiNavigation.stack.length,
       stillThere: Boolean(document.querySelector('.form-subpage[data-form-key="p28-form"]')),
     }));
     assert.equal(back.handled, true, '子页返回应被 JS 消费');

@@ -27,7 +27,7 @@ function parseEnv(file) {
   return out;
 }
 
-const ENV_PATH = process.env.ENV_PATH || '/data/webth/.env';
+const ENV_PATH = process.env.ENV_PATH || '/data/jinglei-chat/.env';
 const env = parseEnv(ENV_PATH);
 const HARNESS = String(env.ASR_LOCAL_BASE_URL || 'http://127.0.0.1:8098').replace(/\/$/, '');
 const ACCOUNT = env.ASR_LOCAL_ACCOUNT || '';

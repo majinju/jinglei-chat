@@ -90,7 +90,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function preflight() {
   console.log('\n===== 预检：服务器健康 + 统一服务 =====');
   const health = ssh('uptime; echo "---VMSTAT---"; vmstat 1 2 | tail -1; echo "---MYSQL---"; '
-    + 'cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+    + 'cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
     + 'docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -N -e "SELECT 1" 2>/dev/null').trim();
   fs.writeFileSync(path.join(ART, 'preflight-health.txt'), health);
   const loadMatch = /load average:\s*([\d.]+)/.exec(health);
@@ -144,11 +144,11 @@ async function preflight() {
   try { modes = JSON.parse(modesRaw); } catch { /* noop */ }
   check('voice/modes tts_enabled=true', modes?.tts_enabled === true, modesRaw.slice(0, 200));
 
-  // 同文本对比：harness 直调 vs webth /api/agents/tts（字节 ±10%）
+  // 同文本对比：harness 直调 vs jinglei-chat /api/agents/tts（字节 ±10%）
   let compare = { skipped: true };
   try {
     const text = '你好，打开风扇。';
-    const harnessB64 = ssh('cd /data/webth; A=$(grep "^ASR_LOCAL_ACCOUNT=" .env | cut -d= -f2); '
+    const harnessB64 = ssh('cd /data/jinglei-chat; A=$(grep "^ASR_LOCAL_ACCOUNT=" .env | cut -d= -f2); '
       + 'P=$(grep "^ASR_LOCAL_PASSWORD=" .env | cut -d= -f2); '
       + 'TOK=$(env -u http_proxy -u https_proxy curl -s --max-time 15 -X POST '
       + 'http://192.168.1.25:8098/api/v1/auth/login -H "Content-Type: application/json" '
@@ -158,16 +158,16 @@ async function preflight() {
       + '| python3 -c "import sys,json;print(json.load(sys.stdin).get(\\"base64\\",\\"\\"))" 2>/dev/null');
     const harnessBytes = Buffer.from(String(harnessB64).trim(), 'base64').length;
     // /api/agents/tts 直接返回音频字节流，必须按二进制写文件，不能用 utf8 读（否则字节被破坏）。
-    const webthFile = path.join(ART, '_tts-compare.webth.mp3');
+    const jinglei-chatFile = path.join(ART, '_tts-compare.jinglei-chat.mp3');
     execFileSync('env', ['-u', 'http_proxy', '-u', 'https_proxy', '-u', 'HTTP_PROXY', '-u', 'HTTPS_PROXY',
       'curl', '-sk', '--max-time', '40', '-X', 'POST', `${BASE}/api/agents/tts`,
       '-H', `Cookie: session=${token}`, '-H', 'Content-Type: application/json',
-      '-d', JSON.stringify({ text }), '-o', webthFile], { timeout: 50000 });
-    const webthBytes = fs.existsSync(webthFile) ? fs.statSync(webthFile).size : 0;
-    const ratio = harnessBytes && webthBytes ? Math.abs(harnessBytes - webthBytes) / harnessBytes : 1;
-    compare = { text, harnessBytes, webthBytes, ratio: Number(ratio.toFixed(3)), ok: ratio <= 0.1 };
-    check('同文本 harness 直调 vs webth 合成字节相当（±10%）', compare.ok,
-      `harness=${harnessBytes}B webth=${webthBytes}B ratio=${compare.ratio}`);
+      '-d', JSON.stringify({ text }), '-o', jinglei-chatFile], { timeout: 50000 });
+    const jinglei-chatBytes = fs.existsSync(jinglei-chatFile) ? fs.statSync(jinglei-chatFile).size : 0;
+    const ratio = harnessBytes && jinglei-chatBytes ? Math.abs(harnessBytes - jinglei-chatBytes) / harnessBytes : 1;
+    compare = { text, harnessBytes, jinglei-chatBytes, ratio: Number(ratio.toFixed(3)), ok: ratio <= 0.1 };
+    check('同文本 harness 直调 vs 静雷聊天合成字节相当（±10%）', compare.ok,
+      `harness=${harnessBytes}B jinglei-chat=${jinglei-chatBytes}B ratio=${compare.ratio}`);
   } catch (e) {
     check('同文本 TTS 对比执行', false, e.message);
   }
@@ -355,7 +355,7 @@ async function uiContracts(browser, side, account, password) {
           if (await p2.count()) { await p2.click(); await pause(400); }
         }
         // P28 返回栈：分区返回只退一层回菜单
-        await page.evaluate(() => window.WebthNavigation?.back?.({ useHistory: false }));
+        await page.evaluate(() => window.JingleiNavigation?.back?.({ useHistory: false }));
         await pause(400);
         check('手机 分区返回只退一层回菜单', await visible(page, '#settingsMenu'), '');
       }
@@ -615,7 +615,7 @@ async function callAcceptance(browser, side, account, password) {
     await login(page, account, password);
     // 落库基线：清空本测试会话 convId 的消息，保证 historyCount 从 1 起（2N-1）
     const conv = `dm:${mobile ? 191 : 191}:${AGENT_ID}`;
-    ssh('cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+    ssh('cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
       + `docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -e "DELETE FROM jllt.messages WHERE conv_id='${conv}'" 2>/dev/null`).trim();
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForSelector('#appShell:not(.hidden)', { timeout: 60000 });
@@ -624,7 +624,7 @@ async function callAcceptance(browser, side, account, password) {
     out.video = await runVideoRounds(page, side, 'main');
 
     // A4-5 落库核验：5 轮语音 + 5 轮视频 = 20 条（voiceCall meta）
-    const dbCount = ssh('cd /data/webth; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
+    const dbCount = ssh('cd /data/jinglei-chat; P=$(grep "^MYSQL_PASSWORD=" .env | cut -d= -f2); '
       + `docker exec -i -e MYSQL_PWD="$P" mysql mysql -u jllt -N -e "SELECT COUNT(*) FROM jllt.messages WHERE conv_id='${conv}' AND meta LIKE '%voiceCall%'" 2>/dev/null`).trim();
     check(`${side} 通话记录落库 ≥10 条（5轮×2）`, Number(dbCount) >= 10, `count=${dbCount} conv=${conv}`);
   } catch (e) {

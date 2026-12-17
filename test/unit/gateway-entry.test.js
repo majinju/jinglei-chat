@@ -36,7 +36,7 @@ test('一级菜单提供「返回大屏」按钮，仅网关入口显示', () =>
 });
 
 test('app.js：网关入口自动进会议加入标签并绑定返回大屏', () => {
-  assert.match(app, /webthDutyGateway\?\.fromGateway\?\.\(\)/, '必须判断网关来源');
+  assert.match(app, /jingleiDutyGateway\?\.fromGateway\?\.\(\)/, '必须判断网关来源');
   assert.match(app, /_openApp\?\.\('meet'\)/, '必须打开会议应用');
   assert.match(app, /_showMeetTab\?\.\('join'\)/, '必须停在「加入会议」标签');
   assert.match(app, /getElementById\('navBackToScreen'\)/, '必须绑定返回大屏按钮');

@@ -13,7 +13,7 @@ function parseEnv(file) {
   }
   return out;
 }
-const env = parseEnv(process.env.ENV_PATH || '/data/webth/.env');
+const env = parseEnv(process.env.ENV_PATH || '/data/jinglei-chat/.env');
 const BASE = String(env.LLM_BASE_URL || 'https://open.bigmodel.cn/api/paas/v4').replace(/\/$/, '');
 const KEY = env.LLM_API_KEY || '';
 const now = () => Date.now();

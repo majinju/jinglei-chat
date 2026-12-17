@@ -2,7 +2,7 @@
 /**
  * P32 真机复现：客服中心「系统返回键」多次进入/返回是否出现空白页。
  * 进入应用用 CDP DOM click（仅准备），返回用 adb KEYCODE_BACK=4（真实系统返回键，
- * 走 MainActivity OnBackPressedDispatcher → WebthNavigation.back({native:true})）。
+ * 走 MainActivity OnBackPressedDispatcher → JingleiNavigation.back({native:true})）。
  * 每轮落截图 + 状态到 test/artifacts/p32-duty-back/device-*。
  */
 const fs = require('node:fs');
@@ -29,7 +29,7 @@ async function main() {
     const sh = document.getElementById('appShell');
     const cs = v ? getComputedStyle(v) : null;
     return {
-      stack: (window.WebthNavigation?.stack || []).map((e) => e.key),
+      stack: (window.JingleiNavigation?.stack || []).map((e) => e.key),
       appsHidden: v ? v.classList.contains('hidden') : null,
       appsHome: v ? v.classList.contains('apps-home') : null,
       display: cs ? cs.display : null,
@@ -50,7 +50,7 @@ async function main() {
     // 记录 popstate 时序，判断是否存在「迟到的 popstate 吃掉下一次进入」的竞态
     await c.evaluate(`(() => {
       window.__p32Pop = [];
-      addEventListener('popstate', () => window.__p32Pop.push({ t: Date.now(), len: history.length, stack: (window.WebthNavigation?.stack||[]).map(e=>e.key) }));
+      addEventListener('popstate', () => window.__p32Pop.push({ t: Date.now(), len: history.length, stack: (window.JingleiNavigation?.stack||[]).map(e=>e.key) }));
     })()`);
     // 展开业务支撑分组（客服中心在折叠组内）
     await c.evaluate(`(() => { const t = document.getElementById('appsGroupBusinessToggle'); if (t && t.getAttribute('data-expanded') !== 'true') t.click(); })()`);

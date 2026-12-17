@@ -282,7 +282,7 @@ async function swipeNav(page, x1, x2, expected) {
             state: history.state,
             len: history.length,
           }));
-          if (!before.state?.__webthNav) throw new Error(`#12 R${round} 进入子页未 push 导航历史`);
+          if (!before.state?.__jingleiNav) throw new Error(`#12 R${round} 进入子页未 push 导航历史`);
           await page.evaluate(() => history.back());
           await page.waitForFunction((n) => window.__issue12Pops.length > n, before.pops, { timeout: 6000 })
             .catch(() => { throw new Error(`#12 R${round} 原生返回未触发 popstate`); });
@@ -290,7 +290,7 @@ async function swipeNav(page, x1, x2, expected) {
             pops: window.__issue12Pops.length,
             state: history.state,
             len: history.length,
-            stack: (window.WebthNavigation?.stack || []).length,
+            stack: (window.JingleiNavigation?.stack || []).length,
             subOpen: document.getElementById('appShell')?.classList.contains('apps-sub-open'),
             frame: (() => { try { return document.getElementById('appsFrame').contentWindow.location.href; } catch { return 'ERR'; } })(),
           }));

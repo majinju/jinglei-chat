@@ -701,7 +701,7 @@
     // 否则系统返回键/外层返回按钮会直接收起整个应用页（落到空白/应用中心）。
     document.querySelectorAll('.aa-tab[href="/flow-admin.html"]').forEach((a) => {
       a.addEventListener('click', () => {
-        const nav = window.parent !== window ? window.parent.WebthNavigation : null;
+        const nav = window.parent !== window ? window.parent.JingleiNavigation : null;
         if (nav?.enter) nav.enter('floweditor', { returnNav: 'apps' });
       });
     });

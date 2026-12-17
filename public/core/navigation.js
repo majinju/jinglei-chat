@@ -34,7 +34,7 @@
    * 下一次原生 history.back() 被 iframe 消费（只回退 iframe 自身），顶层不触发
    * popstate —— 表现为第二轮返回完全无效、UI 卡在子应用页。
    * 用 iframe.contentWindow.location.replace() 导航不产生该记录；
-   * 但它不会改写 iframe 的 src 属性，所以用 data-webth-frame-url 记录目标地址，
+   * 但它不会改写 iframe 的 src 属性，所以用 data-jinglei-frame-url 记录目标地址，
    * 所有原先读 frame.src 的地方改读 frameUrl()。
    */
   function frameNav(frame, url) {
@@ -45,21 +45,21 @@
     } catch {
       frame.src = target;
     }
-    frame.dataset.webthFrameUrl = url;
+    frame.dataset.jingleiFrameUrl = url;
   }
 
   function frameUrl(frame) {
-    return frame?.dataset?.webthFrameUrl || frame?.src || '';
+    return frame?.dataset?.jingleiFrameUrl || frame?.src || '';
   }
 
   function pushHistory() {
     if (!isMobile() || !historyOk()) return;
-    try { history.pushState({ __webthNav: stack.length }, ''); } catch { /* 隐私模式忽略 */ }
+    try { history.pushState({ __jingleiNav: stack.length }, ''); } catch { /* 隐私模式忽略 */ }
   }
 
   function replaceHistory() {
-    if (!historyOk() || !history.state?.__webthNav) return;
-    try { history.replaceState({ __webthNav: stack.length }, ''); } catch { /* ignore */ }
+    if (!historyOk() || !history.state?.__jingleiNav) return;
+    try { history.replaceState({ __jingleiNav: stack.length }, ''); } catch { /* ignore */ }
   }
 
   /** 进入下级页面：push 一层；同一页面重复进入不重复计数 */
@@ -204,7 +204,7 @@
     const now = Date.now();
     // 浏览器左边缘手势自带一次 history.back()，此时不能再调一次，否则会直接退出页面
     const shouldConsumeHistory = options.useHistory !== false && isMobile() && historyOk() &&
-      Boolean(history.state?.__webthNav) && now - lastPopAt > 350;
+      Boolean(history.state?.__jingleiNav) && now - lastPopAt > 350;
     const handled = applyBack(entry);
     if (shouldConsumeHistory) {
       lastBackAt = now;
@@ -310,7 +310,7 @@
   // 原生 Activity 在 JS 未消费时自行退出；此事件供旧版壳/其他宿主复用
   window.addEventListener('jinglei-android-back', () => back());
 
-  window.WebthNavigation = {
+  window.JingleiNavigation = {
     enter,
     leave,
     clear,

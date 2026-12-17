@@ -256,7 +256,7 @@
   // 内嵌在应用壳里时，「返回智能体管理」必须走父页返回栈回到上一个完整功能页；
   // 独立打开（顶层页面）时才用 href 直接跳回管理页。
   $('flowBack')?.addEventListener('click', (e) => {
-    const nav = window.parent !== window ? window.parent.WebthNavigation : null;
+    const nav = window.parent !== window ? window.parent.JingleiNavigation : null;
     if (nav?.back) { e.preventDefault(); nav.back(); }
   });
   $('btnNew').addEventListener('click', () => { state.flowId = null; $('flowSel').value = ''; $('flowName').value = ''; state.nodes = []; state.edges = []; render(); });

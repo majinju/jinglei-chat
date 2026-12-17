@@ -223,7 +223,7 @@ async function shot(page, name) {
     await page.waitForTimeout(300);
     check('原生能力&本地存储区可见', await page.locator('#nativeSettingsGroup').isVisible().catch(() => false));
     await shot(page, 'settings');
-    await page.evaluate(() => window.WebthNavigation?.back?.());
+    await page.evaluate(() => window.JingleiNavigation?.back?.());
   });
 
   // ---------- 8. 系统通知 ----------
